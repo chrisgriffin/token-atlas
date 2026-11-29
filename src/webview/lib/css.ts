@@ -31,7 +31,7 @@ export const STROKE_KEYWORDS = [
   "inset",
 ] as const
 /** The family stack as written, for table text. */
-export const family = (f: unknown): string | undefined =>
+const family = (f: unknown): string | undefined =>
   Array.isArray(f) ? f.join(", ") : typeof f === "string" ? f : undefined
 
 const GENERIC_FAMILIES = new Set([

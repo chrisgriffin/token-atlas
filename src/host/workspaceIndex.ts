@@ -270,7 +270,7 @@ function indexChanged(now: boolean): void {
 }
 
 /** `tokenAtlas.include` for the workspace folder `scope` is in. */
-export function includeGlobs(scope?: vscode.Uri): string[] {
+function includeGlobs(scope?: vscode.Uri): string[] {
   const configured = vscode.workspace
     .getConfiguration("tokenAtlas", scope)
     .get<string[]>("include")
@@ -292,7 +292,7 @@ export function excludeGlobs(): string[] {
 }
 
 /** Cheap DTCG fingerprint — avoids parsing every JSON file in the workspace. */
-export function looksLikeTokens(text: string): boolean {
+function looksLikeTokens(text: string): boolean {
   return text.includes('"$value"') || text.includes('"$type"')
 }
 

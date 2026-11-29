@@ -86,7 +86,7 @@ export function refPointer(value: unknown): string | undefined {
 }
 
 /** The path a curly reference or a `#/…` pointer names. */
-export function referenceKey(value: string): string | undefined {
+function referenceKey(value: string): string | undefined {
   return referenceTarget(value) ?? parsePointer(value)?.key
 }
 
