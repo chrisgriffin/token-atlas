@@ -5,3 +5,4 @@
 - [x] T003 Drop the unused names from the `src/core/index.ts` barrel; un-export the rest
 - [x] T004 `build-check.yml`: pass `knip: true`
 - [x] T005 `npx --yes knip@6.46.1` exits 0; the build gate is green
+- [x] T006 Gate docs (`CLAUDE.md` § CI, `docs/architecture.md`, `docs/testing.md`): add the `npx --yes knip@6.46.1` step CI now runs

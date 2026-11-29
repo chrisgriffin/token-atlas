@@ -13,7 +13,7 @@ The tests prove that the pure token logic — parsing, alias resolution, validat
 
 ## Running tests
 
-`build-check.yml` runs these eight, in this order:
+`build-check.yml` runs these nine, in this order (the last because it passes `knip: true` to the shared CI, which runs Knip after the eight `run:` steps):
 
 - `npm run format:check` — Prettier over everything `.prettierignore` does not exclude, in the shared style `@chrisgriffin/config/prettier` sets.
 - `npm run lint` — ESLint from `eslint.config.mjs`, which spreads `@chrisgriffin/config/eslint` first.
@@ -27,6 +27,7 @@ The tests prove that the pure token logic — parsing, alias resolution, validat
   - no test reported and no hang logged → `No integration tests reported`, exit 4.
 - `npm run build:production` — `node esbuild.mjs --production`, the minified build without sourcemaps that the published `.vsix` carries, so `esbuild.mjs`'s self-contained guard reads the bundle that ships, not only the dev one. Minification can turn source the dev build leaves alone into a `"./…"` literal, so a guard verdict on the dev bundle alone is not a verdict on the published one.
 - `npm run package` — `vsce package`, which re-runs `vscode:prepublish` (the same `--production` build; `test/ci/production-build.test.ts` holds the two scripts equal) and produces a `.vsix`. Nothing uploads it, and `.gitignore` keeps it out of git.
+- `npx --yes knip@6.46.1` — Knip, pinned to the version the shared CI runs, reading `knip.json`. It fails on an unused file, export or dependency; `knip.json` declares the entry points and the devDependencies it cannot see used.
 
 Narrower runs while working: `npx vitest run test/core/parse.test.ts` for one file, `npx vitest` to watch. `VSCODE_VERSION=1.90.0 npm run test:integration` checks the extension against an older VS Code instead of `stable`.
 
