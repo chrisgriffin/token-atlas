@@ -70,5 +70,5 @@ workflow in the public [`chrisgriffin/workflows`](https://github.com/chrisgriffi
 repo at its `v1` tag.
 
 **Build gate:**
-`npm run format:check && npm run lint && npm run typecheck && npm test && npm run build && npm run test:integration && npm run build:production && npm run package`
-(CI wraps `test:integration` in `xvfb-run -a`). The last two build and package the mode that ships.
+`npm run format:check && npm run lint && npm run typecheck && npm test && npm run build && npm run test:integration && npm run build:production && npm run package && npx --yes knip@6.46.1`
+(CI wraps `test:integration` in `xvfb-run -a`). `build:production` and `package` build and package the mode that ships; Knip, which the shared CI runs after them (`knip: true`), fails on an unused file, export or dependency.

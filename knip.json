@@ -1,0 +1,9 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": [
+    ".vscode-test.mjs",
+    "examples/08-exported-code/tokens.ts",
+    "test/integration/workspace/exported.js"
+  ],
+  "ignoreDependencies": ["@types/mocha", "@vscode/test-electron"]
+}

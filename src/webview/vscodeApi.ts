@@ -9,7 +9,7 @@ interface VsCodeApi {
 declare function acquireVsCodeApi(): VsCodeApi
 
 /** Singleton handle to the host. `acquireVsCodeApi` may only be called once. */
-export const vscodeApi: VsCodeApi = acquireVsCodeApi()
+const vscodeApi: VsCodeApi = acquireVsCodeApi()
 
 export function post(message: WebviewToHost): void {
   vscodeApi.postMessage(message)

@@ -76,7 +76,7 @@ npm run package           # vsce package --no-dependencies --githubBranch main â
 
 To use it: press <kbd>F5</kbd> in VS Code ("Run Token Atlas Extension"), which opens an Extension Development Host with the extension loaded, then open one of the token files in `examples/` or `fixtures/`.
 
-The gate CI runs, and the one to run before pushing, is the commands after `watch` above, in that order: `npm run format:check && npm run lint && npm run typecheck && npm test && npm run build && npm run test:integration && npm run build:production && npm run package`. CI wraps `test:integration` in `xvfb-run -a` because it needs a display; the last two build and package the minified bundle the `.vsix` ships.
+The gate CI runs, and the one to run before pushing, is the commands after `watch` above, in that order: `npm run format:check && npm run lint && npm run typecheck && npm test && npm run build && npm run test:integration && npm run build:production && npm run package`, then `npx --yes knip@6.46.1`. CI wraps `test:integration` in `xvfb-run -a` because it needs a display; `build:production` and `package` build and package the minified bundle the `.vsix` ships; and the shared CI runs Knip last (`knip: true` in `build-check.yml`), failing on an unused file, export or dependency.
 
 ## Where to look next
 

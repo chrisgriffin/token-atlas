@@ -31,9 +31,7 @@ async function pickFolder(): Promise<vscode.Uri | null | undefined> {
  * name is taken. `name` skips the prompt (tests, other commands); an existing
  * file is never overwritten either way.
  */
-export async function newTokenFile(
-  name?: string,
-): Promise<vscode.Uri | undefined> {
+async function newTokenFile(name?: string): Promise<vscode.Uri | undefined> {
   const folder = await pickFolder()
   if (folder === undefined) return undefined
 
