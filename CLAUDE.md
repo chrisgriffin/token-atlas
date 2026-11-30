@@ -7,8 +7,7 @@ The fleet rules (spec, branch, commit, PR, and how a CI stub on [chrisgriffin/wo
 
 ## Verify gate
 
-`npm run format:check && npm run lint && npm run typecheck && npm test && npm run build && npm run test:integration && npm run build:production && npm run package && npx --yes knip@6.46.1`
-(CI wraps `test:integration` in `xvfb-run -a`). `build:production` and `package` build and package the mode that ships; Knip fails on an unused file, export or dependency. Run it before opening a PR.
+The `run:` chain in `.github/workflows/build-check.yml`, then `npx --yes knip@6.46.1` (`knip: true`); CI wraps `test:integration` in `xvfb-run -a`. Run it before opening a PR.
 
 ## Integration branch
 
