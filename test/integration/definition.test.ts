@@ -6,7 +6,7 @@
  * answers from the current document's own index first, and falls back to the
  * lazily-built workspace index for a reference that resolves in another file —
  * the cross-file hop the multi-file theming model rests on (`CLAUDE.md`
- * § Spec target). `exports.test.ts` drives the *other* definition provider,
+ * § Repo rules (Spec target)). `exports.test.ts` drives the *other* definition provider,
  * `ExportDefinitionProvider`, which jumps from a CSS custom property into a
  * token file; this file drives the one that jumps from an alias to the token
  * it names.

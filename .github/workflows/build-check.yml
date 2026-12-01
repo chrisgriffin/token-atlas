@@ -21,7 +21,7 @@ jobs:
     with:
       node_version: "22"
       knip: true
-      claude_md_budget: "8500"
+      claude_md_budget: "7500"
       docs_owed: ""
       docs_only_paths: docs/** .claude/** .github/CODEOWNERS
       run: |
