@@ -26,8 +26,6 @@ export const COLOR_SPACES = [
   "xyz-d50",
 ] as const
 
-export type DtcgColorSpace = (typeof COLOR_SPACES)[number]
-
 export const CHANNEL_LABELS: Record<string, string[]> = {
   srgb: ["R", "G", "B"],
   "srgb-linear": ["R", "G", "B"],

@@ -51,7 +51,7 @@ import {
  * inline resolver source), rewriting references in every token file and every
  * inline resolver source.
  */
-export async function buildRenameEdit(
+async function buildRenameEdit(
   document: vscode.TextDocument,
   nodePath: string[],
   newName: string,

@@ -22,7 +22,7 @@ import {
 import { PRIMITIVE_TYPES } from "./types"
 import { dimensionConversions } from "./units"
 
-export interface HoverHop {
+interface HoverHop {
   key: string
   /** Workspace-relative file, only when the hop lives in another file. */
   label?: string

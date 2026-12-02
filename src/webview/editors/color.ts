@@ -12,6 +12,5 @@ export {
   buildFromColor,
   buildFromHex,
   buildFromComponents,
-  type DtcgColorSpace,
   type DtcgColor,
 } from "../../core/color"

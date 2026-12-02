@@ -5,9 +5,6 @@ export {
   countTokens,
   isReference,
   referenceTarget,
-  referenceKey,
-  parsePointer,
-  refPointer,
   tokenReferenceAtOffset,
 } from "./parse"
 export { expandExtends, hasExtends } from "./extends"
@@ -25,16 +22,13 @@ export {
   resolutionSources,
   type Fragment,
   type Resolver,
-  type ResolverIssue,
-  type Resolution,
 } from "./resolver"
-export { modeOf, modifierFiles, contextValues, type ModeCell } from "./modes"
+export { modeOf, modifierFiles, contextValues } from "./modes"
 export {
   resolveAliases,
   resolveValue,
   indexTokens,
   collectReferences,
-  pointersIn,
 } from "./resolve"
 export {
   canNameToken,
@@ -46,25 +40,20 @@ export {
   isGeneratedCode,
   learnPrefix,
   memberCompletions,
-  normalizeName,
   renameInIdentifier,
   retargetIdentifier,
   scanIdentifiers,
   tokenMatcher,
   tokenUsages,
-  type TokenUsage,
-  type CssVarUsage,
-  type ExportCompletionContext,
   type IdentifierOccurrence,
 } from "./exportNames"
-export { findPathCollisions, type PathCollision } from "./collisions"
+export { findPathCollisions } from "./collisions"
 export {
   findLiterals,
   indexTokenValues,
   matchingTokens,
   replacementFor,
   sigilFor,
-  type Literal,
   type TokenValueIndex,
 } from "./hardcoded"
 export {
@@ -76,26 +65,21 @@ export {
   deprecationReplacement,
   replacementKey,
   type DeprecatedReference,
-  type TokenReference,
 } from "./validate"
 export {
   lintTokens,
   parseLintConfig,
-  LINT_RULE_IDS,
   type LintConfig,
   type LintConfigIssue,
 } from "./lint"
 export {
   aliasCandidates,
   aliasCompletionContext,
-  aliasEditSpan,
   describeValue,
   expectedTypeAt,
-  wouldCycle,
   type AliasContext,
 } from "./aliases"
 export { fuzzyMatches } from "./symbols"
-export { dimensionConversions, type DimensionConversions } from "./units"
 export {
   upgradeLegacyValue,
   computeLegacyFixes,
@@ -120,10 +104,5 @@ export {
   NameTakenError,
   type Edit,
 } from "./serialize"
-export {
-  hoverMarkdown,
-  escapeHover,
-  type HoverInput,
-  type HoverHop,
-} from "./hover"
+export { hoverMarkdown } from "./hover"
 export { inlayValue } from "./inlay"

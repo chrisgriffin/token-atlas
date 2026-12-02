@@ -59,7 +59,7 @@ function defaultWidth(
   return col === "value" ? w * 0.34 : 110
 }
 
-export interface TableEdits {
+interface TableEdits {
   /** False refuses the name (a sibling has it): the cell stays open. */
   rename: (path: string[], newName: string) => boolean | void
   setValue: (path: string[], value: unknown) => void

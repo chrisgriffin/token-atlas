@@ -143,7 +143,7 @@ export interface TokenDocumentModel {
   issues?: ValidationIssue[]
 }
 
-export type Severity = "error" | "warning"
+type Severity = "error" | "warning"
 
 export interface ValidationIssue {
   severity: Severity

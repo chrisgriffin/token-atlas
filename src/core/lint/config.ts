@@ -32,10 +32,10 @@ export const NAME_CASES = [
 ] as const
 export type NameCase = (typeof NAME_CASES)[number]
 
-export type LintSeverity = "off" | "warn" | "error"
+type LintSeverity = "off" | "warn" | "error"
 const SEVERITIES: readonly string[] = ["off", "warn", "error"]
 
-export interface Vocabulary {
+interface Vocabulary {
   paths: string[]
   values: string[]
 }

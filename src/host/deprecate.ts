@@ -164,7 +164,7 @@ function deprecatedInIndex(
  * comment mentions it; neither is a use. The list and the removal guard both
  * count with this, so they cannot disagree about "unused".
  */
-export async function deprecatedUses(key: string): Promise<vscode.Location[]> {
+async function deprecatedUses(key: string): Promise<vscode.Location[]> {
   const ws = await buildWorkspaceIndex()
   const out = await fileUses(doc =>
     usesIn(doc, ws, deprecatedReferences).filter(
@@ -346,7 +346,7 @@ export function setRemovalPrompt(
  * not deprecated, silently for a deprecated one nothing uses, and only after
  * a warning naming the count for one still in use.
  */
-export async function mayRemove(
+async function mayRemove(
   document: vscode.TextDocument,
   path: string[],
   text = document.getText(),
