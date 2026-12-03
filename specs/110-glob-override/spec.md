@@ -15,8 +15,10 @@ Dependabot's security update for `glob` (GHSA-qxr8-q827-836c, vulnerable `>=13.0
 
 - [ ] after-merge: Dependabot's `npm_and_yarn in /. for glob` update job on token-atlas `develop` finishes green on its next scheduled run, and either opens its bump PR or reports that nothing needs updating.
 - [ ] after-merge: The daily health check stops reporting this update for token-atlas.
-- [ ] after-merge, **Runnable:** `gh run list --repo chrisgriffin/token-atlas --branch develop --limit 30 --json displayTitle,conclusion --jq '[.[] | select(.displayTitle | startswith("npm_and_yarn in /. for glob"))][0].conclusion'` prints `success` (prints `failure` today).
+- [x] **Runnable:** `npm audit --json | jq '[.vulnerabilities | keys[] | select(. == "glob")] | length'` prints `0` (prints `1` on `develop` before this change).
 - [x] token-atlas's own CI (`npm run verify` or its equivalent) is green on the change that fixes it.
+
+Measurement correction (PR #111, Evaluator round 0): the Runnable line first read the newest `npm_and_yarn in /. for glob` run on `develop` and expected `success`. With no `.github/dependabot.yml`, that job is a security update only and runs while an alert is open; once this change leaves no `glob` copy in range the alert closes and no new run starts, so that query would keep printing `failure`, then `null`, and could never pass. The Runnable now checks the outcome the fix produces, as #92 did (`specs/92-minimatch-overrides/spec.md`); the Dependabot run stays as the plain after-merge criterion above.
 
 ## Out of scope
 
