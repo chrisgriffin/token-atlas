@@ -9,8 +9,9 @@ const lock = JSON.parse(readFileSync(join(ROOT, "package-lock.json"), "utf8"))
 
 // Vulnerable range [from, patched) per package, and the issue that pinned it.
 // GHSA-5c6j-r48x-rmvq, GHSA-qj8w-gfj5-8c6v, GHSA-m5mm-p8h7-m29v (serialize-javascript <=7.1.2);
-// GHSA-xcx6-jx8p-x3h5 (msal-node <=7.0.2); GHSA-g3hv-75wg-m249 (minimatch >=7.0.0 <11.0.1),
-// where a 3.x copy is outside the range and stays; GHSA-qxr8-q827-836c (glob >=13.0.5 <=14.0.5)
+// GHSA-xcx6-jx8p-x3h5 (msal-node <=7.0.2); GHSA-g3hv-75wg-m249 (minimatch >=7.0.0 <11.0.1)
+// and its `escape()` advisory (>=7.4.0 <=11.0.7, #116), where a 3.x copy is outside the
+// range and stays; GHSA-qxr8-q827-836c (glob >=13.0.5 <=14.0.5)
 // with glob's earlier advisories, which together reach back to 9.0.0.
 const VULNERABLE: Record<
   string,
@@ -18,7 +19,7 @@ const VULNERABLE: Record<
 > = {
   "serialize-javascript": { from: "0.0.0", patched: "7.1.3", issue: "#34" },
   "@azure/msal-node": { from: "0.0.0", patched: "7.1.0", issue: "#34" },
-  minimatch: { from: "7.0.0", patched: "11.0.1", issue: "#92" },
+  minimatch: { from: "7.0.0", patched: "11.0.8", issue: "#116" },
   glob: { from: "9.0.0", patched: "14.0.6", issue: "#110" },
 }
 
@@ -70,7 +71,8 @@ describe("security overrides", () => {
 })
 
 describe("#98 version comparison orders a prerelease before its release", () => {
-  const { from, patched } = VULNERABLE.minimatch
+  // The range #92 pinned, kept fixed so these cases do not move with the table.
+  const [from, patched] = ["7.0.0", "11.0.1"]
   it.each([
     ["11.0.1-rc.0", true],
     ["11.0.0", true],
