@@ -1,4 +1,4 @@
-/** No locked copy of a package held by an `overrides` security pin sits in its advisory's vulnerable range, because its parents pin that range (#34, #92, #110). */
+/** No locked copy of a package held by an `overrides` security pin sits in its advisory's vulnerable range, because its parents pin that range (#34, #92, #110, #116). */
 import { describe, it, expect } from "vitest"
 import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
@@ -85,7 +85,7 @@ describe("#98 version comparison orders a prerelease before its release", () => 
     ["11.0.1+build", false],
     ["7.0.0-rc.0", false],
   ])(
-    "a prerelease-aware check of minimatch %s against its table range reports vulnerable=%s",
+    "a prerelease-aware check of minimatch %s against the #92 range reports vulnerable=%s",
     (v, expected) => {
       expect(inRange(v, from, patched)).toBe(expected)
     },
