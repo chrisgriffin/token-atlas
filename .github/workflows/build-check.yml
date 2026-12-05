@@ -1,9 +1,8 @@
 name: Build Check
 
+# Pull requests only: a push to main lands a tree the release PR's own run
+# already passed, so a push run was the same build twice (#118).
 on:
-  push:
-    branches:
-      - main
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
 
