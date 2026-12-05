@@ -73,11 +73,9 @@ describe("stub guards — the `if:` has to fire before the call, not inside it",
     expect(text).not.toContain("startsWith(github.event.pull_request.head.ref")
   })
 
-  it("build-check skips drafts, on push always runs", () => {
+  it("build-check skips drafts", () => {
     const text = job("build-check")
-    expect(text).toContain(
-      "github.event_name == 'push' || github.event.pull_request.draft == false",
-    )
+    expect(text).toContain("if: github.event.pull_request.draft == false")
   })
 
   it("build-check fires on ready_for_review — the guard above is only safe with this", () => {
