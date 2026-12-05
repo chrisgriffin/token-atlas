@@ -2,6 +2,18 @@
 
 All notable changes to Token Atlas are documented here.
 
+## [1.1.2](https://github.com/chrisgriffin/token-atlas/compare/v1.1.1...v1.1.2) (2026-12-05)
+
+### Bug Fixes
+
+* **deps:** raise the glob override to the patched 14.0.6 ([6841614](https://github.com/chrisgriffin/token-atlas/commit/6841614f5006e7d5cb467884a593b30620e078f0))
+* **deps:** raise the minimatch override to 11.0.8, past the escape() advisory ([f28d718](https://github.com/chrisgriffin/token-atlas/commit/f28d718deeee186ef78a3716f7751a8df17dbf6f))
+
+### Documentation
+
+* **spec:** Dependabot glob update: the scheduled npm update job fails on develop ([0ecf3bc](https://github.com/chrisgriffin/token-atlas/commit/0ecf3bcb493ddf47943bb9354aa2557f5c876798))
+* **spec:** make [#110](https://github.com/chrisgriffin/token-atlas/issues/110)'s Runnable the npm audit check the fix turns green ([3d3c783](https://github.com/chrisgriffin/token-atlas/commit/3d3c7836a7fbef98bf99ef9ebda0a2530c33d12f))
+
 ## [1.1.1](https://github.com/chrisgriffin/token-atlas/compare/v1.1.0...v1.1.1) (2026-11-30)
 
 ### Bug Fixes
