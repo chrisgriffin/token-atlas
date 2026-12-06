@@ -9,7 +9,8 @@ import { expect, test } from "vitest"
  * Holds `.github/CODEOWNERS` to its shape (#120): the owner owns every path
  * through a first `*` rule, the unowned lines after it are exactly what the
  * merge lane may merge without him, and every other rule is his, comes after
- * those (the last matching pattern wins on GitHub) and names a path that exists.
+ * those (the last matching pattern wins on GitHub) and, unless it is a glob,
+ * names a path that exists.
  */
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..")
 const OWNER = "@chrisgriffin"
@@ -44,7 +45,17 @@ test(`every other CODEOWNERS rule is ${OWNER}'s and comes after the exceptions`,
   }
 })
 
-test("every path CODEOWNERS hands back exists", () => {
-  for (const [pattern] of handedBack)
+/** A glob (`*`, `?`, `[`) matches paths rather than naming one, so it has no path to check. */
+const isGlob = (pattern: string) => /[*?[]/.test(pattern)
+
+test("every non-glob path CODEOWNERS hands back exists", () => {
+  for (const [pattern] of handedBack.filter(([pattern]) => !isGlob(pattern)))
     expect(existsSync(join(ROOT, pattern)), pattern).toBe(true)
+})
+
+test("a glob CODEOWNERS hands back is not checked for a path", () => {
+  for (const pattern of ["/docs/**/adr-*.md", "src/?.ts", "src/[ab].ts"])
+    expect(isGlob(pattern), pattern).toBe(true)
+  for (const pattern of ["/docs/", "package.json", "src/core/"])
+    expect(isGlob(pattern), pattern).toBe(false)
 })

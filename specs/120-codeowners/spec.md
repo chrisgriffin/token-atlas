@@ -4,7 +4,7 @@ Issue: #120
 
 ## Overview
 
-The owner now owns every path here by default, and `.github/CODEOWNERS` lists only the exceptions the operator's merge lane may merge without him: Markdown, `docs/`, `specs/` and the package manifest and lockfile. The last matching pattern wins. This replaces the narrower list this repo's file held before: the owner changed the policy so a path is his unless the file says the lane may merge it.
+The owner now owns every path here by default, and `.github/CODEOWNERS` lists only the exceptions the operator's merge lane may merge without him: Markdown, `docs/`, `specs/` and the package manifest and lockfile. The last matching pattern wins. Before this change the file was the single rule `* @chrisgriffin`, which owned every path; this keeps that rule and narrows ownership by adding the five unowned exceptions after it, so a path is the owner's unless the file says the lane may merge it.
 
 ## Success criteria
 
