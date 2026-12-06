@@ -1,1 +1,18 @@
-* @chrisgriffin
+# What waits for the owner (#120). This file is the one list: GitHub requests
+# his review on a pull request that changes a path below, and the operator's
+# merge lane leaves that pull request for him. Every other pull request merges
+# itself once it passes review and its checks, docs and tests included. A path
+# not listed here is not his to merge, so a path whose change becomes his call
+# is added here in the same pull request.
+#
+# GitHub reads this file from the pull request's base branch, and the last
+# matching pattern wins. `test/ci/codeowners.test.ts` fails on a `*` rule, a rule
+# without him, a path that does not exist, or this file not listing itself.
+
+# This file, and the workflow that runs the review gate.
+/.github/CODEOWNERS @chrisgriffin
+/.github/workflows/evaluator-gate.yml @chrisgriffin
+
+# The extension's icon on the Marketplace and in VS Code.
+/media/icon.png @chrisgriffin
+/media/icon.svg @chrisgriffin
