@@ -1,4 +1,4 @@
-/** The release workflows are thin stubs calling chrisgriffin/workflows at develop with named secrets. */
+/** The release and Evaluator workflows are thin stubs calling chrisgriffin/workflows at develop with named secrets. */
 import { describe, it, expect } from "vitest"
 import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
@@ -70,6 +70,22 @@ describe("create-github-release.yml — trigger stub", () => {
     expect(text).toMatch(
       /^ {4}secrets:\n {6}VSCE_PAT: \$\{\{ secrets\.VSCE_PAT \}\}\n {6}OVSX_PAT: \$\{\{ secrets\.OVSX_PAT \}\}$/m,
     )
+    expect(text).not.toContain("secrets: inherit")
+  })
+})
+
+describe("evaluator-gate.yml — trigger stub", () => {
+  it("#130 passes the loop App's secrets by name, and no person's token", () => {
+    const text = wf("evaluator-gate")
+    expect(text).toContain(
+      "uses: chrisgriffin/workflows/.github/workflows/_reusable-evaluator-gate.yml@develop",
+    )
+    expect(secretsBlock(text).filter(line => !/^\s*#/.test(line))).toEqual([
+      "      EVALUATOR_FIRE_TOKEN: ${{ secrets.EVALUATOR_FIRE_TOKEN }}",
+      "      AUTOFIX_FIRE_TOKEN: ${{ secrets.AUTOFIX_FIRE_TOKEN }}",
+      "      LOOP_APP_ID: ${{ secrets.LOOP_APP_ID }}",
+      "      LOOP_APP_PRIVATE_KEY: ${{ secrets.LOOP_APP_PRIVATE_KEY }}",
+    ])
     expect(text).not.toContain("secrets: inherit")
   })
 })
