@@ -45,6 +45,17 @@ test(`every other CODEOWNERS rule is ${OWNER}'s and comes after the exceptions`,
   }
 })
 
+test(`an unanchored CLAUDE.md rule gives ${OWNER} every CLAUDE.md, after the exceptions (#122)`, () => {
+  const index = rules.findIndex(([pattern]) => pattern === "CLAUDE.md")
+  expect(rules[index], "a `CLAUDE.md @chrisgriffin` rule").toEqual([
+    "CLAUDE.md",
+    OWNER,
+  ])
+  expect(index, "after `*.md`, or it frees every CLAUDE.md").toBeGreaterThan(
+    lastUnowned,
+  )
+})
+
 /** A glob (`*`, `?`, `[`) matches paths rather than naming one, so it has no path to check. */
 const isGlob = (pattern: string) => /[*?[]/.test(pattern)
 

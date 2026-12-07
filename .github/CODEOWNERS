@@ -13,3 +13,6 @@
 /specs/
 package.json
 package-lock.json
+
+# Handed back to him: every CLAUDE.md, at any depth (#122).
+CLAUDE.md @chrisgriffin
