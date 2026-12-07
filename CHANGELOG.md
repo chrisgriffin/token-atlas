@@ -2,6 +2,26 @@
 
 All notable changes to Token Atlas are documented here.
 
+## [1.1.2](https://github.com/chrisgriffin/token-atlas/compare/v1.1.1...v1.1.2) (2026-12-07)
+
+### Bug Fixes
+
+* **ci:** grant the evaluator gate checks: read ([4e51a6d](https://github.com/chrisgriffin/token-atlas/commit/4e51a6db5da6cf5c71ec7f6db73bd1a592dc216b))
+* **ci:** the gate stub names the gate job's five grants ([5271097](https://github.com/chrisgriffin/token-atlas/commit/527109720f703b314bf0272f34fd61204abc1595))
+* **codeowners:** give the owner every CLAUDE.md ([e9db522](https://github.com/chrisgriffin/token-atlas/commit/e9db522fb438adf14813944d624fe52877e618bf))
+* **codeowners:** run the full gate on a CODEOWNERS-only change and skip globs in the path check ([f8dc4d3](https://github.com/chrisgriffin/token-atlas/commit/f8dc4d300c30a92b33b2ab36402d7a1af0111d45))
+* **deps:** raise the glob override to the patched 14.0.6 ([6841614](https://github.com/chrisgriffin/token-atlas/commit/6841614f5006e7d5cb467884a593b30620e078f0))
+* **deps:** raise the minimatch override to 11.0.8, past the escape() advisory ([f28d718](https://github.com/chrisgriffin/token-atlas/commit/f28d718deeee186ef78a3716f7751a8df17dbf6f))
+
+### Documentation
+
+* **claude:** point the fleet rules at issue-filing.md, not _conventions.md ([cf6ce8c](https://github.com/chrisgriffin/token-atlas/commit/cf6ce8cbe31f3959b1479adffbf233346e87cf98))
+* **spec:** carry the Runnable line's result in its exit code ([3276771](https://github.com/chrisgriffin/token-atlas/commit/3276771cea0e1f692c20bf0a7210a11a94f7d07e))
+* **spec:** Dependabot glob update: the scheduled npm update job fails on develop ([0ecf3bc](https://github.com/chrisgriffin/token-atlas/commit/0ecf3bcb493ddf47943bb9354aa2557f5c876798))
+* **spec:** give the owner every CLAUDE.md in CODEOWNERS ([706bf34](https://github.com/chrisgriffin/token-atlas/commit/706bf343ca865f83efa18fdf3e835baafbc83a7b))
+* **spec:** make [#110](https://github.com/chrisgriffin/token-atlas/issues/110)'s Runnable the npm audit check the fix turns green ([3d3c783](https://github.com/chrisgriffin/token-atlas/commit/3d3c7836a7fbef98bf99ef9ebda0a2530c33d12f))
+* **spec:** narrow CODEOWNERS to the paths that wait for the owner ([58846ce](https://github.com/chrisgriffin/token-atlas/commit/58846cebfd5342bb8c95313b80df204d21d78551))
+
 ## [1.1.1](https://github.com/chrisgriffin/token-atlas/compare/v1.1.0...v1.1.1) (2026-11-30)
 
 ### Bug Fixes
