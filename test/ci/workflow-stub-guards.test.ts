@@ -100,8 +100,21 @@ describe("stub guards — the `if:` has to fire before the call, not inside it",
 
   it("#124 evaluator-gate fires on the gate's five events, a finished Build Check among them", () => {
     const text = wf("evaluator-gate")
-    expect(text).toMatch(/^on:\n {2}pull_request:\n {4}types:\n/m)
-    expect(text).toMatch(/^ {8}edited,$/m)
+    expect(text).toContain(
+      [
+        "on:",
+        "  pull_request:",
+        "    types:",
+        "      [",
+        "        opened,",
+        "        reopened,",
+        "        ready_for_review,",
+        "        converted_to_draft,",
+        "        synchronize,",
+        "        edited,",
+        "      ]",
+      ].join("\n"),
+    )
     expect(text).toMatch(/^ {2}workflow_dispatch:\n {4}inputs:\n {6}pr:$/m)
     expect(text).toMatch(
       /^ {2}workflow_run:\n {4}workflows: \[Build Check\]\n {4}types: \[completed\]$/m,
