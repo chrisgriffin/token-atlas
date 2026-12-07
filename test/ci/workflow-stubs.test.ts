@@ -1,4 +1,4 @@
-/** The release workflows are thin stubs calling chrisgriffin/workflows at v1 with named secrets. */
+/** The release workflows are thin stubs calling chrisgriffin/workflows at develop with named secrets. */
 import { describe, it, expect } from "vitest"
 import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
@@ -11,15 +11,28 @@ function wf(name: string): string {
   return readFileSync(join(WORKFLOWS, `${name}.yml`), "utf8")
 }
 
+/** Every line under the stub's `secrets:` key, so an extra secret on either side of a pinned one fails. */
+function secretsBlock(text: string): string[] {
+  const lines = text.split("\n")
+  const start = lines.findIndex(line => /^ {4}secrets:$/.test(line))
+  if (start === -1) return []
+  const block: string[] = []
+  for (const line of lines.slice(start + 1)) {
+    if (!/^ {6}/.test(line)) break
+    block.push(line)
+  }
+  return block
+}
+
 describe("sync-main-to-develop.yml — trigger stub", () => {
   it("triggers on push to main", () => {
     expect(wf("sync-main-to-develop")).toMatch(/^ {4}branches: \[main\]$/m)
   })
 
-  it("calls the public reusable workflow at v1 and names the one secret it passes", () => {
+  it("calls the public reusable workflow at develop and names the one secret it passes", () => {
     const text = wf("sync-main-to-develop")
     expect(text).toContain(
-      "uses: chrisgriffin/workflows/.github/workflows/_reusable-sync-main-to-develop.yml@v1",
+      "uses: chrisgriffin/workflows/.github/workflows/_reusable-sync-main-to-develop.yml@develop",
     )
     expect(text).toMatch(
       /^ {4}secrets:\n {6}RELEASE_PR_TOKEN: \$\{\{ secrets\.RELEASE_PR_TOKEN \}\}$/m,
@@ -29,15 +42,15 @@ describe("sync-main-to-develop.yml — trigger stub", () => {
 })
 
 describe("release-pr.yml — trigger stub", () => {
-  it("triggers on push to develop and calls the public reusable workflow at v1 by named secrets", () => {
+  it("triggers on push to develop and calls the public reusable workflow at develop by named secrets", () => {
     const text = wf("release-pr")
     expect(text).toContain("- develop")
     expect(text).toContain(
-      "uses: chrisgriffin/workflows/.github/workflows/_reusable-release-pr.yml@v1",
+      "uses: chrisgriffin/workflows/.github/workflows/_reusable-release-pr.yml@develop",
     )
-    expect(text).toMatch(
-      /^ {4}secrets:\n {6}RELEASE_PR_TOKEN: \$\{\{ secrets\.RELEASE_PR_TOKEN \}\}\n {6}OPS_GH_TOKEN: \$\{\{ secrets\.OPS_GH_TOKEN \}\}$/m,
-    )
+    expect(secretsBlock(text)).toEqual([
+      "      RELEASE_PR_TOKEN: ${{ secrets.RELEASE_PR_TOKEN }}",
+    ])
     expect(text).not.toContain("secrets: inherit")
   })
 
@@ -52,7 +65,7 @@ describe("create-github-release.yml — trigger stub", () => {
   it("passes both registry tokens by name: VSCE_PAT for the Marketplace, OVSX_PAT for Open VSX", () => {
     const text = wf("create-github-release")
     expect(text).toContain(
-      "uses: chrisgriffin/workflows/.github/workflows/_reusable-create-github-release.yml@v1",
+      "uses: chrisgriffin/workflows/.github/workflows/_reusable-create-github-release.yml@develop",
     )
     expect(text).toMatch(
       /^ {4}secrets:\n {6}VSCE_PAT: \$\{\{ secrets\.VSCE_PAT \}\}\n {6}OVSX_PAT: \$\{\{ secrets\.OVSX_PAT \}\}$/m,
