@@ -56,7 +56,7 @@ describe("stub permissions — a called workflow cannot elevate past its caller"
 
   it("evaluator-gate grants what the gate writes, and actions write for its fan-out's dispatches", () => {
     expect(wf("evaluator-gate")).toMatch(
-      /^permissions:\n {2}actions: write\n {2}contents: read\n {2}issues: write\n {2}pull-requests: write\n {2}statuses: write\n\n/m,
+      /^permissions:\n {2}actions: write\n {2}checks: read\n {2}contents: read\n {2}issues: write\n {2}pull-requests: write\n {2}statuses: write\n\n/m,
     )
   })
 })
