@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   dispatch:
-    uses: chrisgriffin/workflows/.github/workflows/_reusable-claude-mention.yml@v1
+    uses: chrisgriffin/workflows/.github/workflows/_reusable-claude-mention.yml@develop
     with:
       target: token-atlas
     secrets:
