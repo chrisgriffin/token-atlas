@@ -34,6 +34,11 @@ describe("readThemes", () => {
     expect(readThemes("not json at all")).toEqual([])
   })
 
+  it("returns nothing for text nested too deep for the parser to read", () => {
+    // jsonc-parser recurses per bracket, so this throws a RangeError inside it.
+    expect(readThemes("[".repeat(1_000_000))).toEqual([])
+  })
+
   it("skips entries missing a name, an id or any live set", () => {
     const text = JSON.stringify({
       $themes: [

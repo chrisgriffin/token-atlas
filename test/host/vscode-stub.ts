@@ -74,12 +74,46 @@ export class Position {
 }
 
 export class Range {
-  constructor(
-    readonly start: unknown,
-    readonly end: unknown,
-    ..._rest: unknown[]
-  ) {}
+  readonly start: unknown
+  readonly end: unknown
+  constructor(start: unknown, end: unknown, ...rest: unknown[]) {
+    // VS Code's `(startLine, startCharacter, endLine, endCharacter)` form.
+    if (rest.length === 2) {
+      this.start = new Position(start as number, end as number)
+      this.end = new Position(rest[0] as number, rest[1] as number)
+    } else {
+      this.start = start
+      this.end = end
+    }
+  }
+  /** Whether `p` lies within this range, ends included, as in VS Code. */
+  contains(p: Position): boolean {
+    const [s, e] = [this.start as Position, this.end as Position]
+    return comparePositions(s, p) <= 0 && comparePositions(p, e) <= 0
+  }
+  /** The overlap with `other`, or undefined when they do not touch. */
+  intersection(other: Range): Range | undefined {
+    const [s1, e1] = [this.start as Position, this.end as Position]
+    const [s2, e2] = [other.start as Position, other.end as Position]
+    const start = comparePositions(s1, s2) >= 0 ? s1 : s2
+    const end = comparePositions(e1, e2) <= 0 ? e1 : e2
+    return comparePositions(start, end) > 0 ? undefined : new Range(start, end)
+  }
+  /** Same start and same end, as in VS Code. */
+  isEqual(other: Range): boolean {
+    return (
+      comparePositions(this.start as Position, other.start as Position) === 0 &&
+      comparePositions(this.end as Position, other.end as Position) === 0
+    )
+  }
 }
+
+function comparePositions(a: Position, b: Position): number {
+  return a.line - b.line || a.character - b.character
+}
+
+/** A selection in an editor: a range, anchored at `start`. */
+export class Selection extends Range {}
 
 export class Location {
   constructor(
@@ -133,6 +167,55 @@ export class Hover {
 
 export const CodeActionKind = { QuickFix: "quickfix" }
 
+/** A quick fix: `edit` and `command` are set after construction, as in VS Code. */
+export class CodeAction {
+  edit?: WorkspaceEdit
+  command?: { command: string; title: string; arguments?: unknown[] }
+  diagnostics?: Diagnostic[]
+  isPreferred?: boolean
+  constructor(
+    readonly title: string,
+    readonly kind?: string,
+  ) {}
+}
+
+/** One text replacement, as `TextEdit.replace` builds it. */
+export class TextEdit {
+  constructor(
+    readonly range: Range,
+    readonly newText: string,
+  ) {}
+  static replace(range: Range, newText: string): TextEdit {
+    return new TextEdit(range, newText)
+  }
+}
+
+/** RGBA, each channel 0–1. */
+export class Color {
+  constructor(
+    readonly red: number,
+    readonly green: number,
+    readonly blue: number,
+    readonly alpha: number,
+  ) {}
+}
+
+export class ColorInformation {
+  constructor(
+    readonly range: Range,
+    readonly color: Color,
+  ) {}
+}
+
+export class ColorPresentation {
+  textEdit?: TextEdit
+  constructor(readonly label: string) {}
+}
+
+export class ThemeColor {
+  constructor(readonly id: string) {}
+}
+
 export const DiagnosticSeverity = {
   Error: 0,
   Warning: 1,
@@ -140,6 +223,30 @@ export const DiagnosticSeverity = {
   Hint: 3,
 }
 export const DiagnosticTag = { Unnecessary: 1, Deprecated: 2 }
+export const ConfigurationTarget = {
+  Global: 1,
+  Workspace: 2,
+  WorkspaceFolder: 3,
+}
+
+/** VS Code's own values: `Beside` is -2, `Active` -1. */
+export const ViewColumn = { Beside: -2, Active: -1, One: 1, Two: 2 }
+
+/** Every status bar message `window.setStatusBarMessage` showed, newest last. */
+export const statusBarMessages: Array<{ text: string; hideAfter?: number }> = []
+
+/** The clipboard: `env.clipboard.writeText` replaces `text`. */
+export const clipboard = { text: "" }
+export const env = {
+  clipboard: {
+    async writeText(value: string) {
+      clipboard.text = value
+    },
+    async readText() {
+      return clipboard.text
+    },
+  },
+}
 
 export interface StubDocument {
   uri: Uri
@@ -206,7 +313,51 @@ export const languages = {
     renameProviders.push(provider)
     return { dispose: () => {} }
   },
+  registerColorProvider(_selector: unknown, provider: unknown) {
+    colorProviders.push(provider)
+    return { dispose: () => {} }
+  },
+  registerCompletionItemProvider: (
+    selector: unknown,
+    provider: unknown,
+    ...triggers: string[]
+  ) => provide("completion", selector, provider, triggers),
+  registerHoverProvider: (selector: unknown, provider: unknown) =>
+    provide("hover", selector, provider),
+  registerDefinitionProvider: (selector: unknown, provider: unknown) =>
+    provide("definition", selector, provider),
+  registerReferenceProvider: (selector: unknown, provider: unknown) =>
+    provide("references", selector, provider),
+  registerDocumentSymbolProvider: (selector: unknown, provider: unknown) =>
+    provide("documentSymbols", selector, provider),
+  registerWorkspaceSymbolProvider: (provider: unknown) =>
+    provide("workspaceSymbols", undefined, provider),
+  registerInlayHintsProvider: (selector: unknown, provider: unknown) =>
+    provide("inlayHints", selector, provider),
 }
+
+/**
+ * Every completion, hover, definition, references, symbol and inlay-hint
+ * provider registered, newest last, so a test can call one as VS Code would.
+ */
+export const providers: Array<{
+  kind: string
+  selector: unknown
+  provider: unknown
+  triggers: string[]
+}> = []
+function provide(
+  kind: string,
+  selector: unknown,
+  provider: unknown,
+  triggers: string[] = [],
+) {
+  providers.push({ kind, selector, provider, triggers })
+  return { dispose: () => {} }
+}
+
+/** Every color provider registered, so a test can ask it for swatches. */
+export const colorProviders: unknown[] = []
 
 /** Every rename provider registered, so a test can run F2 by hand. */
 export const renameProviders: unknown[] = []
@@ -286,9 +437,115 @@ export const prompts = {
   pickAnswer: undefined as unknown,
 }
 
+export const StatusBarAlignment = { Left: 1, Right: 2 }
+/** Every status bar item and tree view the host created, newest last. */
+export interface StubStatusBarItem {
+  alignment?: number
+  priority?: number
+  text: string
+  tooltip: unknown
+  command: unknown
+  name: string | undefined
+  visible: boolean
+  show(): void
+  hide(): void
+  dispose(): void
+}
+export const statusBarItems: StubStatusBarItem[] = []
+export interface StubTreeView {
+  id: string
+  treeDataProvider: unknown
+  visible: boolean
+  description: string | undefined
+  reveals: Array<{ item: unknown; options: unknown }>
+  reveal(item: unknown, options?: unknown): Promise<void>
+  dispose(): void
+}
+export const treeViews: StubTreeView[] = []
+
+export const TreeItemCollapsibleState = { None: 0, Collapsed: 1, Expanded: 2 }
+export class TreeItem {
+  id?: string
+  description?: string
+  tooltip?: unknown
+  contextValue?: string
+  iconPath?: unknown
+  command?: { command: string; title: string; arguments?: unknown[] }
+  /** A label, or the resource a file item is named from. */
+  constructor(
+    readonly label: string | Uri,
+    readonly collapsibleState?: number,
+  ) {}
+}
+export class ThemeIcon {
+  constructor(readonly id: string) {}
+}
+export const TextEditorRevealType = {
+  Default: 0,
+  InCenter: 1,
+  InCenterIfOutsideViewport: 2,
+  AtTop: 3,
+}
+
+export const CompletionItemKind = {
+  Text: 0,
+  Field: 4,
+  Variable: 5,
+  Color: 15,
+  Reference: 17,
+  EnumMember: 19,
+}
+export const CompletionItemTag = { Deprecated: 1 }
+export class CompletionItem {
+  detail?: string
+  documentation?: string
+  insertText?: string
+  filterText?: string
+  sortText?: string
+  range?: Range
+  tags?: number[]
+  constructor(
+    readonly label: string | { label: string; description?: string },
+    readonly kind?: number,
+  ) {}
+}
+
+export const SymbolKind = { Namespace: 2, Field: 7, Variable: 12 }
+export class DocumentSymbol {
+  children: DocumentSymbol[] = []
+  constructor(
+    readonly name: string,
+    readonly detail: string,
+    readonly kind: number,
+    readonly range: Range,
+    readonly selectionRange: Range,
+  ) {}
+}
+export class SymbolInformation {
+  constructor(
+    readonly name: string,
+    readonly kind: number,
+    readonly containerName: string,
+    readonly location: Location,
+  ) {}
+}
+
+export class InlayHint {
+  paddingLeft?: boolean
+  tooltip?: unknown
+  constructor(
+    readonly position: Position,
+    readonly label: string,
+  ) {}
+}
+
 export const window = {
   tabGroups: {
-    activeTabGroup: { tabs },
+    activeTabGroup: { tabs, activeTab: undefined as Tab | undefined },
+    /** Every group: the stub has the active one only. */
+    get all() {
+      return [window.tabGroups.activeTabGroup]
+    },
     async close(closing: Tab | Tab[]) {
       for (const tab of [closing].flat()) {
         closedTabs.push(tab)
@@ -297,7 +554,48 @@ export const window = {
       }
       return true
     },
+    /** Fired by `emit("onDidChangeTabs", { opened, closed, changed })`. */
+    onDidChangeTabs: (listener: (e: unknown) => void) =>
+      on("onDidChangeTabs")(listener),
   },
+  /** Each status bar item created, newest last, in `statusBarItems`. */
+  createStatusBarItem(alignment?: number, priority?: number) {
+    const item: StubStatusBarItem = {
+      alignment,
+      priority,
+      text: "",
+      tooltip: undefined,
+      command: undefined,
+      name: undefined,
+      visible: false,
+      show: () => void (item.visible = true),
+      hide: () => void (item.visible = false),
+      dispose: () => {},
+    }
+    statusBarItems.push(item)
+    return item
+  },
+  /** Each tree view created, newest last, in `treeViews`; `reveals` logs `reveal`. */
+  createTreeView(id: string, options: { treeDataProvider: unknown }) {
+    const view: StubTreeView = {
+      id,
+      treeDataProvider: options.treeDataProvider,
+      visible: false,
+      description: undefined,
+      reveals: [],
+      async reveal(item: unknown, revealOptions?: unknown) {
+        view.reveals.push({ item, options: revealOptions })
+      },
+      dispose: () => {},
+    }
+    treeViews.push(view)
+    return view
+  },
+  /** Cancelled unless a test spies on it. */
+  showWorkspaceFolderPick: async (_options?: unknown) =>
+    undefined as { uri: Uri } | undefined,
+  /** Cancelled unless a test spies on it. */
+  showSaveDialog: async (_options?: unknown) => undefined as Uri | undefined,
   showInformationMessage: show,
   async showTextDocument(doc: { uri: Uri }, options?: unknown) {
     textEditorsShown.push({ uri: doc.uri, options })
@@ -316,7 +614,35 @@ export const window = {
   activeTextEditor: undefined,
   onDidChangeActiveTextEditor: (listener: (e: unknown) => void) =>
     on("onDidChangeActiveTextEditor")(listener),
+  /** The editors on screen; a test pushes `{ document, setDecorations }` here. */
+  visibleTextEditors: [] as unknown[],
+  onDidChangeVisibleTextEditors: (listener: (e: unknown) => void) =>
+    on("onDidChangeVisibleTextEditors")(listener),
+  createTextEditorDecorationType: (options: unknown) => ({
+    options,
+    dispose: () => {},
+  }),
+  /** Every status bar message, newest last: its text and how long it shows. */
+  setStatusBarMessage: (text: string, hideAfter?: number) => {
+    statusBarMessages.push({ text, hideAfter })
+    return { dispose: () => {} }
+  },
+  registerCustomEditorProvider(
+    viewType: string,
+    provider: unknown,
+    options?: unknown,
+  ) {
+    customEditorProviders.push({ viewType, provider, options })
+    return { dispose: () => {} }
+  },
 }
+
+/** Every custom editor provider registered, by view type. */
+export const customEditorProviders: Array<{
+  viewType: string
+  provider: unknown
+  options: unknown
+}> = []
 
 export const disk = new Map<string, string>()
 /** Every `workspace.openTextDocument`, by path, newest last. */
@@ -356,6 +682,10 @@ export function reset(): void {
   editors.clear()
   registered.clear()
   renameProviders.length = 0
+  colorProviders.length = 0
+  statusBarMessages.length = 0
+  clipboard.text = ""
+  window.visibleTextEditors.length = 0
   shown.length = 0
   textEditorsShown.length = 0
   tabs.length = 0
@@ -374,6 +704,10 @@ export function reset(): void {
   stats.findFiles = 0
   stats.readFile = 0
   stats.findFilesArgs = []
+  providers.length = 0
+  statusBarItems.length = 0
+  treeViews.length = 0
+  window.tabGroups.activeTabGroup.activeTab = undefined
 }
 
 const tick = () => new Promise(r => setImmediate(r))
@@ -427,6 +761,10 @@ export const workspace = {
       const text = disk.get(uri.path)
       if (text === undefined) throw new Error(`ENOENT ${uri.path}`)
       return Buffer.from(text)
+    },
+    /** Writes `content` to `disk`, as text. */
+    async writeFile(uri: Uri, content: Uint8Array) {
+      disk.set(uri.path, Buffer.from(content).toString("utf8"))
     },
   },
   async openTextDocument(uri: Uri) {

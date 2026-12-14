@@ -94,9 +94,54 @@ describe("inlayValue", () => {
     ).toBe("#000000 → #ffffff")
   })
 
+  it("shows a value that is no color as written, and a malformed color as `color`", () => {
+    expect(inlayValue("notacolor", "color")).toBe("notacolor")
+    expect(inlayValue({ colorSpace: "srgb", components: [1] }, "color")).toBe(
+      "color",
+    )
+  })
+
+  it("fills the composite parts a value leaves out", () => {
+    // Missing shadow offsets read as 0; an inset shadow says so.
+    expect(
+      inlayValue(
+        { color: { colorSpace: "srgb", components: [1] }, inset: true },
+        "shadow",
+      ),
+    ).toBe("inset 0 0 0 0 color")
+    expect(inlayValue([{ offsetX: px(1), color: "#000" }, {}], "shadow")).toBe(
+      "1px 0 0 0 #000 +1",
+    )
+    // A single font family; no line height.
+    expect(
+      inlayValue(
+        { fontFamily: "Inter", fontSize: px(16), fontWeight: 700 },
+        "typography",
+      ),
+    ).toBe("700 16px Inter")
+    // An object border style reads as custom.
+    expect(
+      inlayValue(
+        { width: px(1), style: { dashArray: [] }, color: "#ff0000" },
+        "border",
+      ),
+    ).toBe("1px custom #ff0000")
+    // A gradient that is no array is described as its JSON.
+    expect(inlayValue({ a: 1 }, "gradient")).toBe('{"a":1}')
+  })
+
   it("truncates a long value with an ellipsis", () => {
     const out = inlayValue("x".repeat(80))
     expect(out).toHaveLength(40)
     expect(out.endsWith("…")).toBe(true)
+  })
+})
+
+describe("a color colorjs parses but cannot print", () => {
+  it("falls back to the value as written", () => {
+    // `calc(NaN)` as an alpha parses, then fails colorjs's gamut check.
+    expect(inlayValue("rgb(0 0 0 / calc(NaN))", "color")).toBe(
+      "rgb(0 0 0 / calc(NaN))",
+    )
   })
 })

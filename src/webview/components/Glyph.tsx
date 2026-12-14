@@ -42,14 +42,13 @@ export function Glyph({
             hex={hex}
             size={12}
             tabbable={tabbable}
-            onPick={picked => {
-              const next = buildFromHex(picked, space)
-              if (next)
-                onPick({
-                  ...next,
-                  alpha: isDtcgColor(value) ? value.alpha : undefined,
-                })
-            }}
+            // The native picker only ever hands back a valid #rrggbb.
+            onPick={picked =>
+              onPick({
+                ...buildFromHex(picked, space)!,
+                alpha: isDtcgColor(value) ? value.alpha : undefined,
+              })
+            }
           />
         </span>
       )

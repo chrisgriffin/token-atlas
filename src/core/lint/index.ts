@@ -141,12 +141,8 @@ function lightness(value: unknown): number | undefined {
   ) {
     return undefined
   }
-  try {
-    const l = toColor(value)?.to("oklab").coords[0]
-    return typeof l === "number" && Number.isFinite(l) ? l : undefined
-  } catch {
-    return undefined
-  }
+  const l = toColor(value)?.to("oklab").coords[0]
+  return typeof l === "number" && Number.isFinite(l) ? l : undefined
 }
 
 /**

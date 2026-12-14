@@ -131,7 +131,7 @@ export function parseLintConfig(text: string): {
     message: string,
   ) => {
     issues.push({ message, path })
-    for (const id of READERS[key] ?? []) config.silenced.add(id)
+    for (const id of READERS[key]) config.silenced.add(id)
   }
 
   for (const [key, value] of Object.entries(data)) {

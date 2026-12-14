@@ -1,0 +1,368 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
+
+// App.tsx imports vscodeApi, which calls acquireVsCodeApi() at load.
+vi.mock("../../src/webview/vscodeApi", () => ({
+  post: vi.fn(),
+  getPanelWidth: vi.fn(),
+  getSelectedPath: vi.fn(() => null),
+  setPanelWidthState: vi.fn(),
+  setSelectedPathState: vi.fn(),
+}))
+
+import { post, setPanelWidthState } from "../../src/webview/vscodeApi"
+import { App } from "../../src/webview/App"
+import { parseTokens } from "../../src/core/parse"
+import { resolveAliases, validate } from "../../src/core"
+import type { Modes } from "../../src/shared/protocol"
+
+/**
+ * What App posts for each edit the table and the two panels make, the host
+ * messages it has not otherwise been sent, and the panel keys and resizer
+ * paths the other App suites leave out.
+ */
+
+beforeEach(() => {
+  globalThis.ResizeObserver = class {
+    observe() {}
+    disconnect() {}
+    unobserve() {}
+  } as unknown as typeof ResizeObserver
+  Element.prototype.setPointerCapture = vi.fn()
+})
+
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+})
+
+const settings = {
+  rootFontSize: 16,
+  defaultColorSpace: "srgb",
+  defaultDimensionUnit: "px" as const,
+  contrastTarget: "AA" as const,
+  modeView: "single" as const,
+}
+const black = { colorSpace: "srgb", components: [0, 0, 0], hex: "#000000" }
+const doc = {
+  color: { $type: "color", a: { $value: black }, b: { $value: black } },
+}
+
+const message = (data: unknown) =>
+  act(() => {
+    window.dispatchEvent(new MessageEvent("message", { data }))
+  })
+
+/** The host's `init` for `d`; `extra` overrides any field. */
+function init(d: unknown = doc, extra: Record<string, unknown> = {}) {
+  const model = parseTokens(JSON.stringify(d))
+  resolveAliases(model)
+  message({
+    type: "init",
+    uri: "file:///t.tokens.json",
+    model,
+    validation: validate(model),
+    externalTokens: [],
+    settings,
+    scope: [],
+    columnWidths: {},
+    ...extra,
+  })
+}
+
+const posts = (type: string) =>
+  vi
+    .mocked(post)
+    .mock.calls.map(c => c[0] as { type: string } & Record<string, unknown>)
+    .filter(m => m.type === type)
+const panel = () => document.querySelector("aside.panel")
+const panelName = () =>
+  document.querySelector("aside.panel .node-header-name h2")?.textContent
+const rows = () => [...document.querySelectorAll<HTMLElement>("tr.token")]
+/** Text inputs commit on blur as well as on a pause. */
+const type = (input: Element, value: string) => {
+  fireEvent.focus(input)
+  fireEvent.change(input, { target: { value } })
+  fireEvent.blur(input)
+}
+/** Edits a table cell in place and confirms with Enter. */
+const editCell = (cell: HTMLElement, value: string) => {
+  act(() => cell.focus())
+  const input = document.activeElement as HTMLInputElement
+  fireEvent.change(input, { target: { value } })
+  fireEvent.keyDown(input, { key: "Enter" })
+}
+
+describe("App host messages", () => {
+  it("scopes the table to the group the Tokens view picked", () => {
+    render(<App />)
+    init()
+    message({ type: "scope", path: ["color"] })
+    expect(document.querySelector(".scope-chip")!.textContent).toBe("color")
+    expect(panel()).toBeNull()
+  })
+
+  it("opens the token the Tokens view picked", () => {
+    render(<App />)
+    init()
+    message({ type: "scope", path: ["color"], select: ["color", "b"] })
+    expect(panelName()).toBe("b")
+  })
+
+  it("ignores a message it does not know", () => {
+    render(<App />)
+    init()
+    message({ type: "something-else" })
+    expect(rows()).toHaveLength(2)
+  })
+
+  it("lists every problem a token has in its panel", () => {
+    render(<App />)
+    const issue = (message: string) => ({
+      severity: "warning",
+      path: ["color", "a"],
+      message,
+    })
+    init(doc, {
+      selected: ["color", "a"],
+      validation: { issues: [issue("one"), issue("two")] },
+    })
+    expect(
+      [...document.querySelectorAll("aside.panel .problems li")].map(
+        li => li.textContent,
+      ),
+    ).toEqual(["one", "two"])
+  })
+})
+
+describe("App toolbar", () => {
+  it("filters the rows as the query is typed", () => {
+    render(<App />)
+    init()
+    fireEvent.change(screen.getByPlaceholderText("Filter tokens…"), {
+      target: { value: "color.b" },
+    })
+    expect(rows()).toHaveLength(1)
+  })
+
+  it("clears the scope from its chip, and tells the host", () => {
+    render(<App />)
+    init(doc, { scope: ["color"] })
+    fireEvent.click(screen.getByRole("button", { name: "Show all tokens" }))
+    expect(document.querySelector(".scope-chip")).toBeNull()
+    expect(posts("setScope")).toEqual([{ type: "setScope", path: [] }])
+  })
+
+  it("opens the file as JSON", () => {
+    render(<App />)
+    init()
+    fireEvent.click(screen.getByRole("button", { name: "Open as JSON" }))
+    expect(posts("openAsText")).toEqual([{ type: "openAsText" }])
+  })
+
+  it("adds inside a selected group, and beside a selected token", () => {
+    render(<App />)
+    init(doc, { selected: ["color"] })
+    fireEvent.click(screen.getByText("+ Token"))
+    expect(posts("addToken")[0]).toMatchObject({ parentPath: ["color"] })
+    cleanup()
+    vi.clearAllMocks()
+    render(<App />)
+    init(doc, { selected: ["color", "a"] })
+    fireEvent.click(screen.getByText("+ Group"))
+    expect(posts("addGroup")[0]).toMatchObject({
+      parentPath: ["color"],
+      name: "group",
+    })
+  })
+})
+
+describe("App keys", () => {
+  it("closes the panel on Escape only, and only when it is open", () => {
+    render(<App />)
+    init(doc, { selected: ["color", "a"] })
+    const root = document.querySelector<HTMLElement>("[data-vscode-context]")!
+    fireEvent.keyDown(root, { key: "x" })
+    expect(panel()).toBeTruthy()
+    fireEvent.keyDown(root, { key: "Escape" })
+    expect(panel()).toBeNull()
+    fireEvent.keyDown(root, { key: "Escape" })
+    expect(panel()).toBeNull()
+  })
+})
+
+describe("App table edits", () => {
+  it("posts a value and a description typed into a row", () => {
+    render(<App />)
+    init()
+    const cells = rows()[0].querySelectorAll<HTMLElement>(".cell[tabindex]")
+    editCell(cells[1], "#ff0000")
+    expect(posts("setValue")).toEqual([
+      {
+        type: "setValue",
+        path: ["color", "a"],
+        value: expect.objectContaining({ hex: "#ff0000" }),
+      },
+    ])
+    editCell(cells[2], "Ink")
+    expect(posts("setDescription")).toEqual([
+      { type: "setDescription", path: ["color", "a"], description: "Ink" },
+    ])
+  })
+
+  it("posts the new order for Alt+Arrow", () => {
+    render(<App />)
+    init(doc, { selected: ["color", "a"] })
+    fireEvent.keyDown(document.querySelector(".table-wrap")!, {
+      key: "ArrowDown",
+      altKey: true,
+    })
+    expect(posts("reorderNodes")).toEqual([
+      { type: "reorderNodes", parentPath: ["color"], order: ["b", "a"] },
+    ])
+  })
+
+  it("posts an edit to another mode's cell to that mode", () => {
+    const modes: Modes = {
+      modifier: "theme",
+      contexts: ["light", "dark"],
+      own: "light",
+      active: "light",
+      values: {
+        dark: { "color.a": { value: black, file: "dark.tokens.json" } },
+      },
+    }
+    render(<App />)
+    init(doc, { modes, settings: { ...settings, modeView: "sideBySide" } })
+    const dark = rows()[0].querySelectorAll("td")[2]
+    editCell(dark.querySelector<HTMLElement>(".cell")!, "#ffffff")
+    expect(posts("setModeValue")).toEqual([
+      {
+        type: "setModeValue",
+        context: "dark",
+        path: ["color", "a"],
+        value: expect.objectContaining({ hex: "#ffffff" }),
+      },
+    ])
+  })
+})
+
+/** Clicks the panel's delete twice: once to arm it, once to delete. */
+const deleteFromPanel = () => {
+  fireEvent.click(screen.getByRole("button", { name: "Delete" }))
+  fireEvent.click(screen.getByRole("button", { name: "Delete" }))
+}
+
+describe("App group panel", () => {
+  it("posts each of the group panel's edits for the group", () => {
+    render(<App />)
+    init(doc, { selected: ["color"] })
+    const path = ["color"]
+    type(screen.getByPlaceholderText("Optional $description"), "Inks")
+    fireEvent.click(screen.getByRole("button", { name: "Move down" }))
+    fireEvent.click(screen.getByLabelText("Mark as deprecated"))
+    fireEvent.change(screen.getByLabelText("Token type"), {
+      target: { value: "dimension" },
+    })
+    expect(posts("setDescription")).toEqual([
+      { type: "setDescription", path, description: "Inks" },
+    ])
+    expect(posts("moveNode")).toEqual([
+      { type: "moveNode", path, direction: "down" },
+    ])
+    expect(posts("setDeprecated")).toEqual([
+      { type: "setDeprecated", path, deprecated: true },
+    ])
+    expect(posts("setType")).toEqual([
+      {
+        type: "setType",
+        path,
+        tokenType: "dimension",
+        starterValue: undefined,
+      },
+    ])
+    deleteFromPanel()
+    expect(posts("deleteNode")).toEqual([{ type: "deleteNode", path }])
+    expect(panel()).toBeNull()
+  })
+
+  it("closes from its close button", () => {
+    render(<App />)
+    init(doc, { selected: ["color"] })
+    fireEvent.click(screen.getByRole("button", { name: "Close" }))
+    expect(panel()).toBeNull()
+  })
+})
+
+describe("App token panel", () => {
+  it("posts each of the token panel's edits for the token", () => {
+    render(<App />)
+    init(doc, { selected: ["color", "a"] })
+    const path = ["color", "a"]
+    const hex = [...document.querySelectorAll("aside.panel input.mono")].find(
+      i => (i as HTMLInputElement).value === "#000000",
+    )!
+    type(hex, "#ff0000")
+    type(screen.getByPlaceholderText("Optional $description"), "Ink")
+    fireEvent.click(screen.getByRole("button", { name: "Move up" }))
+    fireEvent.click(screen.getByLabelText("Mark as deprecated"))
+    fireEvent.change(screen.getByLabelText("Token type"), {
+      target: { value: "dimension" },
+    })
+    expect(posts("setValue")).toEqual([
+      {
+        type: "setValue",
+        path,
+        value: expect.objectContaining({ hex: "#ff0000" }),
+      },
+    ])
+    expect(posts("setDescription")).toEqual([
+      { type: "setDescription", path, description: "Ink" },
+    ])
+    expect(posts("moveNode")).toEqual([
+      { type: "moveNode", path, direction: "up" },
+    ])
+    expect(posts("setDeprecated")).toEqual([
+      { type: "setDeprecated", path, deprecated: true, replacement: undefined },
+    ])
+    expect(posts("setType")).toEqual([
+      {
+        type: "setType",
+        path,
+        tokenType: "dimension",
+        starterValue: undefined,
+      },
+    ])
+    deleteFromPanel()
+    expect(posts("deleteNode")).toEqual([{ type: "deleteNode", path }])
+    expect(panel()).toBeNull()
+  })
+
+  it("closes from its close button", () => {
+    render(<App />)
+    init(doc, { selected: ["color", "a"] })
+    fireEvent.click(screen.getByRole("button", { name: "Close" }))
+    expect(panel()).toBeNull()
+  })
+})
+
+describe("App panel resizer", () => {
+  const handle = () => screen.getByRole("separator", { name: "Resize panel" })
+
+  it("restores and saves the default width on double click", () => {
+    render(<App />)
+    init(doc, { selected: ["color", "a"] })
+    fireEvent.keyDown(handle(), { key: "ArrowLeft" })
+    fireEvent.doubleClick(handle())
+    expect(vi.mocked(setPanelWidthState).mock.calls.at(-1)).toEqual([440])
+    expect(handle().getAttribute("aria-valuenow")).toBe("440")
+  })
+
+  it("ignores other keys and a release with no drag", () => {
+    render(<App />)
+    init(doc, { selected: ["color", "a"] })
+    fireEvent.keyDown(handle(), { key: "x" })
+    fireEvent.pointerUp(handle())
+    expect(setPanelWidthState).not.toHaveBeenCalled()
+  })
+})

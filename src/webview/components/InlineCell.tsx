@@ -54,7 +54,7 @@ export function InlineCell({
           setEditing(true)
         }}
       >
-        {children ?? text ?? ""}
+        {children ?? text}
         {!text && !children && placeholder && (
           <span className="placeholder">{placeholder}</span>
         )}

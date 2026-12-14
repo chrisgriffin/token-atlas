@@ -19,3 +19,6 @@ recovery-recap.md
 
 # Spec Kit machine-local state, per checkout.
 .specify/feature.json
+
+# Vitest coverage output (#133).
+coverage/

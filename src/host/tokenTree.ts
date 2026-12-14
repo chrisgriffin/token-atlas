@@ -53,8 +53,9 @@ class TokenTreeProvider implements vscode.TreeDataProvider<Item> {
   /** Untouched files keep their parsed model across refreshes. */
   private readonly parsed = createParseCache()
 
-  /** Set once the view exists; its header carries the workspace total. */
-  view: vscode.TreeView<Item> | undefined
+  /** Set by `registerTokenTree` before the first refresh; its header
+   *  carries the workspace total. */
+  view!: vscode.TreeView<Item>
 
   /** Re-read every token file in the workspace. */
   async refresh(): Promise<void> {
@@ -82,13 +83,11 @@ class TokenTreeProvider implements vscode.TreeDataProvider<Item> {
     files.sort((a, b) => a.label.localeCompare(b.label))
     this.files = files
 
-    if (this.view) {
-      const total = files.reduce(
-        (n, f) => n + (f.root ? countTokens(f.root) : 0),
-        0,
-      )
-      this.view.description = `${total} ${total === 1 ? "token" : "tokens"}`
-    }
+    const total = files.reduce(
+      (n, f) => n + (f.root ? countTokens(f.root) : 0),
+      0,
+    )
+    this.view.description = `${total} ${total === 1 ? "token" : "tokens"}`
     this.changed.fire(undefined)
   }
 

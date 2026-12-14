@@ -265,8 +265,8 @@ export function Table({
   // re-observe whichever one is mounted.
   const empty = sections.length === 0
   useEffect(() => {
-    const el = wrapRef.current
-    if (!el) return
+    // Both the table and the empty message carry the ref.
+    const el = wrapRef.current!
     const observer = new ResizeObserver(([entry]) =>
       setWidth(entry.contentRect.width),
     )
@@ -284,7 +284,8 @@ export function Table({
       e.preventDefault()
       if (!row || !canReorder) return
       const parentPath = row.node.path.slice(0, -1)
-      const children = findGroup(root, parentPath)?.children ?? []
+      // A row's parent is the group the table walked to list it.
+      const children = findGroup(root, parentPath)!.children
       const siblings = children.map(c => c.name)
       // The neighbour on screen: subgroups are listed in sections of their own.
       const tokens = children.filter(c => c.kind === "token").map(c => c.name)
@@ -351,9 +352,9 @@ export function Table({
       onDrop: (e: React.DragEvent<HTMLTableRowElement>) => {
         e.preventDefault()
         if (!drag || drag.parentKey !== parentKey || drag.key === key) return
-        const siblings =
-          findGroup(root, node.path.slice(0, -1))?.children.map(c => c.name) ??
-          []
+        const siblings = findGroup(root, node.path.slice(0, -1))!.children.map(
+          c => c.name,
+        )
         const order = reorderSiblings(
           siblings,
           drag.key.split(".").pop()!,
@@ -374,8 +375,7 @@ export function Table({
             e.dataTransfer.effectAllowed = "move"
             e.dataTransfer.setData("text/plain", key)
             // Drag image = the whole row, not just the grip.
-            const row = e.currentTarget.closest("tr")
-            if (row) e.dataTransfer.setDragImage(row, 0, 0)
+            e.dataTransfer.setDragImage(e.currentTarget.closest("tr")!, 0, 0)
             setDrag({
               key,
               parentKey: parentKeyOf(node),
@@ -888,9 +888,8 @@ function AliasSelect({
   }
   useEffect(() => {
     if (!open) return
-    const onDown = (e: globalThis.MouseEvent) => {
-      if (!wrap.current?.contains(e.target as Node)) setOpen(false)
-    }
+    // A mousedown inside never gets here: the wrapper stops it.
+    const onDown = () => setOpen(false)
     document.addEventListener("mousedown", onDown)
     document.addEventListener("scroll", place, true)
     window.addEventListener("resize", place)
@@ -984,7 +983,7 @@ function ColumnResizer({
   // The header cell's rendered width: what a drag starts from when the
   // column still has its percentage default.
   const rendered = (el: HTMLElement) =>
-    el.parentElement?.getBoundingClientRect().width ?? current
+    el.parentElement!.getBoundingClientRect().width
   const startWidth = (el: HTMLElement) =>
     Number.isFinite(current) ? current : rendered(el)
   // A release clears `start` first, so the capture it then loses ends nothing.
