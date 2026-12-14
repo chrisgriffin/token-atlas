@@ -49,8 +49,9 @@ export function expandExtends(
 
   const under = (map: Map<string, TokenNode>, target: string) =>
     [...map].filter(([key]) => key.startsWith(target + "."))
-  const sourceOf = (target: string) =>
-    groups.has(target) ? local : (external ?? new Map())
+  // Only an extender without an error reads a target, and targetError passes
+  // one this document does not define only when `external` holds it.
+  const sourceOf = (target: string) => (groups.has(target) ? local : external!)
 
   for (const g of extenders)
     g.extends!.error = targetError(g, groups, local, external)
@@ -122,8 +123,9 @@ function targetGroupType(
   segments: string[],
   seen = new Set<string>(),
 ): TokenType | undefined {
-  if (!groups.has(target)) return externalGroupType(external, target, segments)
-  for (let i = segments.length; i >= 0; i--) {
+  if (!groups.has(target)) return externalGroupType(external!, target, segments)
+  // `target` itself is in `groups`, so the last round (i = 0) always returns.
+  for (let i = segments.length; ; i--) {
     const key = [target, ...segments.slice(0, i)].join(".")
     const group = groups.get(key)
     if (!group) continue
@@ -142,7 +144,6 @@ function targetGroupType(
     }
     return group.inheritedType
   }
-  return undefined
 }
 
 /**
@@ -152,11 +153,10 @@ function targetGroupType(
  * from a subgroup, whose own `$type` may differ.
  */
 function externalGroupType(
-  external: Map<string, TokenNode> | undefined,
+  external: Map<string, TokenNode>,
   target: string,
   segments: string[],
 ): TokenType | undefined {
-  if (!external) return undefined
   for (let i = segments.length; i >= 0; i--) {
     const key = [target, ...segments.slice(0, i)].join(".")
     const inside = [...external].filter(([k]) => k.startsWith(key + "."))

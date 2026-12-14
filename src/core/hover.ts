@@ -259,21 +259,20 @@ export function hoverMarkdown(i: HoverInput): string {
         ["OKLCH", colors.oklch],
       ]),
     )
-    const w = wcagContrast(shown, "#ffffff")
-    const b = wcagContrast(shown, "#000000")
-    if (w !== null && b !== null) {
-      const target = toContrastTarget(i.contrastTarget)
-      const { label, min } = CONTRAST_TARGETS[target]
-      const verdict = (ratio: number, on: string) =>
-        `${muted(`${ratio}:1 on ${on}`)}&nbsp;` +
-        (meetsContrast(ratio, target)
-          ? `$(pass) ${pass("pass")}`
-          : `$(error) ${fail("fail")}`)
-      out.push(
-        `${muted(`Contrast, WCAG ${label} (${min}:1)`)}  \n` +
-          `${verdict(w, "white")}&nbsp;&nbsp;${verdict(b, "black")}`,
-      )
-    }
+    // `colors` is set, so `shown` parses and both ratios are numbers.
+    const w = wcagContrast(shown, "#ffffff")!
+    const b = wcagContrast(shown, "#000000")!
+    const target = toContrastTarget(i.contrastTarget)
+    const { label, min } = CONTRAST_TARGETS[target]
+    const verdict = (ratio: number, on: string) =>
+      `${muted(`${ratio}:1 on ${on}`)}&nbsp;` +
+      (meetsContrast(ratio, target)
+        ? `$(pass) ${pass("pass")}`
+        : `$(error) ${fail("fail")}`)
+    out.push(
+      `${muted(`Contrast, WCAG ${label} (${min}:1)`)}  \n` +
+        `${verdict(w, "white")}&nbsp;&nbsp;${verdict(b, "black")}`,
+    )
   } else if (dim) {
     out.push(
       [dim.px, dim.rem, dim.pt].map(code).join(" · ") +
