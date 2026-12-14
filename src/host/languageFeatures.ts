@@ -199,13 +199,12 @@ class TokenHoverProvider implements vscode.HoverProvider {
       const wsHit = localToken ? undefined : ws.get(refTarget)
       const token = localToken ?? wsHit?.token
       if (!token) return
-      const node = getLocation(text, offset).previousNode
-      const refRange = node
-        ? new vscode.Range(
-            document.positionAt(node.offset),
-            document.positionAt(node.offset + node.length),
-          )
-        : undefined
+      // The string node tokenReferenceAtOffset just read the reference from.
+      const node = getLocation(text, offset).previousNode!
+      const refRange = new vscode.Range(
+        document.positionAt(node.offset),
+        document.positionAt(node.offset + node.length),
+      )
       return buildTokenHover(
         token,
         live,
@@ -220,8 +219,7 @@ class TokenHoverProvider implements vscode.HoverProvider {
     const loc = getLocation(text, offset)
     const path = longestKnownPath(toNodePath(loc.path), local)
     if (!path) return
-    const token = local.get(path)
-    if (!token) return
+    const token = local.get(path)!
     return buildTokenHover(
       token,
       live,
@@ -266,11 +264,8 @@ export function buildTokenHover(
     deprecated: deprecation(token),
     value: token.value,
     isAlias: token.isAlias,
-    chain:
-      chain?.hops ??
-      (token.reference
-        ? [{ key: token.reference, resolved: false }]
-        : undefined),
+    // An alias always has a reference, so always a chain.
+    chain: chain?.hops,
     final: chain?.final?.value,
     resolvedComposite,
     inheritedFrom: token.inheritedFrom,
@@ -412,7 +407,8 @@ class TokenSymbolProvider implements vscode.DocumentSymbolProvider {
     ): vscode.DocumentSymbol | undefined => {
       const valueNode = findNodeAtLocation(root, node.path)
       if (!valueNode) return undefined
-      const keyNode = valueNode.parent?.children?.[0] ?? valueNode
+      // A token or group is always a property's value: its key comes first.
+      const keyNode = valueNode.parent!.children![0]
       const selection = new vscode.Range(
         document.positionAt(keyNode.offset),
         document.positionAt(keyNode.offset + keyNode.length),
@@ -673,8 +669,7 @@ function resolveChainWithSources(
     if (!token) return { hops }
     if (!token.isAlias)
       return { hops, final: { value: token.value, type: token.type } }
-    if (!token.reference) return { hops }
-    key = token.reference
+    key = token.reference! // an alias always names its target
   }
 }
 

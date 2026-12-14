@@ -1,0 +1,480 @@
+/**
+ * The active token set (`src/host/activeSet.ts`): the status bar item that
+ * names it, the picker behind `tokenAtlas.chooseActiveSet` (resolver
+ * resolutions, then Tokens Studio themes, then files), the named-set and
+ * `{ resolver, input }` arguments, and a rename keeping its place in the set.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+
+vi.mock("vscode", () => import("./vscode-stub"))
+
+import * as stub from "./vscode-stub"
+import { registerActiveSet } from "../../src/host/activeSet"
+import {
+  activeResolution,
+  activeSet,
+  activeSetOrdered,
+  invalidateWorkspaceIndex,
+} from "../../src/host/workspaceIndex"
+
+const A = "/ws/brand-a.tokens.json"
+const B = "/ws/brand-b.tokens.json"
+const uri = (path: string) => stub.Uri.file(path).toString()
+const ink = (hex: string) =>
+  JSON.stringify({ color: { $type: "color", ink: { $value: hex } } })
+
+/** A resolver with a `base` set (brand A) and each modifier's contexts on brand B. */
+const resolver = (
+  name: string | undefined,
+  modifiers: Record<string, { contexts: string[]; default?: string }>,
+) =>
+  JSON.stringify({
+    name,
+    version: "2025.10",
+    sets: { base: { sources: [{ $ref: "brand-a.tokens.json" }] } },
+    modifiers: Object.fromEntries(
+      Object.entries(modifiers).map(([m, { contexts, default: d }]) => [
+        m,
+        {
+          contexts: Object.fromEntries(
+            contexts.map(c => [c, [{ $ref: "brand-b.tokens.json" }]]),
+          ),
+          default: d,
+        },
+      ]),
+    ),
+    resolutionOrder: [
+      { $ref: "#/sets/base" },
+      ...Object.keys(modifiers).map(m => ({ $ref: `#/modifiers/${m}` })),
+    ],
+  })
+
+const STUDIO = JSON.stringify({
+  core: { color: { $type: "color", ink: { $value: "#000000" } } },
+  light: { bg: { $type: "color", $value: "#ffffff" } },
+  dark: { bg: { $type: "color", $value: "#111111" } },
+  $themes: [
+    {
+      id: "l",
+      name: "Light",
+      selectedTokenSets: { core: "source", light: "enabled", dark: "disabled" },
+    },
+  ],
+})
+
+const flush = async () => {
+  for (let i = 0; i < 40; i++) await new Promise(r => setImmediate(r))
+}
+
+let state: Map<string, unknown>
+let subscriptions: Array<{ dispose(): unknown }>
+let updates: number
+
+/** Registers against `stored` workspace state; returns the status bar item. */
+async function register(stored: Record<string, unknown> = {}) {
+  state = new Map(Object.entries(stored))
+  updates = 0
+  registerActiveSet({
+    subscriptions,
+    workspaceState: {
+      get: (key: string) => state.get(key),
+      update: async (key: string, value: unknown) => {
+        updates++
+        if (value === undefined) state.delete(key)
+        else state.set(key, value)
+      },
+    },
+  } as never)
+  await flush()
+  return stub.statusBarItems[0]
+}
+
+const choose = async (arg?: unknown) => {
+  await stub.commands.executeCommand("tokenAtlas.chooseActiveSet", arg)
+  await flush()
+}
+
+type Item = {
+  label: string
+  description?: string
+  detail?: string
+  uri?: string
+  picked?: boolean
+}
+
+/** Answers each quick pick in turn with what `answer` returns for its items. */
+function answerPicks(...answers: Array<(items: Item[]) => unknown>) {
+  const asked: Array<{ items: Item[]; options: unknown }> = []
+  vi.spyOn(stub.window, "showQuickPick").mockImplementation(
+    async (items: unknown, options?: unknown) => {
+      const list = (await items) as Item[]
+      asked.push({ items: list, options })
+      return answers.shift()?.(list)
+    },
+  )
+  return asked
+}
+const byLabel = (label: string) => (items: Item[]) =>
+  items.find(i => i.label === label)
+const tooltip = (item: stub.StubStatusBarItem) =>
+  (item.tooltip as stub.MarkdownString).value
+
+beforeEach(() => {
+  stub.reset()
+  subscriptions = []
+  invalidateWorkspaceIndex()
+})
+
+afterEach(() => {
+  for (const s of subscriptions) s.dispose()
+  vi.restoreAllMocks()
+})
+
+describe("the status bar item", () => {
+  it("is hidden while there is nothing to choose between", async () => {
+    stub.disk.set(A, ink("#000000"))
+    const item = await register()
+    expect(item.visible).toBe(false)
+    expect(item.command).toBe("tokenAtlas.chooseActiveSet")
+    expect(item.name).toBe("Token Atlas token set")
+    expect(item.alignment).toBe(stub.StatusBarAlignment.Right)
+    expect(subscriptions).toHaveLength(4)
+  })
+
+  it("shows every file while nothing is chosen", async () => {
+    stub.disk.set(A, ink("#000000"))
+    stub.disk.set(B, ink("#ffffff"))
+    const item = await register()
+    expect(item.visible).toBe(true)
+    expect(item.text).toBe("$(symbol-color) All tokens")
+    expect(tooltip(item)).toBe(
+      "**Active token set** — what `{references}` resolve against.\n\n- brand-a.tokens.json\n- brand-b.tokens.json\n\nClick to change.",
+    )
+  })
+
+  it("names a stored set that matches no file as nothing active", async () => {
+    stub.disk.set(A, ink("#000000"))
+    stub.disk.set(B, ink("#ffffff"))
+    const item = await register({
+      "tokenAtlas.activeSet": [uri("/ws/gone.tokens.json")],
+    })
+    expect(item.text).toBe("$(symbol-color) Nothing active")
+    expect(tooltip(item)).toContain("_none_")
+  })
+
+  it("follows the workspace index as files come and go", async () => {
+    stub.disk.set(A, ink("#000000"))
+    const item = await register()
+    expect(item.visible).toBe(false)
+    stub.disk.set(B, ink("#ffffff"))
+    invalidateWorkspaceIndex()
+    await flush()
+    expect(item.visible).toBe(true)
+  })
+})
+
+describe("chooseActiveSet with a list of files", () => {
+  beforeEach(() => {
+    stub.disk.set(A, ink("#000000"))
+    stub.disk.set(B, ink("#ffffff"))
+  })
+
+  it("stores the files named, by their short names", async () => {
+    const item = await register()
+    await choose([uri(A)])
+    expect(activeSet()).toEqual([uri(A)])
+    expect(state.get("tokenAtlas.activeSet")).toEqual([uri(A)])
+    expect(state.has("tokenAtlas.activeSetOrdered")).toBe(false)
+    expect(state.has("tokenAtlas.activeSetLabel")).toBe(false)
+    expect(item.text).toBe("$(symbol-color) brand-a")
+    expect(tooltip(item)).toContain("\n\n- brand-a.tokens.json\n\n")
+  })
+
+  it("treats every file named as no choice at all", async () => {
+    const item = await register({ "tokenAtlas.activeSet": [uri(A)] })
+    expect(item.text).toBe("$(symbol-color) brand-a")
+    await choose([uri(A), uri(B)])
+    expect(activeSet()).toEqual([])
+    expect(state.has("tokenAtlas.activeSet")).toBe(false)
+    expect(item.text).toBe("$(symbol-color) All tokens")
+  })
+})
+
+describe("the picker", () => {
+  it("says so when there are no token files", async () => {
+    await register()
+    await choose()
+    expect(stub.shown).toEqual(["No token files in this workspace."])
+  })
+
+  it("lists files, ticking the active ones, and stores the pick", async () => {
+    stub.disk.set(A, ink("#000000"))
+    stub.disk.set(B, ink("#ffffff"))
+    await register({ "tokenAtlas.activeSet": [uri(A)] })
+    const asked = answerPicks(items => [items[1]])
+    await choose()
+    expect(asked[0].items).toEqual([
+      { label: "brand-a.tokens.json", uri: uri(A), picked: true },
+      { label: "brand-b.tokens.json", uri: uri(B), picked: false },
+    ])
+    expect(asked[0].options).toMatchObject({ canPickMany: true })
+    expect(activeSet()).toEqual([uri(B)])
+  })
+
+  it("stores nothing when the file pick is cancelled; all picked is all", async () => {
+    stub.disk.set(A, ink("#000000"))
+    stub.disk.set(B, ink("#ffffff"))
+    await register({ "tokenAtlas.activeSet": [uri(A)] })
+    answerPicks(
+      () => undefined,
+      items => items,
+    )
+    await choose()
+    expect(activeSet()).toEqual([uri(A)])
+    await choose()
+    expect(activeSet()).toEqual([])
+  })
+})
+
+describe("Tokens Studio themes", () => {
+  const STUDIO_PATH = "/ws/studio.json"
+  const sets = (...names: string[]) =>
+    names.map(n => `${uri(STUDIO_PATH)}#${n}`)
+
+  beforeEach(() => stub.disk.set(STUDIO_PATH, STUDIO))
+
+  it("offers each theme first, and names the set after the theme picked", async () => {
+    const item = await register()
+    expect(item.visible).toBe(true)
+    const asked = answerPicks(byLabel("$(symbol-color) Light"))
+    await choose()
+    expect(asked[0].items.map(i => i.label)).toEqual([
+      "$(symbol-color) Light",
+      "$(list-selection) All tokens",
+      "$(files) Choose files…",
+    ])
+    expect(asked[0].items[0]).toMatchObject({
+      description: "studio.json",
+      detail: "core, light",
+    })
+    expect(activeSet()).toEqual(sets("core", "light"))
+    expect(item.text).toBe("$(symbol-color) Light")
+    expect(tooltip(item)).toContain("- studio.json — core, light")
+  })
+
+  it("names a set no theme matches by its groups", async () => {
+    const item = await register()
+    await choose(sets("core", "dark"))
+    expect(item.text).toBe("$(symbol-color) core · dark")
+    await choose(sets("core"))
+    expect(item.text).toBe("$(symbol-color) core")
+  })
+
+  it("All tokens clears the choice; cancelling keeps it", async () => {
+    await register({ "tokenAtlas.activeSet": sets("core") })
+    answerPicks(() => undefined, byLabel("$(list-selection) All tokens"))
+    await choose()
+    expect(activeSet()).toEqual(sets("core"))
+    await choose()
+    expect(activeSet()).toEqual([])
+  })
+
+  it("Choose files… goes on to the file picker", async () => {
+    await register()
+    const asked = answerPicks(byLabel("$(files) Choose files…"), () => [])
+    await choose()
+    expect(asked).toHaveLength(2)
+    expect(asked[1].items.map(i => i.label)).toEqual(["studio.json"])
+    // Nothing picked of one file: not everything, so an empty choice is kept.
+    expect(activeSet()).toEqual([])
+  })
+})
+
+describe("resolver documents", () => {
+  const R = "/ws/app.resolver.json"
+
+  beforeEach(() => {
+    stub.disk.set(A, ink("#000000"))
+    stub.disk.set(B, ink("#ffffff"))
+  })
+
+  it("offers each resolution, defaults first, and stores the one picked in order", async () => {
+    stub.disk.set(
+      R,
+      resolver("App", {
+        theme: { contexts: ["light", "dark"], default: "light" },
+      }),
+    )
+    const item = await register()
+    const asked = answerPicks(byLabel("$(symbol-color) App — theme: dark"))
+    await choose()
+    expect(asked[0].items.slice(0, 2)).toMatchObject([
+      {
+        label: "$(symbol-color) App — theme: light",
+        description: "app.resolver.json",
+      },
+      { label: "$(symbol-color) App — theme: dark" },
+    ])
+    expect(activeSetOrdered()).toBe(true)
+    expect(activeSet()).toEqual([uri(B), uri(A)])
+    expect(activeResolution()).toEqual({
+      resolver: uri(R),
+      input: { theme: "dark" },
+    })
+    expect(state.get("tokenAtlas.activeSetLabel")).toBe("App — theme: dark")
+    expect(item.text).toBe("$(symbol-color) App — theme: dark")
+  })
+
+  it("names a resolver with no name or modifiers after its file", async () => {
+    stub.disk.set(R, resolver(undefined, {}))
+    const item = await register()
+    const asked = answerPicks(items => items[0])
+    await choose()
+    expect(asked[0].items[0].label).toBe("$(symbol-color) app")
+    expect(item.text).toBe("$(symbol-color) app")
+  })
+
+  it("asks for one context per modifier when there are too many to list", async () => {
+    const four = ["a", "b", "c", "d"]
+    stub.disk.set(
+      R,
+      resolver("Big", {
+        theme: { contexts: four, default: "c" },
+        size: { contexts: four },
+      }),
+    )
+    await register()
+    const asked = answerPicks(
+      items => items[0],
+      items => items[0],
+      items => items[3],
+    )
+    await choose()
+    expect(asked[0].items[0].label).toBe(
+      "$(symbol-color) Big — choose contexts…",
+    )
+    // The default leads; a modifier without one keeps its order.
+    expect(asked[1].items).toEqual(["c", "a", "b", "d"])
+    expect(asked[1].options).toEqual({
+      title: "Big: theme",
+      placeHolder: 'Context for "theme"',
+    })
+    expect(asked[2].items).toEqual(four)
+    expect(activeResolution()?.input).toEqual({ theme: "c", size: "d" })
+    expect(state.get("tokenAtlas.activeSetLabel")).toBe(
+      "Big — theme: c · size: d",
+    )
+  })
+
+  it("stores nothing when a context pick is cancelled", async () => {
+    const four = ["a", "b", "c", "d"]
+    stub.disk.set(
+      R,
+      resolver("Big", { theme: { contexts: four }, size: { contexts: four } }),
+    )
+    await register()
+    answerPicks(
+      items => items[0],
+      () => undefined,
+    )
+    await choose()
+    expect(activeResolution()).toBeUndefined()
+    expect(activeSet()).toEqual([])
+  })
+
+  describe("named by { resolver, input }", () => {
+    it("stores a valid resolution, defaults filled in", async () => {
+      stub.disk.set(
+        R,
+        resolver("App", {
+          theme: { contexts: ["light", "dark"], default: "light" },
+        }),
+      )
+      await register()
+      await choose({ resolver: uri(R) })
+      expect(activeResolution()).toEqual({ resolver: uri(R), input: {} })
+      expect(state.get("tokenAtlas.activeSetLabel")).toBe("App — theme: light")
+    })
+
+    it("rejects a resolver that is not there", async () => {
+      await register()
+      await expect(choose({ resolver: uri(R) })).rejects.toThrow(
+        `No resolver document at ${uri(R)}.`,
+      )
+    })
+
+    it("rejects a resolver too broken to read", async () => {
+      stub.disk.set(R, '{"resolutionOrder": [')
+      await register()
+      await expect(choose({ resolver: uri(R) })).rejects.toThrow(
+        `${uri(R)} is not a readable resolver document.`,
+      )
+    })
+
+    it("rejects an input that names no resolution", async () => {
+      stub.disk.set(R, resolver("App", { theme: { contexts: ["light"] } }))
+      await register()
+      await expect(
+        choose({ resolver: uri(R), input: { theme: "dusk" } }),
+      ).rejects.toThrow(
+        `Not a resolution of ${uri(R)}: Modifier "theme" has no context "dusk".`,
+      )
+      expect(activeResolution()).toBeUndefined()
+    })
+  })
+})
+
+describe("a file renamed or moved", () => {
+  const renamed = (from: string, to: string) =>
+    stub.emit("onDidRenameFiles", {
+      files: [{ oldUri: stub.Uri.file(from), newUri: stub.Uri.file(to) }],
+    })
+
+  beforeEach(() => {
+    stub.disk.set(A, ink("#000000"))
+    stub.disk.set(B, ink("#ffffff"))
+  })
+
+  it("keeps its place in the set, whole or by group, and inside a moved folder", async () => {
+    await register({
+      "tokenAtlas.activeSet": [
+        uri(A),
+        `${uri(B)}#color`,
+        uri("/ws/sub/c.tokens.json"),
+      ],
+    })
+    renamed(A, "/ws/brand-x.tokens.json")
+    await flush()
+    renamed(B, "/ws/brand-y.tokens.json")
+    await flush()
+    renamed("/ws/sub", "/ws/moved")
+    await flush()
+    expect(state.get("tokenAtlas.activeSet")).toEqual([
+      uri("/ws/brand-x.tokens.json"),
+      `${uri("/ws/brand-y.tokens.json")}#color`,
+      uri("/ws/moved/c.tokens.json"),
+    ])
+  })
+
+  it("stores nothing when the rename touches no file in the set", async () => {
+    await register({ "tokenAtlas.activeSet": [uri(A)] })
+    const before = updates
+    renamed("/ws/other.json", "/ws/else.json")
+    await flush()
+    expect(updates).toBe(before)
+  })
+
+  it("follows a renamed resolver", async () => {
+    const R = "/ws/app.resolver.json"
+    stub.disk.set(R, resolver("App", { theme: { contexts: ["light"] } }))
+    await register()
+    await choose({ resolver: uri(R), input: { theme: "light" } })
+    renamed(R, "/ws/renamed.resolver.json")
+    await flush()
+    expect(state.get("tokenAtlas.activeResolution")).toEqual({
+      resolver: uri("/ws/renamed.resolver.json"),
+      input: { theme: "light" },
+    })
+    expect(state.get("tokenAtlas.activeSetLabel")).toBe("App — theme: light")
+  })
+})

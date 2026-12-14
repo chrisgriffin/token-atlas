@@ -276,7 +276,9 @@ function notifyWhenApplied(
   const done = () => {
     clearTimeout(timer)
     listener.dispose()
-    if (pendingNotify.get(key) === done) pendingNotify.delete(key)
+    // Only ever called while it is the pending one: a newer F2 calls it
+    // before replacing it, and its listener and timer go on the first call.
+    pendingNotify.delete(key)
   }
   const listener = vscode.workspace.onDidChangeTextDocument(e => {
     if (e.document !== document) return

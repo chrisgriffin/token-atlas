@@ -451,8 +451,12 @@ async function discover(): Promise<vscode.Uri[] | undefined> {
   }
 }
 
+/**
+ * Never two of the same URI: `discover` dedupes by URI, and `updateFile`
+ * drops a file's old entry before it sorts the new one in.
+ */
 function byUri(a: { toString(): string }, b: { toString(): string }): number {
-  return a.toString() < b.toString() ? -1 : a.toString() > b.toString() ? 1 : 0
+  return a.toString() < b.toString() ? -1 : 1
 }
 
 function openText(uri: vscode.Uri): string | undefined {
