@@ -6,6 +6,21 @@ const exclude = ["test/integration/**", "**/node_modules/**"]
 
 export default defineConfig({
   test: {
+    // Every run measures coverage and fails below 100% (#133): `include`
+    // counts a `src/` module no test imports as 0%, not as absent.
+    coverage: {
+      enabled: true,
+      provider: "v8",
+      include: ["src/**"],
+      reporter: ["text-summary", "json-summary"],
+      reportsDirectory: "coverage",
+      thresholds: {
+        statements: 100,
+        branches: 100,
+        functions: 100,
+        lines: 100,
+      },
+    },
     // Vitest 4 dropped `environmentMatchGlobs`; one project per environment
     // replaces it.
     projects: [

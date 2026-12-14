@@ -38,3 +38,6 @@ specs/**
 media/*.png
 !media/icon.png
 media/icon.svg
+
+# Vitest coverage output, written while the suite runs (#133).
+coverage/**
