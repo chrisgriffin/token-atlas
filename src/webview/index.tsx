@@ -2,7 +2,5 @@ import { createRoot } from "react-dom/client"
 import { App } from "./App"
 import "./styles"
 
-const container = document.getElementById("root")
-if (container) {
-  createRoot(container).render(<App />)
-}
+// The editor's HTML (tokenEditorProvider) always carries the root element.
+createRoot(document.getElementById("root")!).render(<App />)

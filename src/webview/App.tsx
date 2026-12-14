@@ -172,8 +172,31 @@ export function App() {
     setPanelOpen(true)
   }
 
+  if (error) {
+    return (
+      <div style={{ padding: 16 }}>
+        <p
+          style={{ margin: "0 0 12px", color: "var(--vscode-errorForeground)" }}
+        >
+          Could not read tokens: {error}
+        </p>
+        <button
+          className="secondary"
+          onClick={() => post({ type: "openAsText" })}
+        >
+          <Braces />
+          Open as JSON
+        </button>
+      </div>
+    )
+  }
+
+  if (!model) {
+    return <div style={{ padding: 16, opacity: 0.7 }}>Loading tokens…</div>
+  }
+
+  // Below the early returns, so both act on a loaded model.
   const addNode = (kind: "token" | "group") => {
-    if (!model) return
     // Add inside a selected group, beside a selected token, else in the
     // group the table is scoped to, else at the root.
     const parentPath =
@@ -199,7 +222,6 @@ export function App() {
   /** Renames a node from the table or a panel, keeping it selected; false,
    *  posting nothing, when a sibling already has the name. */
   const rename = (path: string[], newName: string) => {
-    if (!model) return false
     const parentPath = path.slice(0, -1)
     if (
       newName !== path[path.length - 1] &&
@@ -209,29 +231,6 @@ export function App() {
     post({ type: "renameNode", path, newName })
     setSelectedPath([...parentPath, newName])
     return true
-  }
-
-  if (error) {
-    return (
-      <div style={{ padding: 16 }}>
-        <p
-          style={{ margin: "0 0 12px", color: "var(--vscode-errorForeground)" }}
-        >
-          Could not read tokens: {error}
-        </p>
-        <button
-          className="secondary"
-          onClick={() => post({ type: "openAsText" })}
-        >
-          <Braces />
-          Open as JSON
-        </button>
-      </div>
-    )
-  }
-
-  if (!model) {
-    return <div style={{ padding: 16, opacity: 0.7 }}>Loading tokens…</div>
   }
 
   return (
