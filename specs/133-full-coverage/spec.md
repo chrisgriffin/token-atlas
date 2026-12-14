@@ -16,11 +16,11 @@ The vitest suite is green but covers 69.42% of statements, 67.99% of branches, 7
 
 ## Success criteria
 
-- [ ] `npm test` reports 100% statements, branches, functions and lines over `src/**`.
-- [ ] Vitest fails the run when any of the four drops below 100%.
-- [ ] A module under `src/` that no test imports counts toward coverage as 0%, not as absent (`coverage.include`).
-- [ ] No `istanbul ignore`, `c8 ignore` or `v8 ignore` comment exists in the repo; code no test can reach is deleted instead.
-- [ ] **Runnable:** `npm test -- --coverage.reporter=text-summary` prints `100%` on all four summary lines and exits 0.
+- [x] `npm test` reports 100% statements, branches, functions and lines over `src/**`.
+- [x] Vitest fails the run when any of the four drops below 100%.
+- [x] A module under `src/` that no test imports counts toward coverage as 0%, not as absent (`coverage.include`).
+- [x] No `istanbul ignore`, `c8 ignore` or `v8 ignore` comment exists in the repo; code no test can reach is deleted instead.
+- [x] **Runnable:** `npm test -- --coverage.reporter=text-summary` prints `100%` on all four summary lines and exits 0.
 
 ## Constraints
 

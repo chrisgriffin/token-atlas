@@ -8,11 +8,11 @@
 
 ## Phase 2: Cover
 
-- [ ] T004 `src/core/` and `src/core/lint/` at 100%.
-- [ ] T005 `src/webview/` at 100%.
-- [ ] T006 `src/host/` and `src/extension.ts` at 100%, through `vscode-stub.ts`.
+- [x] T004 `src/core/` and `src/core/lint/` at 100%.
+- [x] T005 `src/webview/` at 100%.
+- [x] T006 `src/host/` and `src/extension.ts` at 100%, through `vscode-stub.ts`.
 
 ## Phase 3: Green
 
-- [ ] T007 `docs/testing.md`: the 100% bar, where it is set, and how to read `coverage/coverage-summary.json`.
-- [ ] T008 Runnable line prints 100% on all four; full gate green including `test:integration`, `npm run package` and Knip.
+- [x] T007 `docs/testing.md`: the 100% bar, where it is set, and how to read `coverage/coverage-summary.json`.
+- [x] T008 Runnable line prints 100% on all four; full gate green including `test:integration`, `npm run package` and Knip.
