@@ -323,7 +323,7 @@ function referenceEdits(root: Node, oldPath: string, newPath: string): Edit[] {
       : undefined
   const walk = (node: Node, inValue: boolean): void => {
     if (node.type === "property") {
-      const [key, value] = node.children ?? []
+      const [key, value] = node.children! // jsonc-parser gives every property one
       if (
         (key?.value === "$ref" || key?.value === "$extends") &&
         value?.type === "string"
@@ -579,7 +579,7 @@ function replacementEdits(
   const edits: Edit[] = []
   const walk = (node: Node): void => {
     if (node.type === "property") {
-      const [key, value] = node.children ?? []
+      const [key, value] = node.children! // jsonc-parser gives every property one
       if (key?.value === "$deprecated" && value?.type === "string") {
         const reason = String(value.value)
         const target = replacementKey(reason)

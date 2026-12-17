@@ -2,7 +2,7 @@
   "name": "token-atlas",
   "displayName": "Token Atlas",
   "description": "Language features for W3C/DTCG design tokens in VS Code: hovers, completion, go-to-definition, rename and validation on token JSON and on exported CSS/Sass/JS, plus an opt-in visual editor.",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "publisher": "chrisgriffinio",
   "author": {
     "name": "Chris Griffin",
@@ -534,9 +534,10 @@
     "@types/react": "^18.3.0",
     "@types/react-dom": "^18.3.0",
     "@types/vscode": "^1.90.0",
+    "@vitest/coverage-v8": "^5.1.2",
     "@vscode/test-cli": "^0.0.15",
     "@vscode/test-electron": "^3.1.0",
-    "@vscode/vsce": "^3.9.1",
+    "@vscode/vsce": "^4.1.1",
     "esbuild": "^0.28.2",
     "eslint": "^9.39.5",
     "globals": "^17.13.0",
@@ -548,8 +549,8 @@
   "overrides": {
     "@azure/msal-node": "^7.1.1",
     "serialize-javascript": "^7.1.4",
-    "glob@>=9 <15": "^14.0.2",
-    "minimatch@>=7 <12": "^11.0.1"
+    "glob@>=9 <15": "^14.0.6",
+    "minimatch@>=7 <12": "^11.0.8"
   },
   "dependencies": {
     "colorjs.io": "^0.5.2",

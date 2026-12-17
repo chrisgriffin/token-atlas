@@ -107,7 +107,8 @@ class TokenColorProvider implements vscode.DocumentColorProvider {
       hex: dtcg.hex,
     })
     if (replacement === undefined) return []
-    const presentation = new vscode.ColorPresentation(dtcg.hex ?? "color")
+    // buildFromColor always writes `hex`.
+    const presentation = new vscode.ColorPresentation(dtcg.hex!)
     presentation.textEdit = vscode.TextEdit.replace(context.range, replacement)
     return [presentation]
   }

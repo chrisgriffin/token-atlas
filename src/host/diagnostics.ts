@@ -648,20 +648,20 @@ function rangeForPath(
   root: Node | undefined,
   path: JSONPath,
 ): vscode.Range {
-  if (root) {
-    const node = findNodeAtLocation(root, path)
-    if (node) {
-      // Prefer the property key for a tighter, more legible squiggle.
-      const prop = node.parent
-      const target =
-        prop && prop.type === "property" && prop.children?.[0]
-          ? prop.children[0]
-          : node
-      return new vscode.Range(
-        document.positionAt(target.offset),
-        document.positionAt(target.offset + target.length),
-      )
-    }
+  // Every issue that comes here without an offset is about text that parsed,
+  // so its tree is there: only blank text has none, and that has no issues.
+  const node = findNodeAtLocation(root!, path)
+  if (node) {
+    // Prefer the property key for a tighter, more legible squiggle.
+    const prop = node.parent
+    const target =
+      prop && prop.type === "property" && prop.children?.[0]
+        ? prop.children[0]
+        : node
+    return new vscode.Range(
+      document.positionAt(target.offset),
+      document.positionAt(target.offset + target.length),
+    )
   }
   return new vscode.Range(0, 0, 0, 0)
 }

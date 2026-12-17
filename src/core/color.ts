@@ -161,7 +161,7 @@ export function toRgba01(value: unknown): Rgba | null {
       r: clamp01(r),
       g: clamp01(g),
       b: clamp01(b),
-      a: clamp01(Number(srgb.alpha ?? 1)),
+      a: clamp01(Number(srgb.alpha)),
     }
   } catch {
     return null
@@ -180,14 +180,10 @@ export function fromRgba01(rgba: Rgba, colorSpace: string): DtcgColor | null {
 
 /** An sRGB hex string (#rrggbb / #rrggbbaa) from RGBA 0..1. */
 export function rgba01ToHex(rgba: Rgba): string {
-  try {
-    return new Color("srgb", [rgba.r, rgba.g, rgba.b], rgba.a).toString({
-      format: "hex",
-      collapse: false,
-    })
-  } catch {
-    return "#000000"
-  }
+  return new Color("srgb", [rgba.r, rgba.g, rgba.b], rgba.a).toString({
+    format: "hex",
+    collapse: false,
+  })
 }
 
 export interface CssColorStrings {
@@ -209,7 +205,7 @@ export function cssColorStrings(value: unknown): CssColorStrings | null {
   if (!c) return null
   try {
     // An alpha that rounds to 100% reads as opaque everywhere, the hex included.
-    const percent = Math.round(Number(c.alpha ?? 1) * 100)
+    const percent = Math.round(Number(c.alpha) * 100)
     const suffix = percent < 100 ? ` / ${percent}%` : ""
     // sRGB-based notations need an in-gamut color: a P3/OKLCH value outside
     // sRGB otherwise yields nonsense like `hsl(157 297% 21%)`.
@@ -260,7 +256,7 @@ export function buildFromColor(
   alpha?: number,
 ): DtcgColor {
   const converted = source.to(colorjsId(colorSpace))
-  const a = alpha ?? source.alpha ?? 1
+  const a = alpha ?? source.alpha
   const out: DtcgColor = {
     colorSpace,
     components: converted.coords.map(num),
@@ -330,19 +326,15 @@ export function wcagContrast(value: unknown, against: unknown): number | null {
   const fg = toColor(value)
   const bg = toColor(against)
   if (!fg || !bg) return null
-  try {
-    const b = over(bg, new Color("srgb", [1, 1, 1]))
-    const a = over(fg, b)
-    // The epsilon keeps a float like 20.999999999 from truncating to 20.99.
-    return Math.floor(a.contrast(b, "WCAG21") * 100 + 1e-6) / 100
-  } catch {
-    return null
-  }
+  const b = over(bg, new Color("srgb", [1, 1, 1]))
+  const a = over(fg, b)
+  // The epsilon keeps a float like 20.999999999 from truncating to 20.99.
+  return Math.floor(a.contrast(b, "WCAG21") * 100 + 1e-6) / 100
 }
 
 /** `top` composited over the opaque `under` in sRGB, as a browser paints it; `top` itself when opaque. */
 function over(top: Color, under: Color): Color {
-  const alpha = Number(top.alpha ?? 1)
+  const alpha = Number(top.alpha)
   if (!(alpha < 1)) return top // opaque, or an alpha colorjs left as NaN
   const t = top.to("srgb").coords.map(Number)
   const u = under.to("srgb").coords.map(Number)

@@ -3,7 +3,7 @@
 VS Code extension for editing W3C/DTCG design tokens. **Text-editor-first**: language features (completion, hover, go-to-def, references, outline, color swatches, diagnostics) on token JSON, with an opt-in visual editor via "Reopen Editor With… → Token Editor".
 How it works, for a person: [`docs/architecture.md`](docs/architecture.md).
 
-The fleet rules (spec, branch, commit, PR, and how a CI stub on [chrisgriffin/workflows](https://github.com/chrisgriffin/workflows) couples to check names and rulesets) are the fleet's shared `build.md` and `_conventions.md`, laid as `.agents/` where the build loop runs; this file never restates them.
+The fleet rules (spec, branch, commit, PR, and how a CI stub on [chrisgriffin/workflows](https://github.com/chrisgriffin/workflows) couples to check names and rulesets) are the fleet's shared `build.md` and `issue-filing.md`, laid as `.agents/` where the build loop runs; this file never restates them.
 
 ## Verify gate
 

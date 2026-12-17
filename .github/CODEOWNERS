@@ -1,1 +1,18 @@
+# The owner owns every path here by default: the `*` rule (#120). The
+# unowned lines after it are the exceptions the operator's merge lane may
+# merge without him.
+# The last matching pattern wins, and GitHub reads this file from a pull
+# request's base branch.
+# `test/ci/codeowners.test.ts` holds the file to this shape.
+
 * @chrisgriffin
+
+# What the merge lane may merge without him.
+*.md
+/docs/
+/specs/
+package.json
+package-lock.json
+
+# Handed back to him: every CLAUDE.md, at any depth (#122).
+CLAUDE.md @chrisgriffin

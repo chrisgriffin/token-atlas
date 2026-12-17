@@ -268,9 +268,9 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
     TokenEditorProvider.receivers.set(key, queues)
     webviewPanel.onDidDispose(() => {
       // Only its own entry: another editor on the same document keeps its own.
-      const left = (TokenEditorProvider.receivers.get(key) ?? []).filter(
-        r => r !== receive,
-      )
+      const left = TokenEditorProvider.receivers
+        .get(key)!
+        .filter(r => r !== receive)
       if (left.length) TokenEditorProvider.receivers.set(key, left)
       else TokenEditorProvider.receivers.delete(key)
     })
@@ -662,9 +662,9 @@ function findGroup(root: GroupNode, path: string[]): GroupNode | undefined {
   let current: GroupNode = root
   for (const segment of path) {
     const next = current.children.find(
-      c => c.kind === "group" && c.name === segment,
+      (c): c is GroupNode => c.kind === "group" && c.name === segment,
     )
-    if (!next || next.kind !== "group") return undefined
+    if (!next) return undefined
     current = next
   }
   return current

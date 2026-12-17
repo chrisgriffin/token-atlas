@@ -89,16 +89,12 @@ export interface TokenValueIndex {
 
 // Unclamped sRGB: a display-p3 red sits outside sRGB and must not equal #ff0000.
 function srgbOf(value: unknown): { srgb: number[]; alpha: number } | undefined {
-  try {
-    const c = toColor(value)?.to("srgb")
-    if (!c) return undefined
-    // A parsed CSS string can carry boxed Numbers (`alpha` is `[Number: 0.5]`).
-    const srgb = c.coords.map(n => (Number.isFinite(Number(n)) ? Number(n) : 0))
-    const alpha = Number(c.alpha ?? 1)
-    return { srgb, alpha: Number.isFinite(alpha) ? alpha : 1 }
-  } catch {
-    return undefined
-  }
+  const c = toColor(value)?.to("srgb")
+  if (!c) return undefined
+  // A parsed CSS string can carry boxed Numbers (`alpha` is `[Number: 0.5]`).
+  const srgb = c.coords.map(n => (Number.isFinite(Number(n)) ? Number(n) : 0))
+  const alpha = Number(c.alpha)
+  return { srgb, alpha: Number.isFinite(alpha) ? alpha : 1 }
 }
 
 function toPx(value: unknown, rootPx: number): number | undefined {
@@ -149,8 +145,8 @@ export function matchingTokens(
       }
     }
   } else {
-    const m = /^(-?[\d.]+)(px|rem)$/i.exec(literal.text)
-    if (!m) return []
+    // `findLiterals`' DIMENSION match always fits this shape.
+    const m = /^(-?[\d.]+)(px|rem)$/i.exec(literal.text)!
     const px = Number(m[1]) * (m[2].toLowerCase() === "rem" ? index.rootPx : 1)
     if (px === 0) return []
     for (const t of index.dimensions)

@@ -54,9 +54,9 @@ describe("stub permissions — a called workflow cannot elevate past its caller"
     expect(text).not.toContain("write")
   })
 
-  it("evaluator-gate grants exactly what the dispatcher's comment reads/writes and status write need", () => {
+  it("evaluator-gate grants what the gate writes, and actions write for its fan-out's dispatches", () => {
     expect(wf("evaluator-gate")).toMatch(
-      /^permissions:\n {2}contents: read\n {2}issues: write\n {2}pull-requests: write\n {2}statuses: write\n\n/m,
+      /^permissions:\n {2}actions: write\n {2}checks: read\n {2}contents: read\n {2}issues: write\n {2}pull-requests: write\n {2}statuses: write\n\n/m,
     )
   })
 })
@@ -92,18 +92,39 @@ describe("stub guards — the `if:` has to fire before the call, not inside it",
     expect(text).not.toMatch(/^\s*if:/m)
   })
 
-  it("evaluator-gate re-runs on an EDITED comment — that is how the loop reports", () => {
+  it("#124 evaluator-gate hears only a created comment: a Routine answers with a dispatch, never an edit", () => {
     expect(wf("evaluator-gate")).toMatch(
-      /issue_comment:\n\s+types: \[created, edited\]/,
+      /^ {2}issue_comment:\n {4}types: \[created\]$/m,
     )
   })
 
-  it("evaluator-gate's only triggers are pull_request and issue_comment — no workflow_run, no pull_request_review", () => {
-    expect(wf("evaluator-gate")).not.toContain("workflow_run")
-    expect(wf("evaluator-gate")).not.toContain("pull_request_review")
-    expect(wf("evaluator-gate")).toMatch(
-      /^on:\n {2}pull_request:\n {4}types: \[opened, reopened, ready_for_review, converted_to_draft, synchronize\]\n/m,
+  it("#124 evaluator-gate fires on the gate's five events, a finished Build Check among them", () => {
+    const text = wf("evaluator-gate")
+    expect(text).toContain(
+      [
+        "on:",
+        "  pull_request:",
+        "    types:",
+        "      [",
+        "        opened,",
+        "        reopened,",
+        "        ready_for_review,",
+        "        converted_to_draft,",
+        "        synchronize,",
+        "        edited,",
+        "      ]",
+      ].join("\n"),
     )
+    expect(text).toMatch(/^ {2}workflow_dispatch:\n {4}inputs:\n {6}pr:$/m)
+    expect(text).toMatch(
+      /^ {2}workflow_run:\n {4}workflows: \[Build Check\]\n {4}types: \[completed\]$/m,
+    )
+    expect(text).toMatch(/^ {2}push:\n {4}branches: \[develop\]$/m)
+    expect(text).not.toContain("pull_request_review")
+  })
+
+  it("#124 evaluator-gate passes no TARGET_TOKEN: RELEASE_PR_TOKEN here holds the owner's token", () => {
+    expect(wf("evaluator-gate")).not.toMatch(/^ {6}TARGET_TOKEN:/m)
   })
 
   it("evaluator-gate's job is named evaluator — the check-run reads `evaluator / gate`", () => {
@@ -111,15 +132,16 @@ describe("stub guards — the `if:` has to fire before the call, not inside it",
   })
 })
 
-describe("every stub calls the public workflows repo at v1, by named secrets", () => {
+describe("every stub calls the public workflows repo at develop, by named secrets", () => {
   for (const file of FILES) {
-    it(`${file} uses chrisgriffin/workflows@v1, not a private repo or @develop`, () => {
+    // #124: chrisgriffin/workflows cuts no releases, so there is no tag to pin.
+    it(`${file} uses chrisgriffin/workflows@develop, not a private repo or a tag`, () => {
       const text = readFileSync(join(WORKFLOWS, file), "utf8")
       expect(text).toMatch(
-        /^ {4}uses: chrisgriffin\/workflows\/\.github\/workflows\/_reusable-[a-z-]+\.yml@v1$/m,
+        /^ {4}uses: chrisgriffin\/workflows\/\.github\/workflows\/_reusable-[a-z-]+\.yml@develop$/m,
       )
       expect(text).not.toMatch(/^ {4}uses: (?!chrisgriffin\/workflows\/)/m)
-      expect(text).not.toMatch(/@develop$/m)
+      expect(text).not.toMatch(/@v\d+$/m)
     })
 
     it(`${file} passes secrets by name, never inherit`, () => {

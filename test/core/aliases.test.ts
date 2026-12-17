@@ -37,6 +37,18 @@ describe("aliasCandidates", () => {
     expect(got).toContain("loose") // untyped alias, resolved type is color
   })
 
+  it("reads a token's own type when it has no resolved one", () => {
+    const unresolved = new Map(
+      [...index].map(([k, t]) => [k, { ...t, resolvedType: undefined }]),
+    )
+    const got = keys(
+      aliasCandidates(unresolved.values(), "color.brand", "color", unresolved),
+    )
+    expect(got).toContain("color.blue")
+    expect(got).not.toContain("loose") // untyped, and nothing resolved it
+    expect(got).not.toContain("space.md")
+  })
+
   it("offers every type when there is no constraint", () => {
     const got = keys(
       aliasCandidates(index.values(), "nothing", undefined, index),
@@ -79,6 +91,15 @@ describe("describeValue", () => {
     expect(describeValue(["Inter", "sans-serif"])).toBe("Inter, sans-serif")
     expect(describeValue(700)).toBe("700")
     expect(describeValue(undefined)).toBe("")
+  })
+
+  it("falls back to JSON, cut at 60 characters, for any other shape", () => {
+    expect(describeValue({ colorSpace: "srgb", components: [1] })).toBe("color")
+    expect(describeValue([1, "a"])).toBe('[1,"a"]')
+    expect(describeValue({ a: 1 })).toBe('{"a":1}')
+    expect(describeValue({ a: "x".repeat(80) })).toBe(
+      `{"a":"${"x".repeat(51)}…`,
+    )
   })
 })
 
