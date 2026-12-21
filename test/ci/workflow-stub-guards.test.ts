@@ -102,8 +102,7 @@ describe("stub guards — the `if:` has to fire before the call, not inside it",
     const text = wf("evaluator-gate")
     expect(text).toContain(
       [
-        "on:",
-        "  pull_request:",
+        "  pull_request_target:",
         "    types:",
         "      [",
         "        opened,",
