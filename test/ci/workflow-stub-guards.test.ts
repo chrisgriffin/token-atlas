@@ -81,6 +81,19 @@ describe("stub guards — the `if:` has to fire before the call, not inside it",
   })
 })
 
+describe("the stubs this repo carries", () => {
+  // #145: the loop App's webhook starts the Evaluator gate, so no stub here does.
+  it("are exactly these five", () => {
+    expect([...FILES].sort()).toEqual([
+      "build-check.yml",
+      "claude-mention.yml",
+      "create-github-release.yml",
+      "release-pr.yml",
+      "sync-main-to-develop.yml",
+    ])
+  })
+})
+
 describe("every stub calls the public workflows repo at develop, by named secrets", () => {
   for (const file of FILES) {
     // #124: chrisgriffin/workflows cuts no releases, so there is no tag to pin.
