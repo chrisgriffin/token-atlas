@@ -58,6 +58,7 @@ export {
   figmaSummary,
   type FigmaExport,
 } from "./figma"
+export { fromFigma, type FigmaReturn } from "./fromFigma"
 export { modeGroup, themeGroup, type ThemeGroup } from "./themes"
 export {
   resolveAliases,

@@ -130,7 +130,10 @@ export function resolutionTokens(
     const model = parseTokens(target.text)
     expandExtends(model.root, merged)
     // Later sources win, so each one overwrites what came before it.
-    for (const [key, token] of indexTokens(model)) merged.set(key, token)
+    for (const [key, token] of indexTokens(model)) {
+      token.sourceFile = ref
+      merged.set(key, token)
+    }
   }
   // Flattened, an inherited token is a token of this context like any other.
   const children = [...merged.values()].map(t => ({

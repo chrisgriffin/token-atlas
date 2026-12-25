@@ -20,7 +20,8 @@ export interface ThemeFile {
 
 export interface ThemeSet {
   name: string
-  /** Its tokens by path, in the files' order. */
+  /** Its tokens by path, in the files' order. `sourceFile` is where each is:
+   *  a file, or `file#/pointer` for a part of one. */
   tokens: Map<string, TokenNode>
   /** What a reference in one of them finds. */
   lookup: Lookup
@@ -274,6 +275,11 @@ export function resolverSets(
     const tokens = resolutionTokens(resolver, input, path =>
       path ? read(path) : file.text,
     )
+    // The resolver names a source from its own folder, and itself by nothing.
+    for (const token of tokens.values()) {
+      const [, path, pointer] = /^([^#]*)(.*)$/.exec(token.sourceFile!)!
+      token.sourceFile = (path ? pathFrom(file.uri, path) : file.uri) + pointer
+    }
     return {
       name: Object.values(input).join(" ") || DEFAULT_THEME,
       tokens,

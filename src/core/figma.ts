@@ -28,20 +28,34 @@ interface Variable {
 }
 
 /** What one theme's token becomes, or the reason it cannot. */
-type Held =
-  | { reason: string }
-  | {
-      type: string
-      value: unknown
-      /** The token it points at, whether or not that can be written. */
-      alias?: string
-      /** What the variable has differently from the token. */
-      note?: string
-      /** A change of notation every token like it gets, told once. */
-      form?: string
-      boolean?: boolean
-      token: TokenNode
-    }
+type Held = { reason: string } | HeldToken
+
+interface HeldToken {
+  type: string
+  value: unknown
+  /** The token it points at, whether or not that can be written. */
+  alias?: string
+  /** What the variable has differently from the token. */
+  notes: string[]
+  /** A change of notation every token like it gets, told once. */
+  form?: string
+  boolean?: boolean
+  token: TokenNode
+  /** The token's value and type in the theme, as the token files have them. */
+  source: { value: unknown; type: string }
+}
+
+/** One theme's file, before it is one. */
+export interface FigmaTheme {
+  name: string
+  set: ThemeSet
+  /** The mode inside tokens it is; undefined for `$value`. */
+  mode?: string
+  /** It has the values of `$value`: it is that theme, or a mode with the same. */
+  isValue: boolean
+  /** What goes in the file, by path. `alias` is set only when it is a link there. */
+  tokens: Map<string, HeldToken>
+}
 
 interface FigmaFile {
   theme: string
@@ -86,39 +100,68 @@ const WEIGHTS: Record<string, number> = {
   "ultra-black": 950,
 }
 
-/** The files that bring `sets` into Figma, with `rootPx` pixels to 1rem. */
-export function figmaExport(sets: ThemeSet[], rootPx: number): FigmaExport {
-  const themes = sets.flatMap(set => modesOf(set, sets.length > 1, rootPx))
-  const names = themes.map(t => t.name.toLowerCase())
-  const twice = themes.find((t, i) => names.indexOf(names[i]) !== i)
+/** What Figma calls the token at `path`: groups and names in one string, and
+ *  a group's own `$root` token under the group's name. */
+export const figmaName = (path: string[]) =>
+  path.filter(p => p !== "$root").join("/")
+
+/**
+ * Each theme `sets` make and what it holds, with `rootPx` pixels to 1rem.
+ * `names` finds a token by what Figma calls it; `left` is every other token.
+ */
+export function figmaThemes(
+  sets: ThemeSet[],
+  rootPx: number,
+): { themes: FigmaTheme[]; names: Map<string, string>; left: Listing } {
+  const all = sets.flatMap(set => modesOf(set, sets.length > 1, rootPx))
+  const used = all.map(t => t.name.toLowerCase())
+  const twice = all.find((t, i) => used.indexOf(used[i]) !== i)
   if (twice)
     throw new ThemeSetError(`Two themes would be named "${twice.name}".`)
+  const left = new Listing(all.length)
+  const names = keepable(all, left)
+  const kept = new Set(names.values())
+  const themes = all.map(({ held, ...theme }) => {
+    const at = (key: string) => held.get(key) as HeldToken
+    const tokens = new Map(
+      [...kept].map(key => {
+        const { alias, ...own } = at(key)
+        if (alias === undefined) return [key, own]
+        return kept.has(alias) && at(alias).type === own.type
+          ? [key, { ...own, alias, notes: [], form: undefined }]
+          : [
+              key,
+              {
+                ...own,
+                notes: [`its value, not a link to ${alias}`, ...own.notes],
+              },
+            ]
+      }),
+    )
+    return { ...theme, tokens }
+  })
+  return { themes, names, left }
+}
 
-  const left = new Listing(themes.length)
+/** The files that bring `sets` into Figma, with `rootPx` pixels to 1rem. */
+export function figmaExport(sets: ThemeSet[], rootPx: number): FigmaExport {
+  const { themes, names, left } = figmaThemes(sets, rootPx)
   const changed = new Listing(themes.length)
   const forms = new Map<string, Set<string>>()
-  const kept = keepable(themes, left)
 
-  const files = themes.map(({ name, held }) => {
+  const files = themes.map(({ name, tokens }) => {
     const root: Record<string, unknown> = {}
-    for (const key of kept) {
-      const { type, value, alias, note, form, boolean, token } = held.get(
-        key,
-      ) as Exclude<Held, { reason: string }>
-      const target = alias !== undefined && kept.has(alias) && held.get(alias)
-      const linked = target && "type" in target && target.type === type
-      if (alias !== undefined && !linked)
-        changed.add(key, `its value, not a link to ${alias}`, name)
-      if (!linked && note) changed.add(key, note, name)
-      if (!linked && form)
-        forms.set(form, (forms.get(form) ?? new Set()).add(key))
+    for (const [key, held] of tokens) {
+      const { type, value, alias, notes, form, boolean, token } = held
+      for (const note of notes) changed.add(key, note, name)
+      if (form) forms.set(form, (forms.get(form) ?? new Set()).add(key))
       const extensions = {
         ...figmaExtensions(token),
         ...(boolean ? { "com.figma.type": "boolean" } : {}),
       }
       const variable: Variable = {
         $type: type,
-        $value: linked ? `{${alias}}` : value,
+        $value: alias === undefined ? value : `{${alias}}`,
         ...(token.description === undefined
           ? {}
           : { $description: token.description }),
@@ -143,7 +186,7 @@ export function figmaExport(sets: ThemeSet[], rootPx: number): FigmaExport {
   )
   return {
     files,
-    variables: kept.size,
+    variables: names.size,
     left: left.rows(reason => ({ reason })),
     changed: changed.rows(note => ({ note })),
     stale: [],
@@ -156,19 +199,20 @@ export function figmaExport(sets: ThemeSet[], rootPx: number): FigmaExport {
   }
 }
 
-interface Theme {
-  name: string
+interface Theme extends Omit<FigmaTheme, "tokens"> {
   held: Map<string, Held>
 }
 
 /** `set` once for each mode its tokens write a value for, and once for `$value`, unless a mode has the same. */
 function modesOf(set: ThemeSet, several: boolean, rootPx: number): Theme[] {
-  const theme = (mode?: string): Theme => ({
+  const theme = (mode?: string) => ({
     // Figma takes the name from the file, so it is one a file can have.
     name: [several || mode === undefined ? set.name : "", mode ?? ""]
       .filter(Boolean)
       .join(" ")
       .replace(/[/\\:*?"<>|]/g, "-"),
+    set,
+    mode,
     held: new Map(
       [...set.tokens].map(([key, token]) => [
         key,
@@ -176,23 +220,27 @@ function modesOf(set: ThemeSet, several: boolean, rootPx: number): Theme[] {
       ]),
     ),
   })
-  const base = theme()
-  const modes = modeNames(set.tokens.values()).map(theme)
-  const values = ({ held }: Theme) =>
+  const values = ({ held }: { held: Map<string, Held> }) =>
     JSON.stringify(
       [...held.values()].map(h =>
         "reason" in h ? h.reason : [h.type, h.value, h.alias],
       ),
     )
-  const same = values(base)
-  return modes.some(m => values(m) === same) ? modes : [base, ...modes]
+  const base = theme()
+  const modes = modeNames(set.tokens.values()).map(theme)
+  const same = modes.find(m => values(m) === values(base)) ?? base
+  return (same === base ? [base, ...modes] : modes).map(t => ({
+    ...t,
+    isValue: t === same,
+  }))
 }
 
 /**
  * The tokens every theme holds with one type, and each other one in `left`:
- * Figma makes a variable only of what is in all the files, once per name.
+ * Figma makes a variable only of what is in all the files, once per name. By
+ * that name, in order.
  */
-function keepable(themes: Theme[], left: Listing): Set<string> {
+function keepable(themes: Theme[], left: Listing): Map<string, string> {
   const kept = new Set<string>()
   const byName = new Map<string, string>()
   const prefixes = new Set<string>()
@@ -209,9 +257,7 @@ function keepable(themes: Theme[], left: Listing): Set<string> {
       }
     })
     if (left.has(key)) continue
-    // Figma puts groups and names in one string, and a group's own `$root`
-    // token under the group's name.
-    const name = path.filter(p => p !== "$root").join("/")
+    const name = figmaName(path)
     const first = byName.get(name)
     const outer = path
       .slice(1)
@@ -229,7 +275,7 @@ function keepable(themes: Theme[], left: Listing): Set<string> {
       path.forEach((_, i) => prefixes.add(path.slice(0, i).join(".")))
     }
   }
-  return kept
+  return byName
 }
 
 /** `token` as `mode` has it, in Figma's terms. */
@@ -254,14 +300,19 @@ function hold(
   return {
     token,
     alias,
+    source: { value, type: String(type) },
     ...held,
-    ...(partly ? { note: "its value, with no link to the token in it" } : {}),
+    notes: partly
+      ? ["its value, with no link to the token in it"]
+      : (held.notes ?? []),
   }
 }
 
 type Converted =
   | { reason: string }
-  | Omit<Extract<Held, { type: string }>, "token">
+  | (Pick<HeldToken, "type" | "value" | "form" | "boolean"> & {
+      notes?: string[]
+    })
 
 function convert(
   type: TokenType | undefined,
@@ -309,10 +360,10 @@ function convert(
       return {
         type: "fontFamily",
         value: fonts[0],
-        note:
+        notes:
           fonts.length > 1
-            ? `the first of its ${fonts.length} fonts, ${fonts[0]}`
-            : undefined,
+            ? [`the first of its ${fonts.length} fonts, ${fonts[0]}`]
+            : [],
       }
     }
     case "fontWeight": {
@@ -322,7 +373,7 @@ function convert(
         ? {
             type: "number",
             value: weight,
-            note: `${weight}, for ${JSON.stringify(value)}`,
+            notes: [`${weight}, for ${JSON.stringify(value)}`],
           }
         : bad("a font weight")
     }
@@ -359,7 +410,7 @@ function color(value: unknown): Converted | undefined {
     },
     ...(fits
       ? {}
-      : { note: `${written.hex}, the nearest color in sRGB to its own` }),
+      : { notes: [`${written.hex}, the nearest color in sRGB to its own`] }),
     ...(readable || !fits
       ? {}
       : { form: `Colors in ${colorSpace} are written in sRGB` }),
@@ -395,7 +446,7 @@ function put(root: Record<string, unknown>, path: string[], value: Variable) {
 }
 
 /** What is said of tokens, and in which themes when not in all. */
-class Listing {
+export class Listing {
   private readonly said = new Map<string, Map<string, string[]>>()
   constructor(private readonly themes: number) {}
 

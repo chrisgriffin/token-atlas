@@ -13,13 +13,20 @@
 import {
   applyEdits,
   findNodeAtLocation,
+  getNodeValue,
   modify,
   parseTree,
   type Edit,
   type FormattingOptions,
   type Node,
 } from "jsonc-parser"
-import { parsePointer, parseTokens, referenceTarget, valueSpot } from "./parse"
+import {
+  isPlainObject,
+  parsePointer,
+  parseTokens,
+  referenceTarget,
+  valueSpot,
+} from "./parse"
 import { indexTokens } from "./resolve"
 import { toPointer } from "./resolver"
 import type { TokenNode } from "./types"
@@ -72,6 +79,34 @@ export function computeSetEdits(
     return computeAddEdits(text, nodePath, property, value, format)
   }
   return modify(text, path, value, { formattingOptions: format })
+}
+
+/**
+ * Make the value at `path` equal to `value`, replacing only the parts of it
+ * that differ: a color with one new channel changes that number. A member
+ * `value` lacks stays. `path` has to be a value in `text`.
+ */
+export function computeValueEdits(
+  text: string,
+  path: Array<string | number>,
+  value: unknown,
+): Edit[] {
+  const node = findNodeAtLocation(parseTree(text)!, path)!
+  if (isPlainObject(value) && node.type === "object")
+    return Object.entries(value).flatMap(([key, v]) =>
+      findNodeAtLocation(node, [key])
+        ? computeValueEdits(text, [...path, key], v)
+        : computeAddEdits(text, path as string[], key, v),
+    )
+  if (
+    Array.isArray(value) &&
+    node.type === "array" &&
+    value.length === node.children!.length
+  )
+    return value.flatMap((v, i) => computeValueEdits(text, [...path, i], v))
+  return JSON.stringify(getNodeValue(node)) === JSON.stringify(value)
+    ? []
+    : [{ offset: node.offset, length: node.length, content: inline(value) }]
 }
 
 /**
