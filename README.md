@@ -1,4 +1,4 @@
-# Token Atlas
+# Token Atlas: Visual Design Token Editor
 
 Design tokens in VS Code. Open a [W3C/DTCG token file](https://www.designtokens.org/tr/2025.10/format/) and it behaves like code: completion, hover, go-to-definition, find references, rename, color swatches, and validation. The same features work on the CSS, Sass, and JS your export tool writes, so `var(--color-brand-primary)` resolves back to the token it came from. A visual table editor is one click away for when you want to scan or bulk-edit. Your tokens stay in git as plain JSON with one-line diffs. There is no Figma sync to set up and nothing to subscribe to.
 
@@ -6,7 +6,7 @@ Design tokens in VS Code. Open a [W3C/DTCG token file](https://www.designtokens.
 
 ## Install
 
-Search for **Token Atlas** in the Extensions view and click Install. Or press Cmd+P (Ctrl+P) and run `ext install chrisgriffinio.token-atlas`, or from a terminal:
+Search for **Token Atlas: Visual Design Token Editor** in the Extensions view and click Install. Or press Cmd+P (Ctrl+P) and run `ext install chrisgriffinio.token-atlas`, or from a terminal:
 
 ```
 code --install-extension chrisgriffinio.token-atlas
