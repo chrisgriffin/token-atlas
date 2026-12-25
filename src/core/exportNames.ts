@@ -7,7 +7,11 @@
  * dropping the identifier's leading segments one at a time.
  *
  * Pure TS — no vscode, no DOM. See docs/adr/ADR-001-exported-identifier-matching.md.
+ *
+ * Every scanner here takes a whole file and its language; one that holds others
+ * (HTML, Vue, Svelte, Astro) is read part by part (embedded.ts).
  */
+import { codeParts, MARKUP } from "./embedded"
 
 /** Comparison key: letters and digits only, lowercased. */
 export function normalizeName(s: string): string {
@@ -60,12 +64,21 @@ export function tokenMatcher(
 /** `--a-b`, `$a-b`, `aB`, `a_b`, `a.b.c`: one run of identifier chars, dots allowed between. */
 export const EXPORT_IDENTIFIER = /[$\w-]+(?:\.[$\w-]+)*/
 
-/** The variable spellings a stylesheet has; any other word there is a property, keyword or selector. */
+/**
+ * The variable spellings a stylesheet has; any other word there is a property,
+ * keyword or selector. Markup has the same one CSS has: any other word is text.
+ */
 const STYLESHEET_VARIABLE: Record<string, RegExp> = {
   css: /^--/,
   scss: /^--|(?:^|\.)\$/, // `$x`, or `tokens.$x` from a Sass module
   sass: /^--|(?:^|\.)\$/,
   less: /^--/, // `@x` too: the `@` sits before the scanned name, see `before`
+  [MARKUP]: /^--/,
+}
+
+/** Whether only a variable can name a token in `languageId`. */
+function isStylesheet(languageId = ""): boolean {
+  return languageId in STYLESHEET_VARIABLE
 }
 
 /**
@@ -207,6 +220,8 @@ export interface IdentifierOccurrence {
    * tool's output does, rather than used.
    */
   declaration: boolean
+  /** The name is a stylesheet variable's, so the export ships it as one. */
+  variable?: boolean
 }
 
 /**
@@ -220,6 +235,17 @@ export function scanIdentifiers(
   languageId?: string,
 ): Map<string, IdentifierOccurrence[]> {
   const out = new Map<string, IdentifierOccurrence[]>()
+  for (const part of codeParts(text, languageId))
+    scanPart(part.text, part.languageId, out)
+  return out
+}
+
+function scanPart(
+  text: string,
+  languageId: string | undefined,
+  out: Map<string, IdentifierOccurrence[]>,
+): void {
+  const variable = isStylesheet(languageId) || undefined
   const re = new RegExp(EXPORT_IDENTIFIER.source, "g")
   const imported = JS_LANGUAGES.has(languageId ?? "")
     ? importedNames(text)
@@ -269,12 +295,12 @@ export function scanIdentifiers(
       character: m.index - lineStart,
       length: name.length,
       declaration,
+      variable,
     }
     const list = out.get(name)
     if (list) list.push(occurrence)
     else out.set(name, [occurrence])
   }
-  return out
 }
 
 /**
@@ -283,12 +309,15 @@ export function scanIdentifiers(
  * blanked and a protocol-relative `url(//…)` keeps the rest of its line.
  * SCSS, Sass and Less read an unquoted `url(//…)` as a URL too, so there it is
  * kept up to its `)`, and a `//` inside a quoted string is no comment either;
- * a `//` after them still starts one.
+ * a `//` after them still starts one. Markup's comments are `<!-- … -->`, and a
+ * `/*` in it is a path or a file type.
  * ponytail: strings are not parsed, so a `//` or `/*` inside a JS string blanks
  * what follows it; a scanner then misses a usage there, never invents one.
  */
 export function blankComments(text: string, languageId?: string): string {
   const blank = (m: string) => m.replace(/[^\n]/g, " ")
+  if (languageId === MARKUP)
+    return text.replace(/<!--[\s\S]*?(?:-->|$)/g, blank)
   const blocks = text.replace(/\/\*[\s\S]*?(?:\*\/|$)/g, blank)
   if (languageId === "css") return blocks
   const lineComment = ["scss", "sass", "less"].includes(languageId ?? "")
@@ -323,15 +352,18 @@ export function tokenUsages<T>(
 ): Array<TokenUsage<T>> {
   const match = tokenMatcher(keys)
   const out: Array<TokenUsage<T>> = []
-  for (const [name, occurrences] of scanIdentifiers(
-    blankComments(text, languageId),
-    languageId,
-  )) {
-    const key = match(name)
-    const value = key ? pick(key) : undefined
-    if (value === undefined || value === null || value === "") continue
-    for (const { line, character, length, declaration } of occurrences) {
-      if (!declaration) out.push({ line, character, length, value })
+  for (const part of codeParts(text, languageId)) {
+    const scan = scanIdentifiers(
+      blankComments(part.text, part.languageId),
+      part.languageId,
+    )
+    for (const [name, occurrences] of scan) {
+      const key = match(name)
+      const value = key ? pick(key) : undefined
+      if (value === undefined || value === null || value === "") continue
+      for (const { line, character, length, declaration } of occurrences) {
+        if (!declaration) out.push({ line, character, length, value })
+      }
     }
   }
   return out.sort((a, b) => a.line - b.line || a.character - b.character)
@@ -347,7 +379,8 @@ export interface CssVarUsage {
 }
 
 /**
- * Every `var(--name …)` in `text`, in order; a fallback's own `var(…)` is listed too.
+ * Every `var(--name …)` in a stylesheet, or in a markup file's styles and
+ * attributes, in order; a fallback's own `var(…)` is listed too.
  * Comments are blanked first (offsets kept), so a commented-out
  * declaration is skipped and a comment's `)` or `;` never ends a fallback.
  */
@@ -355,7 +388,13 @@ export function cssVarUsages(
   source: string,
   languageId?: string,
 ): CssVarUsage[] {
-  const text = blankComments(source, languageId)
+  return codeParts(source, languageId)
+    .filter(part => isStylesheet(part.languageId ?? "css"))
+    .flatMap(part => varUsages(blankComments(part.text, part.languageId)))
+    .sort((a, b) => a.start - b.start)
+}
+
+function varUsages(text: string): CssVarUsage[] {
   const out: CssVarUsage[] = []
   const re = /\bvar\(\s*(--[\w-]+)/g
   for (let m = re.exec(text); m; m = re.exec(text)) {

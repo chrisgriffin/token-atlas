@@ -26,7 +26,7 @@ This is the design document behind Token Atlas — the scope, layered architectu
 
 ## 2. Layered architecture
 
-Even scoped to VS Code only, a three-layer split pays for itself in testability and keeps editor-mechanics bugs away from token logic.
+A three-layer split pays for itself in testability and keeps editor-mechanics bugs away from token logic.
 
 ```
 ┌─────────────────────────────────────────────┐
@@ -49,11 +49,13 @@ Even scoped to VS Code only, a three-layer split pays for itself in testability 
 - **Host adapter** — the thin VS Code shell: registers the custom editor, owns the `TextDocument`, applies edits, brokers the webview message channel. The only place `import vscode` appears.
 - **UI** — a React app that renders the core's model and emits _intent_ messages ("set this value", "create alias"). It never touches the filesystem and never serializes JSON itself.
 
+The `token-atlas` command (`src/cli/`, [how to use it](./rename-command.md)) sits where the host adapter does: it reads a folder with Node, asks core for the edits, and writes them. It has no UI and imports nothing from the host.
+
 **The rule that keeps this honest:** no `vscode` import outside the host adapter, and no DOM/React in the core. If the UI ever needs to "save", it sends an intent; it doesn't write a file.
 
 ### 2.1 `src/host/` — the file map
 
-The only vscode-aware code — all 18 files, alphabetical:
+The only vscode-aware code — every file, alphabetical:
 `activeSet.ts` (the status-bar chooser for which files a `{reference}`
 resolves against: DTCG resolver resolutions first, stepping through each
 modifier when there are more than 12, then Tokens Studio `$themes`),
@@ -117,10 +119,11 @@ hints with each alias's resolved value, labelled by `src/core/inlay.ts`),
 `"16px"` / `"200ms"` `$value` to its object form, per token or per file),
 `newTokenFile.ts` (the New Token File command: writes an empty
 `<name>.tokens.json` and opens it),
-`rename.ts` (F2 and the visual editor share its workspace-wide reference
-rewrite, which also re-spells the token's CSS/Sass/Less/JS/TS usages via
-`codeUsages.ts` and `core/exportNames.ts` `renameInIdentifier`, skipping
-generated files; with `tokenAtlas.deprecationWorkflow` on it keeps the old
+`packages.ts` (the token files of the installed packages
+`tokenAtlas.packages` names, read into the index and nowhere else),
+`rename.ts` (F2 and the visual editor share its workspace-wide rename, whose
+edits `core/rename.ts` works out: the references, and the token's
+CSS/Sass/Less/JS/TS usages from `codeUsages.ts`, skipping generated files; with `tokenAtlas.deprecationWorkflow` on it keeps the old
 name as a deprecated alias via `core/serialize.ts`
 `computeAliasRenameEdits`, offers Remove alias in the notification after,
 and backs the Rename Without Alias command),

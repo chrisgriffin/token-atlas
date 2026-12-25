@@ -647,22 +647,22 @@ describe("unused tokens", () => {
     const diags = published("token-atlas-unused", "/ws/t.json")!
     expect(diags.map(d => [d.message, d.severity, start(d)])).toEqual([
       [
-        '"b" is not referenced by any token or used in any CSS, Sass, Less, JS or TS file.',
+        '"b" is not referenced by any token or used in any code file.',
         stub.DiagnosticSeverity.Hint,
         text.indexOf('"b"'),
       ],
       [
-        '"d" is not referenced by any token or used in any CSS, Sass, Less, JS or TS file.',
+        '"d" is not referenced by any token or used in any code file.',
         stub.DiagnosticSeverity.Hint,
         text.indexOf('"d"'),
       ],
       [
-        '"grp.m" is not referenced by any token or used in any CSS, Sass, Less, JS or TS file.',
+        '"grp.m" is not referenced by any token or used in any code file.',
         stub.DiagnosticSeverity.Hint,
         text.indexOf('"m"'),
       ],
       [
-        '"x.k" is not referenced by any token or used in any CSS, Sass, Less, JS or TS file.',
+        '"x.k" is not referenced by any token or used in any code file.',
         stub.DiagnosticSeverity.Hint,
         0,
       ],

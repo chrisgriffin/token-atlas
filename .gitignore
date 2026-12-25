@@ -4,6 +4,7 @@ dist/
 !test/integration/workspace/dist/
 out/
 *.vsix
+*.tgz
 .DS_Store
 *.log
 .vscode-test/

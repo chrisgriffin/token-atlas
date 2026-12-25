@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("vscode", () => import("./vscode-stub"))
 
+import { live, provider } from "./provider"
 import * as stub from "./vscode-stub"
 import {
   codeSwatches,
@@ -35,11 +36,6 @@ const FILES = [
 const CSS = "/ws/badge.css"
 const USE =
   ".badge { color: var(--ads-color-fg-default); border-radius: var(--ads-radius-control); }"
-
-const live = { isCancellationRequested: false }
-type Fn = (...args: unknown[]) => Promise<unknown>
-const provider = (kind: string) =>
-  stub.providers.find(p => p.kind === kind)!.provider as Record<string, Fn>
 
 let context: { subscriptions: Array<{ dispose(): unknown }> }
 beforeEach(() => {

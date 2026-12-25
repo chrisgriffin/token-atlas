@@ -95,14 +95,17 @@ describe("package.json ↔ src identifiers", () => {
   })
 
   it("declares an activation event for every export-feature language", () => {
-    const block = read("src/host/exportFeatures.ts").match(
-      /const LANGUAGES = \[([^\]]*)\]/,
-    )
-    const languages = [...(block?.[1] ?? "").matchAll(/"([^"]+)"/g)].map(
-      m => m[1],
+    const lists = [
+      ...read("src/host/exportFeatures.ts").matchAll(
+        /const (?:STYLESHEETS|MARKUP|SCRIPTS) = \[([^\]]*)\]/g,
+      ),
+    ]
+    expect(lists).toHaveLength(3)
+    const languages = lists.flatMap(([, list]) =>
+      [...list.matchAll(/"([^"]+)"/g)].map(m => m[1]),
     )
 
-    expect(languages.length).toBeGreaterThan(0)
+    expect(languages).toContain("svelte")
     const missing = languages.filter(
       l => !pkg.activationEvents.includes(`onLanguage:${l}`),
     )

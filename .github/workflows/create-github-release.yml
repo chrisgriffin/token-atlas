@@ -19,7 +19,7 @@ jobs:
     with:
       node_version: "22"
       build_command: npm ci && npm run build && npm run package
-      release_assets: ./*.vsix
+      release_assets: ./*.vsix ./token-atlas-cli.tgz
       marketplace_packages: ./*.vsix
     # VSCE_PAT publishes to the VS Code Marketplace; unset, the called
     # workflow skips that registry with a notice. No Open VSX token is passed:

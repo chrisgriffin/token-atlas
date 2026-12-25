@@ -7,6 +7,7 @@
  * Pure TS — no vscode, no DOM. The host wiring is src/host/hardcodedValues.ts.
  */
 import { toColor } from "./color"
+import { codeParts, isMarkup } from "./embedded"
 import { blankComments, exportName } from "./exportNames"
 import { referencesOf } from "./inlineModes"
 import type { TokenNode } from "./types"
@@ -47,9 +48,16 @@ function opensIndentedBlock(text: string, at: number): boolean {
  * defines a custom property or Sass/Less variable — an exported token file is
  * nothing but those, and each one *is* the token. `languageId` `sass` reads
  * the indented syntax, where a newline ends a statement and indentation opens
- * a block.
+ * a block. A markup file is read in its `<style>` blocks only.
  */
 export function findLiterals(source: string, languageId?: string): Literal[] {
+  return codeParts(source, languageId)
+    .filter(part => !isMarkup(languageId) || part.languageId! in SIGILS)
+    .flatMap(part => literalsIn(part.text, part.languageId))
+    .sort((a, b) => a.start - b.start)
+}
+
+function literalsIn(source: string, languageId?: string): Literal[] {
   const text = blankComments(source, languageId)
   const indented = languageId === "sass"
   const out: Literal[] = []
@@ -78,7 +86,7 @@ export function findLiterals(source: string, languageId?: string): Literal[] {
   }
   scan(COLOR, "color")
   scan(DIMENSION, "dimension")
-  return out.sort((a, b) => a.start - b.start)
+  return out
 }
 
 /** The values literals are compared against, computed once per token set. */
@@ -204,11 +212,16 @@ export function matchingTokens(
   return keys.sort()
 }
 
+const SIGILS: Record<string, string> = {
+  css: "--",
+  scss: "$",
+  sass: "$",
+  less: "@",
+}
+
 /** The sigil a stylesheet language names its variables with. */
 export function sigilFor(languageId: string): string {
-  if (languageId === "scss" || languageId === "sass") return "$"
-  if (languageId === "less") return "@"
-  return "--"
+  return SIGILS[languageId]
 }
 
 /**

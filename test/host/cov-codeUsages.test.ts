@@ -117,7 +117,8 @@ describe("codeUsages", () => {
     await codeUsages([])
     expect(stub.stats.findFilesArgs).toEqual([
       {
-        include: "**/*.{css,scss,sass,less,js,jsx,mjs,cjs,ts,tsx,mts,cts}",
+        include:
+          "**/*.{css,scss,sass,less,js,jsx,mjs,cjs,ts,tsx,mts,cts,html,htm,vue,svelte,astro}",
         exclude: null,
       },
     ])
@@ -127,7 +128,8 @@ describe("codeUsages", () => {
     })
     await codeUsages([])
     expect(stub.stats.findFilesArgs[1]).toEqual({
-      include: "**/*.{css,scss,sass,less,js,jsx,mjs,cjs,ts,tsx,mts,cts}",
+      include:
+        "**/*.{css,scss,sass,less,js,jsx,mjs,cjs,ts,tsx,mts,cts,html,htm,vue,svelte,astro}",
       exclude: "{**/vendor/**}",
     })
   })

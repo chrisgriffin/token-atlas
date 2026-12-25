@@ -16,7 +16,7 @@ export {
   referencesOf,
   tokenValues,
 } from "./inlineModes"
-export { expandExtends, hasExtends } from "./extends"
+export { expandExtends } from "./extends"
 export { createParseCache } from "./parseCache"
 export { tokenFileName } from "./fileName"
 export { readThemes, type TokenTheme } from "./tokensStudio"
@@ -44,7 +44,6 @@ export {
 export { modeGroup, themeGroup, type ThemeGroup } from "./themes"
 export {
   resolveAliases,
-  resolveTokens,
   scopedLookup,
   resolveValue,
   indexTokens,
@@ -61,14 +60,31 @@ export {
   isGeneratedCode,
   learnPrefix,
   memberCompletions,
-  renameInIdentifier,
   retargetIdentifier,
   scanIdentifiers,
   tokenMatcher,
   tokenUsages,
   type IdentifierOccurrence,
 } from "./exportNames"
+export { languageAt } from "./embedded"
 export { findPathCollisions } from "./collisions"
+export {
+  buildTokenIndex,
+  settledTokens,
+  definitionsOf,
+  type TokenIndexEntry,
+} from "./tokenIndex"
+export {
+  classify,
+  CODE_GLOB,
+  DEFAULT_EXCLUDE,
+  DEFAULT_GLOBS,
+  hasTokenExtension,
+  isInstalled,
+  looksLikeTokens,
+  MAX_SCAN_BYTES,
+  packageEntry,
+} from "./discovery"
 export {
   findLiterals,
   indexTokenValues,
@@ -123,9 +139,16 @@ export {
   computeDeprecateEdits,
   computeRetargetEdits,
   deprecatedValue,
-  InvalidNameError,
-  NameTakenError,
+  RefusedEditError,
   type Edit,
 } from "./serialize"
+export {
+  codeRenameEdits,
+  keysAt,
+  renameEdits,
+  type RenameFile,
+  PackageTokenError,
+  type RenameTarget,
+} from "./rename"
 export { hoverMarkdown } from "./hover"
 export { inlayValue } from "./inlay"

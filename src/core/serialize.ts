@@ -117,12 +117,15 @@ export function setTokenProperty(
   )
 }
 
+/** An edit that cannot be made, and why, in words for a person: nothing was changed. */
+export class RefusedEditError extends Error {}
+
 /**
  * A structural edit would land on a name its group already has: adding would
  * overwrite that node, renaming would write a duplicate key. Thrown instead of
  * returning edits, so the file is left unchanged and the caller can say why.
  */
-export class NameTakenError extends Error {
+export class NameTakenError extends RefusedEditError {
   constructor(parentPath: string[], name: string) {
     const group = parentPath.length ? `"${parentPath.join(".")}"` : "The file"
     super(`${group} already has a token or group named "${name}".`)
@@ -136,7 +139,7 @@ export class NameTakenError extends Error {
  * is refused too: a token already named `$root` (§6.2) may be renamed from,
  * not to. Thrown, like NameTakenError.
  */
-export class InvalidNameError extends Error {
+export class InvalidNameError extends RefusedEditError {
   constructor(name: string) {
     super(
       `"${name}" is not a valid name: token names may not be empty, start with "$", or contain "{", "}", or ".".`,

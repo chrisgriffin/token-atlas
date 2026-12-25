@@ -9,6 +9,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest"
 
 vi.mock("vscode", () => import("./vscode-stub"))
 
+import { live, provider } from "./provider"
 import * as stub from "./vscode-stub"
 import { registerDiagnostics } from "../../src/host/diagnostics"
 import { registerLanguageFeatures } from "../../src/host/languageFeatures"
@@ -21,10 +22,6 @@ const SEMANTICS = "/ws/semantics/color.json"
 const read = (path: string) =>
   readFileSync(join(SET, path.replace("/ws/", "")), "utf8")
 
-const live = { isCancellationRequested: false }
-type Fn = (...args: unknown[]) => Promise<unknown>
-const provider = (kind: string) =>
-  stub.providers.find(p => p.kind === kind)!.provider as Record<string, Fn>
 const at = (doc: stub.StubDocument, needle: string, delta = 1) =>
   new stub.Position(0, doc.getText().indexOf(needle) + delta)
 const open = (path: string, text = read(path)) =>
