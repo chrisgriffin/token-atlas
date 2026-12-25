@@ -1,6 +1,5 @@
 /** `token-atlas rename`: read the folder, work out every edit, then write or show them. */
 import { applyEdits, type Edit } from "jsonc-parser"
-import { resolve } from "node:path"
 import {
   buildTokenIndex,
   codeRenameEdits,
@@ -8,7 +7,6 @@ import {
   isGeneratedCode,
   keysAt,
   PackageTokenError,
-  RefusedEditError,
   parseTokens,
   renameEdits,
   scanIdentifiers,
@@ -16,18 +14,18 @@ import {
   type Fragment,
   type RenameTarget,
 } from "../core"
-import { readArgs, USAGE, UsageError, type RenameArgs } from "./args"
+import type { RenameArgs } from "./args"
 import {
+  inFolder,
   readSettings,
   readWorkspace,
-  WorkspaceError,
   writeFiles,
   type SourceFile,
   type Workspace,
 } from "./workspace"
 
 /** Why a rename was refused, and the files to choose from when that is why. */
-class Refusal extends Error {
+export class Refusal extends Error {
   constructor(
     message: string,
     readonly definedIn?: string[],
@@ -46,63 +44,17 @@ interface Result {
   generated: string[]
 }
 
-/** Run the command line `argv` and return its exit code. */
-export function run(
-  argv: string[],
-  cwd: string,
-  print: (text: string) => void,
-  complain: (text: string) => void,
-): number {
-  let args: ReturnType<typeof readArgs>
-  try {
-    args = readArgs(argv)
-  } catch (err) {
-    complain(`${(err as UsageError).message}\n\n${USAGE}`)
-    return 2
-  }
-  if (args === "help") print(USAGE)
-  else if (args === "version") print(`${process.env.TOKEN_ATLAS_VERSION}\n`)
-  else return rename(args, resolve(cwd, args.cwd ?? "."), print, complain)
-  return 0
-}
-
-function rename(
-  args: RenameArgs,
-  root: string,
-  print: (text: string) => void,
-  complain: (text: string) => void,
-): number {
-  try {
-    const { result, edits } = plan(args, root)
-    if (!args.dryRun)
-      writeFiles(
-        root,
-        new Map([...edits].map(([f, list]) => [f, applyEdits(f.text, list)])),
-      )
-    print(
-      args.json
-        ? `${JSON.stringify(result, null, 2)}\n`
-        : describe(result) + (args.dryRun ? changedLines(edits) : ""),
+/** Rename, and return what to print. */
+export function rename(args: RenameArgs, root: string): string {
+  const { result, edits } = plan(args, root)
+  if (!args.dryRun)
+    writeFiles(
+      root,
+      new Map([...edits].map(([f, list]) => [f, applyEdits(f.text, list)])),
     )
-    return 0
-  } catch (err) {
-    if (
-      !(err instanceof Refusal) &&
-      !(err instanceof WorkspaceError) &&
-      !(err instanceof RefusedEditError)
-    )
-      throw err
-    const definedIn = err instanceof Refusal ? err.definedIn : undefined
-    if (args.json)
-      print(`${JSON.stringify({ error: err.message, definedIn }, null, 2)}\n`)
-    else
-      complain(
-        [`${err.message}\n`, ...(definedIn ?? []).map(f => `  ${f}\n`)].join(
-          "",
-        ),
-      )
-    return 1
-  }
+  return args.json
+    ? `${JSON.stringify(result, null, 2)}\n`
+    : describe(result) + (args.dryRun ? changedLines(edits) : "")
 }
 
 function plan(
@@ -189,7 +141,7 @@ function targetsOf(
     throw new Refusal(
       `No token or group is named "${key}" in the ${count(tokens.length + resolvers.length, "token file")} found.`,
     )
-  const wanted = chosen?.replace(/\\/g, "/").replace(/^\.\//, "")
+  const wanted = chosen && inFolder(chosen)
   const targets = wanted ? defined.filter(t => t.file.uri === wanted) : defined
   if (!targets.length)
     throw new Refusal(`${chosen} does not define "${key}". These do:`, names)

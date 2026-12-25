@@ -19,6 +19,7 @@ import {
   registerIndexInvalidation,
 } from "./host/workspaceIndex"
 import { registerNewTokenFile } from "./host/newTokenFile"
+import { registerFigma } from "./host/figma"
 import { registerEditorMenu, setMenuDeletePrompt } from "./host/editorMenu"
 import { registerLegacyFix } from "./host/legacyFix"
 import {
@@ -131,6 +132,7 @@ export function activate(
   )
 
   registerNewTokenFile(context)
+  registerFigma(context)
 
   return {
     tokenTree,

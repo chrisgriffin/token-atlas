@@ -39,4 +39,4 @@ Writing, in `test/cli/figma.test.ts` and `test/host/figma.test.ts`:
 ## Surfaces touched
 
 - `src/core/themeSets.ts`, `figma.ts` (new), `modes.ts`; `src/cli/`; `src/host/figma.ts` (new); `src/extension.ts`; `package.json`.
-- `README.md`, `docs/figma.md` (new), `docs/design.md`, `docs/architecture.md`, `docs/rename-command.md`.
+- `README.md`, `docs/figma.md` (new), `docs/design.md`, `docs/architecture.md`, `docs/command-line.md`.

@@ -32,7 +32,7 @@ export interface ThemeSet {
 export class ThemeSetError extends Error {}
 
 /** The name of the one theme of files that have no themes. */
-export const DEFAULT_THEME = "default"
+const DEFAULT_THEME = "default"
 
 /** More than anyone brings into one Figma collection. */
 const MAX_THEMES = 64
@@ -42,6 +42,80 @@ function parsed({ uri, text }: ThemeFile): TokenDocumentModel {
   if (model.issues?.some(i => i.offset !== undefined))
     throw new ThemeSetError(`${uri} is not valid JSON.`)
   return model
+}
+
+/** What a folder holds, for `chooseSets`. */
+export interface ThemeSources {
+  tokens: ThemeFile[]
+  resolvers: ThemeFile[]
+  /** Token files of installed packages, which only aliases reach. */
+  packages: ThemeFile[]
+}
+
+/** `path` as the file at `from` writes it, from the same place `from` is. */
+export function pathFrom(from: string, path: string): string {
+  const parts = from.split("/").slice(0, -1)
+  for (const part of path.split("/"))
+    if (part === ".." && parts.length && parts.at(-1) !== "..") parts.pop()
+    else if (part !== ".") parts.push(part)
+  return parts.join("/")
+}
+
+/**
+ * The themes of the files `named`, or of everything in `from` when none is: by
+ * the resolver if there is one, else by the token files. `read` gives the text
+ * at a path. `unused` lists token files the resolver leaves out.
+ */
+export function chooseSets(
+  { tokens, resolvers, packages }: ThemeSources,
+  named: string[],
+  read: (path: string) => string | undefined,
+): { sets: ThemeSet[]; unused: string[] } {
+  const unknown = named.find(
+    n => ![...tokens, ...resolvers].some(f => f.uri === n),
+  )
+  if (unknown !== undefined)
+    throw new ThemeSetError(`${unknown} is not a token file or a resolver.`)
+  const chosen = named.length
+    ? resolvers.filter(r => named.includes(r.uri))
+    : resolvers
+  if (chosen.length > 1)
+    throw new ThemeSetError(
+      `Name one resolver: ${chosen.map(r => r.uri).join(", ")}.`,
+    )
+  const [resolver] = chosen
+  if (resolver && named.length > 1)
+    throw new ThemeSetError(
+      `${resolver.uri} is a resolver, which names its own files. Name it alone.`,
+    )
+  // A file Figma exported is where tokens went, not where they come from.
+  const own = tokens.filter(f => !isFigmaFile(f.text))
+  if (resolver) {
+    const seen = new Set<string>()
+    const sets = resolverSets(resolver, path => {
+      const uri = pathFrom(resolver.uri, path)
+      seen.add(uri)
+      return read(uri)
+    })
+    return { sets, unused: own.map(f => f.uri).filter(uri => !seen.has(uri)) }
+  }
+  const files = named.length ? tokens.filter(f => named.includes(f.uri)) : own
+  if (!files.length)
+    throw new ThemeSetError(
+      tokens.length
+        ? "Every token file here is one Figma exported. Name the ones to use."
+        : "There are no token files here.",
+    )
+  const others = [...own.filter(f => !files.includes(f)), ...packages]
+  return { sets: fileSets(files, others), unused: [] }
+}
+
+/** Where Figma's own export keeps the mode's name: at the root of the file. */
+export const MODE_NAME = "com.figma.modeName"
+
+/** Whether `text` is a file Figma exported, or `figma.ts` wrote for it. */
+export function isFigmaFile(text: string): boolean {
+  return text.includes(`"${MODE_NAME}"`)
 }
 
 /**

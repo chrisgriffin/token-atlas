@@ -11,7 +11,12 @@ import { modeLookup, modeNames, tokenIn } from "./inlineModes"
 import { upgradeLegacyValue } from "./legacy"
 import { isPlainObject } from "./parse"
 import { collectReferences, resolveTokens } from "./resolve"
-import { DEFAULT_THEME, ThemeSetError, type ThemeSet } from "./themeSets"
+import {
+  isFigmaFile,
+  MODE_NAME,
+  ThemeSetError,
+  type ThemeSet,
+} from "./themeSets"
 import type { TokenNode, TokenType } from "./types"
 
 /** A token as Figma's importer reads it. */
@@ -38,7 +43,7 @@ type Held =
       token: TokenNode
     }
 
-export interface FigmaFile {
+interface FigmaFile {
   theme: string
   /** `<theme>.tokens.json`: Figma names the mode after the file. */
   name: string
@@ -55,14 +60,6 @@ export interface FigmaExport {
   changed: { token: string; note: string }[]
   /** What was done to many tokens alike. */
   notes: string[]
-}
-
-/** Where Figma's own export keeps the mode's name: at the root of the file. */
-const MODE_NAME = "com.figma.modeName"
-
-/** Whether `text` is a file Figma exported, or this wrote for it. */
-export function isFigmaFile(text: string): boolean {
-  return text.includes(`"${MODE_NAME}"`)
 }
 
 /** The numbers DTCG 2025.10 gives the names of a font weight (§8.4). */
@@ -423,12 +420,59 @@ class Listing {
   }
 }
 
+/** Where the files go when nothing says: a folder both searches leave out. */
+export const FIGMA_FOLDER = "dist/figma"
+
+/**
+ * `result` as it goes into `folder`, where `there` holds the text of each
+ * `.tokens.json` file already in it. Throws when one it would replace is not
+ * Figma's or this command's own. Names what an earlier run left, which Figma
+ * would take for more modes, and the files the resolver leaves out.
+ */
+export function figmaInto(
+  result: FigmaExport,
+  folder: string,
+  there: Map<string, string>,
+  unused: string[],
+): FigmaExport {
+  const names = new Set(result.files.map(f => f.name))
+  const stale: string[] = []
+  for (const [name, text] of there)
+    if (!names.has(name)) stale.push(...(isFigmaFile(text) ? [name] : []))
+    else if (!isFigmaFile(text))
+      throw new ThemeSetError(
+        `${folder}/${name} is not a file Figma exported or this command wrote, so nothing was written.`,
+      )
+  const said = (list: string[], text: string) =>
+    list.length ? [`${text}: ${list.join(", ")}.`] : []
+  return {
+    ...result,
+    notes: [
+      ...result.notes,
+      ...said(unused, "Not in the resolver, so not written"),
+      ...said(
+        stale,
+        `Still in ${folder} from an earlier run, so leave out of Figma`,
+      ),
+    ],
+  }
+}
+
+/** What was written, in one line. */
+export function figmaSummary(
+  { files, variables }: FigmaExport,
+  dryRun = false,
+): string {
+  return `${dryRun ? "Would write" : "Wrote"} ${plural(files.length, "file")} for Figma, with ${plural(variables, "variable")}${files.length > 1 ? " in each" : ""}`
+}
+
 /** The export in words: what was written, then every token that is not as it was. */
 export function describeFigmaExport(
-  { files, variables, left, changed, notes }: FigmaExport,
+  result: FigmaExport,
   folder: string,
   dryRun = false,
 ): string {
+  const { files, left, changed, notes } = result
   const table = (title: string, rows: [string, string][]) => {
     if (!rows.length) return []
     const tokens = new Set(rows.map(([token]) => token)).size
@@ -440,7 +484,7 @@ export function describeFigmaExport(
     ]
   }
   return [
-    `${dryRun ? "Would write" : "Wrote"} ${plural(files.length, "file")} for Figma, with ${plural(variables, "variable")}${files.length > 1 ? " in each" : ""}:`,
+    `${figmaSummary(result, dryRun)}:`,
     ...files.map(f => `  ${folder}/${f.name}`),
     ...(notes.length ? ["", ...notes] : []),
     ...table(

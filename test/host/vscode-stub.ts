@@ -235,6 +235,8 @@ export const ConfigurationTarget = {
 export const ViewColumn = { Beside: -2, Active: -1, One: 1, Two: 2 }
 
 /** Every status bar message `window.setStatusBarMessage` showed, newest last. */
+/** What each output channel holds, by name, and whether it was brought up. */
+export const outputs = new Map<string, { text: string; shown: boolean }>()
 export const statusBarMessages: Array<{ text: string; hideAfter?: number }> = []
 
 /** The clipboard: `env.clipboard.writeText` replaces `text`. */
@@ -597,6 +599,16 @@ export const window = {
     onDidChangeTabs: (listener: (e: unknown) => void) =>
       on("onDidChangeTabs")(listener),
   },
+  /** What a channel holds is in `outputs`. */
+  createOutputChannel(name: string) {
+    const channel = { text: "", shown: false }
+    outputs.set(name, channel)
+    return {
+      replace: (text: string) => void (channel.text = text),
+      show: () => void (channel.shown = true),
+      dispose: () => {},
+    }
+  },
   /** Each status bar item created, newest last, in `statusBarItems`. */
   createStatusBarItem(alignment?: number, priority?: number) {
     const item: StubStatusBarItem = {
@@ -723,6 +735,7 @@ export function reset(): void {
   renameProviders.length = 0
   colorProviders.length = 0
   statusBarMessages.length = 0
+  outputs.clear()
   clipboard.text = ""
   window.visibleTextEditors.length = 0
   shown.length = 0

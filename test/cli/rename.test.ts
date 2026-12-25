@@ -19,7 +19,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("vscode", () => import("../host/vscode-stub"))
 
-import { run } from "../../src/cli/rename"
+import { run } from "../../src/cli/run"
 import { registerRename } from "../../src/host/rename"
 import {
   invalidateWorkspaceIndex,
@@ -541,7 +541,7 @@ b.css:1
 
   it("--help and --version", () => {
     expect(cli("--help")).toBe(0)
-    expect(printed).toContain("Usage: token-atlas rename")
+    expect(printed).toContain("token-atlas rename <token>")
     vi.stubEnv("TOKEN_ATLAS_VERSION", "9.9.9")
     expect(cli("--version")).toBe(0)
     expect(printed).toBe("9.9.9\n")
@@ -562,7 +562,7 @@ b.css:1
   ])("a wrong command line %j exits 2 with the usage", (argv, message) => {
     expect(cli(...argv)).toBe(2)
     expect(complained).toContain(message)
-    expect(complained).toContain("Usage: token-atlas rename")
+    expect(complained).toContain("token-atlas rename <token>")
   })
 })
 

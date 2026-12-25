@@ -109,8 +109,8 @@ function writeCliPackage() {
         name: "token-atlas",
         version,
         description:
-          "Rename a design token across DTCG token files, resolvers and code.",
-        keywords: ["design tokens", "dtcg", "w3c", "rename", "cli"],
+          "Rename a design token across DTCG token files, resolvers and code, and write token files Figma can import.",
+        keywords: ["design tokens", "dtcg", "w3c", "rename", "figma", "cli"],
         license,
         author,
         repository,
@@ -124,7 +124,7 @@ function writeCliPackage() {
       2,
     ) + "\n",
   )
-  copyFileSync("docs/rename-command.md", "dist/cli/README.md")
+  copyFileSync("docs/command-line.md", "dist/cli/README.md")
   copyFileSync("LICENSE", "dist/cli/LICENSE")
 }
 

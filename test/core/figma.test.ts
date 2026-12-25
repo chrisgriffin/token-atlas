@@ -14,7 +14,7 @@ import {
   type FigmaExport,
 } from "../../src/core"
 
-type Json = Record<string, any>
+type Json = ReturnType<typeof JSON.parse>
 const out = (files: Record<string, object>, rootPx = 16) =>
   figmaExport(
     fileSets(
@@ -30,7 +30,7 @@ const one = (tokens: object, rootPx?: number) =>
 const read = (result: FigmaExport, i = 0): Json =>
   JSON.parse(result.files[i].text)
 /** One token's variable, or the reason it has none. */
-const written = (token: object, rootPx?: number): any => {
+const written = (token: object, rootPx?: number): Json => {
   const result = one({ t: token }, rootPx)
   return result.left[0]?.reason ?? read(result).t
 }

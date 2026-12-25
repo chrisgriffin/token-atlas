@@ -12,7 +12,7 @@ node_modules/**
 **/*.tsx
 **/*.map
 esbuild.mjs
-# The rename command, packed on its own (docs/rename-command.md).
+# The token-atlas command, packed on its own (docs/command-line.md).
 dist/cli/**
 *.tgz
 tsconfig.json

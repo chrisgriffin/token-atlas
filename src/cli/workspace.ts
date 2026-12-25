@@ -19,6 +19,7 @@ import {
   CODE_GLOB,
   DEFAULT_EXCLUDE,
   DEFAULT_GLOBS,
+  FIGMA_FOLDER,
   MAX_SCAN_BYTES,
   packageEntry,
   type RenameFile,
@@ -39,6 +40,8 @@ export interface Settings {
   exclude: string[]
   deprecationWorkflow: boolean
   packages: string[]
+  figmaFolder: string
+  rootFontSize: number
 }
 
 const BOM = "\uFEFF"
@@ -61,11 +64,14 @@ export function readSettings(root: string): Settings {
     return Array.isArray(value) ? value.map(String) : undefined
   }
   const include = list("include")
+  const rem = settings?.["tokenAtlas.rootFontSize"]
   return {
     include: include?.length ? include : DEFAULT_GLOBS,
     exclude: list("exclude") ?? DEFAULT_EXCLUDE,
     packages: list("packages") ?? [],
     deprecationWorkflow: settings?.["tokenAtlas.deprecationWorkflow"] === true,
+    figmaFolder: String(settings?.["tokenAtlas.figmaFolder"] || FIGMA_FOLDER),
+    rootFontSize: rem > 0 ? Number(rem) : 16,
   }
 }
 
@@ -118,7 +124,7 @@ function packageFiles(root: string, entry: string): string[] {
   const target = home && join(home, wanted.inside)
   if (!target || !existsSync(target))
     throw new WorkspaceError(
-      `"${entry}" from tokenAtlas.packages is not in node_modules. Install it first: without it, a rename could change one of its names by mistake.`,
+      `"${entry}" from tokenAtlas.packages is not in node_modules. Install it first: its tokens settle what names in this folder mean.`,
     )
   const files = statSync(target).isFile()
     ? [target]
@@ -140,6 +146,10 @@ export function writeFiles(root: string, files: Map<SourceFile, string>): void {
   for (const [{ uri, bom }, text] of files)
     writeFileSync(join(root, uri), (bom ? BOM : "") + text)
 }
+
+/** A path as typed, as `SourceFile.uri` spells it. */
+export const inFolder = (path: string) =>
+  path.replace(/\\/g, "/").replace(/^\.\//, "")
 
 const matches = (path: string, glob: string) =>
   minimatch(path, glob, { dot: true })
@@ -167,7 +177,7 @@ function filesUnder(root: string, exclude: string[]): string[] {
 }
 
 /** A file's text; undefined when it is over the size cap, unreadable or not UTF-8. */
-function readSource(root: string, uri: string): SourceFile | undefined {
+export function readSource(root: string, uri: string): SourceFile | undefined {
   try {
     const path = join(root, uri)
     if (statSync(path).size > MAX_SCAN_BYTES) return undefined

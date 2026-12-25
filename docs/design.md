@@ -12,12 +12,13 @@ This is the design document behind Token Atlas — the scope, layered architectu
 
 - A VS Code extension that edits `.tokens` / `.tokens.json` files.
 - Full DTCG 2025.10 support: all token types (primitive + composite), aliasing, the modern color model, and round-trip preservation of `$extensions`, `$description`, `$deprecated`.
+- Token files written for Figma's variable importer, one per theme, with every token Figma cannot hold listed by name.
 - A rich visual UI (color pickers, type-specific editors, group/category tree, alias picker) **and** direct JSON editing, kept in sync.
 
 **Out of scope (this exercise)**
 
 - Any standalone / desktop / web-app surface.
-- Figma sync or import.
+- A Figma plugin, or any network call to Figma. Tokens reach Figma as files its own importer reads ([how](./figma.md)).
 - Token transformation/build output (Style Dictionary-style codegen). Could be a later add-on, noted but not designed here.
 
 **Why VS Code:** tokens live next to code, in git, editable with normal diffs and PRs — no subscription, no plugin sandbox. Everything below is biased toward protecting that: **clean, minimal git diffs** are a first-class requirement, not an afterthought.
@@ -49,7 +50,7 @@ A three-layer split pays for itself in testability and keeps editor-mechanics bu
 - **Host adapter** — the thin VS Code shell: registers the custom editor, owns the `TextDocument`, applies edits, brokers the webview message channel. The only place `import vscode` appears.
 - **UI** — a React app that renders the core's model and emits _intent_ messages ("set this value", "create alias"). It never touches the filesystem and never serializes JSON itself.
 
-The `token-atlas` command (`src/cli/`, [how to use it](./rename-command.md)) sits where the host adapter does: it reads a folder with Node, asks core for the edits, and writes them. It has no UI and imports nothing from the host.
+The `token-atlas` command (`src/cli/`, [how to use it](./command-line.md)) sits where the host adapter does: it reads a folder with Node, asks core for the edits, and writes them. It has no UI and imports nothing from the host.
 
 **The rule that keeps this honest:** no `vscode` import outside the host adapter, and no DOM/React in the core. If the UI ever needs to "save", it sends an intent; it doesn't write a file.
 
@@ -109,6 +110,8 @@ landed in the document),
 identifiers in CSS/Sass/Less/JS/TS, matching via `src/core/exportNames.ts`,
 and an inlay hint with the resolved value after each `var(--token)` in
 CSS/Sass/Less, labelled by `src/core/inlay.ts`),
+`figma.ts` (the Write Files for Figma command: reads the workspace, asks
+`src/core/figma.ts` for the files and the report, and writes the files),
 `hardcodedValues.ts` (the opt-in `tokenAtlas.hardcodedValues` check: a
 stylesheet literal equal to a token, with a replace quick fix, matching via
 `src/core/hardcoded.ts`),

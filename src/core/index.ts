@@ -41,7 +41,10 @@ export {
   resolverFiles,
 } from "./modes"
 export {
+  chooseSets,
   fileSets,
+  isFigmaFile,
+  pathFrom,
   resolverSets,
   ThemeSetError,
   type ThemeFile,
@@ -49,8 +52,10 @@ export {
 } from "./themeSets"
 export {
   describeFigmaExport,
+  FIGMA_FOLDER,
   figmaExport,
-  isFigmaFile,
+  figmaInto,
+  figmaSummary,
   type FigmaExport,
 } from "./figma"
 export { modeGroup, themeGroup, type ThemeGroup } from "./themes"

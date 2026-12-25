@@ -347,6 +347,20 @@ export async function findResolverFiles(): Promise<
   return (await scanned()).resolvers
 }
 
+/** The token files of the packages `tokenAtlas.packages` names, which nothing edits. */
+export async function findPackageFiles(): Promise<
+  Array<{ uri: vscode.Uri; text: string }>
+> {
+  return (await scanned()).packages
+}
+
+/** A file's text as it is now: the open buffer's, else the disk's. */
+export async function readCurrent(
+  uri: vscode.Uri,
+): Promise<string | undefined> {
+  return openText(uri) ?? (await readCapped(uri))
+}
+
 function scanned(): Promise<Scanned> {
   if (fileCache && resolverCache) {
     return Promise.resolve({

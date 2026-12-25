@@ -193,6 +193,12 @@
           "default": "px",
           "markdownDescription": "Unit new dimension tokens are created in, in the visual editor. `rem` values are derived from `#tokenAtlas.rootFontSize#`."
         },
+        "tokenAtlas.figmaFolder": {
+          "type": "string",
+          "scope": "resource",
+          "default": "dist/figma",
+          "markdownDescription": "Where `Write Files for Figma` and `token-atlas to-figma` write, from the workspace folder. Add a folder outside `dist`, `build` and `out` to `#tokenAtlas.exclude#`, so the files are not read back as tokens."
+        },
         "tokenAtlas.modeView": {
           "type": "string",
           "enum": [
@@ -289,6 +295,10 @@
         "command": "tokenAtlas.newTokenFile",
         "title": "Token Atlas: New Token File",
         "icon": "$(add)"
+      },
+      {
+        "command": "tokenAtlas.writeFigmaFiles",
+        "title": "Token Atlas: Write Files for Figma"
       },
       {
         "command": "tokenAtlas.openCurrent",

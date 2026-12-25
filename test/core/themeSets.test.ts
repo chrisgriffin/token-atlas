@@ -4,6 +4,7 @@ import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import {
   fileSets,
+  pathFrom,
   resolverSets,
   ThemeSetError,
   type ThemeFile,
@@ -261,4 +262,10 @@ describe("themes from a resolver", () => {
       ),
     ).toBe("tokens/app.resolver.json makes 125 themes; this writes 64 at most.")
   })
+})
+
+it("finds a path from the file that writes it", () => {
+  expect(pathFrom("a/b/r.json", "../c/x.json")).toBe("a/c/x.json")
+  expect(pathFrom("r.json", "../../x.json")).toBe("../../x.json")
+  expect(pathFrom("a/r.json", "./x.json")).toBe("a/x.json")
 })

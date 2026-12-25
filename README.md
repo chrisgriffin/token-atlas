@@ -1,6 +1,6 @@
 # Token Atlas
 
-Design tokens in VS Code. Open a [W3C/DTCG token file](https://www.designtokens.org/tr/2025.10/format/) and it behaves like code: completion, hover, go-to-definition, find references, rename, color swatches, and validation. The same features work on the CSS, Sass, and JS your export tool writes, so `var(--color-brand-primary)` resolves back to the token it came from. A visual table editor is one click away for when you want to scan or bulk-edit. Your tokens stay in git as plain JSON with one-line diffs. There is no Figma sync to set up and nothing to subscribe to.
+Design tokens in VS Code. Open a [W3C/DTCG token file](https://www.designtokens.org/tr/2025.10/format/) and it behaves like code: completion, hover, go-to-definition, find references, rename, color swatches, and validation. The same features work on the CSS, Sass, and JS your export tool writes, so `var(--color-brand-primary)` resolves back to the token it came from. A visual table editor is one click away for when you want to scan or bulk-edit. Your tokens stay in git as plain JSON with one-line diffs, and go to Figma as files its own importer reads. There is nothing to subscribe to.
 
 ![Hovering an alias in a token file shows the resolved color, its hex and OKLCH values, and WCAG contrast against white and black](media/editor-hover.png)
 
@@ -51,7 +51,7 @@ Token Atlas knows that `--color-brand-primary`, `$color-brand-primary`, `colorBr
 - Find references on a token to see where your code uses it.
 - Swatches on color values and `var(--token) = #3b82f6` hints.
 - Completion when you type `--`, `$`, or `@`, keeping whatever prefix the file already uses.
-- Rename (F2) a token and every alias and code usage follows, as one undo step. An agent, a script or a CI job runs the same rename as a [command](docs/rename-command.md).
+- Rename (F2) a token and every alias and code usage follows, as one undo step. An agent, a script or a CI job runs the same rename as a [command](docs/command-line.md).
 
 In a component or HTML file, each part follows its own language: a `<style lang="scss">` block completes `$` names, and a template expression reads like JS.
 
@@ -93,15 +93,22 @@ References to their tokens resolve, and completion, hovers, hints, swatches, and
 
 Packages are read-only: their files stay out of the _Design Tokens_ view, and renaming one of their tokens is refused. An install or an update is picked up when it finishes.
 
+### In Figma
+
+**Write Files for Figma** turns your tokens into files that Figma's own variable importer reads, one per theme, with aliases kept. Drop them on a collection and each file becomes a mode. A token Figma cannot hold, such as a shadow, is listed by name with the reason. No plugin is involved, and the same job runs as a [command](docs/command-line.md#write-files-for-figma) in a terminal.
+
+What becomes a theme, and what each type becomes: [Tokens in Figma](docs/figma.md).
+
 ## Commands
 
-Seven commands in the Command Palette. The last four need `tokenAtlas.deprecationWorkflow` on, and also sit in a token file's right-click menu, acting on the token under the cursor, and in the visual editor's, acting on the row clicked:
+Eight commands in the Command Palette. The last four need `tokenAtlas.deprecationWorkflow` on, and also sit in a token file's right-click menu, acting on the token under the cursor, and in the visual editor's, acting on the row clicked:
 
 | Command                                                | What it does                                                                         |
 | ------------------------------------------------------ | ------------------------------------------------------------------------------------ |
 | `Token Atlas: New Token File`                          | Asks for a name and creates an empty `<name>.tokens.json`.                           |
 | `Token Atlas: Open Current File in Token Editor`       | Opens the active token file as a table.                                              |
 | `Token Atlas: Choose Active Token Files`               | The same picker the status bar opens.                                                |
+| `Token Atlas: Write Files for Figma`                   | Writes the tokens as files Figma's variable importer reads, one per theme.           |
 | `Token Atlas: Deprecate Token…`                        | Asks for a reason and a replacement, and writes them into the token's `$deprecated`. |
 | `Token Atlas: Find Remaining Uses of Deprecated Token` | Lists every use left across the workspace, opened files or not.                      |
 | `Token Atlas: Remove Deprecated Token`                 | Deletes it, first saying how many uses remain if any do.                             |
@@ -119,10 +126,11 @@ Everything lives under `tokenAtlas.*`. The defaults work for most repos.
 | `tokenAtlas.exclude`              | `["**/node_modules/**", "**/.git/**", "**/dist/**", "**/build/**", "**/out/**", "**/coverage/**", "**/.next/**", "**/.vscode-test/**", "**/package.json", "**/package-lock.json", "**/tsconfig*.json"]` | Files left out of discovery. Replaces the list. JSON over 2 MB never scanned.                |
 | `tokenAtlas.packages`             | `[]`                                                                                                                                                                                                    | Installed npm packages whose tokens you use. Read-only.                                      |
 | `tokenAtlas.defaultEditor`        | `"text"`                                                                                                                                                                                                | `text` or `visual`                                                                           |
-| `tokenAtlas.rootFontSize`         | `16`                                                                                                                                                                                                    | For `px` ↔ `rem` in hovers                                                                   |
+| `tokenAtlas.rootFontSize`         | `16`                                                                                                                                                                                                    | For `px` ↔ `rem` in hovers and Figma files                                                   |
 | `tokenAtlas.contrastTarget`       | `"AA"`                                                                                                                                                                                                  | WCAG level in color hovers: `AA`, `AA-large`, `AAA`, `AAA-large`, `non-text`                 |
 | `tokenAtlas.defaultColorSpace`    | `"srgb"`                                                                                                                                                                                                | Color space for new color tokens                                                             |
 | `tokenAtlas.defaultDimensionUnit` | `"px"`                                                                                                                                                                                                  | `px` or `rem` for new dimension tokens                                                       |
+| `tokenAtlas.figmaFolder`          | `"dist/figma"`                                                                                                                                                                                          | Where the files for Figma go. Add a folder of your own to `tokenAtlas.exclude`.              |
 | `tokenAtlas.modeView`             | `"sideBySide"`                                                                                                                                                                                          | Files with modes in the visual editor: `single` or `sideBySide`                              |
 | `tokenAtlas.validation`           | `"on"`                                                                                                                                                                                                  | DTCG problems and deprecation strikethrough: `on` or `off`                                   |
 | `tokenAtlas.pathCollisions`       | `"information"`                                                                                                                                                                                         | A path defined in two files: `information`, `warning`, `off`                                 |

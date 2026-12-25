@@ -47,13 +47,13 @@ describe("the token-atlas command's package", () => {
     expect(read(".github/workflows/create-github-release.yml")).toMatch(
       new RegExp(`release_assets: .*\\./${ASSET}$`, "m"),
     )
-    expect(read("docs/rename-command.md")).toContain(
+    expect(read("docs/command-line.md")).toContain(
       `/releases/latest/download/${ASSET} rename`,
     )
   })
 
   it("has a readme whose links work outside the repo", () => {
-    const links = [...read("docs/rename-command.md").matchAll(/\]\(([^)]+)\)/g)]
-    expect(links.map(m => m[1]).filter(l => !/^https:/.test(l))).toEqual([])
+    const links = [...read("docs/command-line.md").matchAll(/\]\(([^)]+)\)/g)]
+    expect(links.map(m => m[1]).filter(l => !/^(https:|#)/.test(l))).toEqual([])
   })
 })
