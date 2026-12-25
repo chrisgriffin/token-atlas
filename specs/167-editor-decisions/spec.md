@@ -19,7 +19,7 @@ The visual editor's design decisions are written nowhere in this repo, so a chan
 
 ## Success criteria
 
-- [ ] `docs/editor-decisions.md` lists each decision that holds on `develop` in a bullet: what it is, and why where a reason is known.
-- [ ] A decision another doc already records is a link to that doc, not a copy.
-- [ ] `CLAUDE.md` sends anyone changing the visual editor to the new doc, in one line.
-- [ ] **Runnable:** `test -f docs/editor-decisions.md && grep -q "docs/editor-decisions.md" CLAUDE.md` exits 0 (exits 1 on `develop`; this work adds the file).
+- [x] `docs/editor-decisions.md` lists each decision that holds on `develop` in a bullet: what it is, and why where a reason is known.
+- [x] A decision another doc already records is a link to that doc, not a copy.
+- [x] `CLAUDE.md` sends anyone changing the visual editor to the new doc, in one line.
+- [x] **Runnable:** `test -f docs/editor-decisions.md && grep -q "docs/editor-decisions.md" CLAUDE.md` exits 0 (exits 1 on `develop`; this work adds the file).
