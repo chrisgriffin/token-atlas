@@ -14,12 +14,14 @@ What F2 decides moves out of `src/host/rename.ts` into core, so the host and the
 
 ## Edge cases
 
-- A path defined in two themes: refused with both files named, or renamed in both with `--all`, each other file edited once.
-- A token defined in two of one resolver's inline sources.
-- A name already taken in one of several files with `--all`: nothing is written anywhere.
-- A settings file with comments, or none, or one that is not JSON.
-- A file that is not UTF-8, over the size cap, or unreadable: skipped, as in the editor.
-- The new name equals the old one: nothing to do, exit 0.
+Each is one test in `test/cli/rename.test.ts`:
+
+- A path two themes define: refused with both files named, or renamed in both with `--all`, every other file edited once ("a path two files define").
+- A path two of one resolver's inline sources define ("a resolver's inline tokens").
+- A name already taken in one of the files `--all` covers: nothing is written anywhere ("a taken name").
+- A settings file with comments, with none of the settings, or that is not JSON ("the folder's settings").
+- A file that is not UTF-8, over the size cap, or unreadable: skipped, as in the editor ("files it cannot edit").
+- The new name equals the old one: nothing to do, exit 0 ("the same name").
 
 ## Surfaces touched
 
