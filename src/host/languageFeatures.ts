@@ -145,10 +145,8 @@ class TokenCompletionProvider implements vscode.CompletionItemProvider {
           ? vscode.workspace.asRelativePath(hit.uri)
           : ""
       const type = t.resolvedType ?? t.type
-      const shown =
-        ctx.mode === undefined
-          ? (t.resolvedValue ?? resolveValue(t.value, lookup))
-          : resolveValue(`{${key}}`, lookup)
+      // As this file resolves it, which its hover and hints show once it is in.
+      const shown = resolveValue(`{${key}}`, lookup)
       const hex = type === "color" ? toHex(shown) : null
       const insert = inString ? `{${key}}` : `"{${key}}"`
       const item = new vscode.CompletionItem(

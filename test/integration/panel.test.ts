@@ -634,12 +634,12 @@ describe("Visual editor", () => {
     await vscode.window.showTextDocument(light, {
       viewColumn: vscode.ViewColumn.One,
     })
-    // The active tab, not `activeTextEditor`: that one follows keyboard focus,
-    // which a VS Code window behind another app never gets.
-    await waitFor(() => {
-      const active = vscode.window.tabGroups.activeTabGroup.activeTab
-      return active !== undefined && tabsFor(light).includes(active)
-    }, "light the active editor")
+    await waitFor(
+      () =>
+        vscode.window.activeTextEditor?.document.uri.toString() ===
+        light.toString(),
+      "light the active editor",
+    )
     await vscode.commands.executeCommand("tokenAtlas.openCurrent", dark)
     await waitFor(
       () => kinds(dark).includes("visual"),
