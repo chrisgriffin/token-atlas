@@ -12,12 +12,14 @@ import {
   hoverMarkdown,
   indexTokens,
   inlineModeValues,
+  keysInResolver,
   modeGroup,
   parseResolver,
   parseTokens,
   themeGroup,
   type ThemeGroup,
 } from "../../src/core"
+import { themeResolver } from "../fixtures/resolvers"
 
 const SET = join(__dirname, "../fixtures/architectures/09-inline-modes")
 const tokensIn = (text: string) => indexTokens(parseTokens(text))
@@ -108,24 +110,7 @@ describe("contextTokens (#155)", () => {
       "light.json": JSON.stringify({ bg: { $value: "{gray}" } }),
       "dark.json": JSON.stringify({ bg: { $value: 9 } }),
     }
-    const { resolver } = parseResolver(
-      JSON.stringify({
-        version: "2025.10",
-        sets: { base: { sources: [{ $ref: "base.json" }] } },
-        modifiers: {
-          theme: {
-            contexts: {
-              light: [{ $ref: "light.json" }],
-              dark: [{ $ref: "dark.json" }],
-            },
-          },
-        },
-        resolutionOrder: [
-          { $ref: "#/sets/base" },
-          { $ref: "#/modifiers/theme" },
-        ],
-      }),
-    )
+    const { resolver } = parseResolver(JSON.stringify(themeResolver()))
     const of = (context: string) =>
       [
         ...contextTokens(
@@ -299,5 +284,30 @@ describe("inlineModeValues (#155)", () => {
       '{ "t": { "$value": 1, "$extensions": { "mode": { "$note": "x" } } } }',
     )
     expect(inlineModeValues(tokens, k => tokens.get(k))).toEqual({})
+  })
+})
+
+describe("keysInResolver (#155)", () => {
+  it("drops the pointer of each source that lists the token's part of the file", () => {
+    const { resolver } = parseResolver(
+      JSON.stringify({
+        ...themeResolver("./brand.json"),
+        sets: {
+          base: {
+            sources: [
+              { $ref: "./brand.json" },
+              { $ref: "brand.json#/brand" },
+              { $ref: "brand.json#/brand/color/bg" },
+              { $ref: "brand.json#/other" },
+            ],
+          },
+        },
+      }),
+    )
+    expect(
+      keysInResolver(resolver!, "brand.json", ["brand", "color", "bg"]),
+    ).toEqual(["brand.color.bg", "color.bg"])
+    expect(keysInResolver(resolver!, "light.json", ["bg"])).toEqual(["bg"])
+    expect(keysInResolver(resolver!, "gone.json", ["bg"])).toEqual([])
   })
 })

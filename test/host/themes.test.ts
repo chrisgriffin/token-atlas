@@ -16,6 +16,7 @@ import {
   registerIndexInvalidation,
   setActiveSet,
 } from "../../src/host/workspaceIndex"
+import { themeResolver } from "../fixtures/resolvers"
 
 const SETS = join(__dirname, "../fixtures/architectures")
 const live = { isCancellationRequested: false }
@@ -85,30 +86,36 @@ const themesAt = async (name: string, at: string, text?: string) => {
   ])
 }
 
+/** Completion at `at` in `/ws/<name>`: each item's insert text and value. */
+const completionsAt = async (name: string, at: string) => {
+  const { doc } = stub.openDocument(
+    `/ws/${name}`,
+    stub.disk.get(`/ws/${name}`)!,
+  )
+  const { provider } = stub.providers.find(p => p.kind === "completion")!
+  const items = await (
+    provider as {
+      provideCompletionItems(...a: unknown[]): Promise<stub.CompletionItem[]>
+    }
+  ).provideCompletionItems(
+    doc,
+    doc.positionAt(doc.getText().indexOf(at) + 2),
+    live,
+  )
+  return items.map(i => [i.insertText, i.detail])
+}
+
 const color = (hex: string) => ({ $type: "color", $value: hex })
 const RESOLVER = {
-  version: "2025.10",
-  sets: { base: { sources: [{ $ref: "base.json" }] } },
-  modifiers: {
-    theme: {
-      contexts: {
-        light: [{ $ref: "light.json" }],
-        dark: [{ $ref: "dark.json" }],
-      },
-    },
+  ...themeResolver("base.json", {
     density: {
       contexts: {
         cozy: [],
         compact: [{ $ref: "#/$defs/compact" }],
       },
     },
-  },
+  }),
   $defs: { compact: { gap: { $type: "number", $value: 4 } } },
-  resolutionOrder: [
-    { $ref: "#/sets/base" },
-    { $ref: "#/modifiers/theme" },
-    { $ref: "#/modifiers/density" },
-  ],
 }
 const THEMED = {
   "base.json": {
@@ -190,23 +197,50 @@ describe("themes in the hover (#155)", () => {
       "a.json": { base: color("#aa0000"), link: link("base") },
       "b.json": { base: color("#0000bb"), mine: link("link") },
     })
-    const { doc } = stub.openDocument(
-      "/ws/b.json",
-      stub.disk.get("/ws/b.json")!,
-    )
-    const { provider } = stub.providers.find(p => p.kind === "completion")!
-    const items = await (
-      provider as {
-        provideCompletionItems(...a: unknown[]): Promise<stub.CompletionItem[]>
-      }
-    ).provideCompletionItems(
-      doc,
-      doc.positionAt(doc.getText().indexOf("{link") + 2),
-      live,
-    )
-    expect(items.map(i => [i.insertText, i.detail])).toEqual([
+    expect(await completionsAt("b.json", "{link")).toEqual([
       ["{base}", "#0000bb"],
       ["{link}", "#0000bb"],
+    ])
+  })
+
+  it("shows in completion a disabled set's path as the hover does, from the file that is on", async () => {
+    workspace({
+      "a.json": { core: { x: color("#aa0000") } },
+      "b.json": {
+        core: { x: color("#0000bb") },
+        brand: { mine: { $type: "color", $value: "{core.x}" } },
+      },
+    })
+    setActiveSet(["file:///ws/a.json", "file:///ws/b.json#brand"])
+    expect(await completionsAt("b.json", "{core.x")).toContainEqual([
+      "{core.x}",
+      "#aa0000",
+    ])
+  })
+
+  it("lists the contexts of a resolver that takes the file by pointer", async () => {
+    workspace({
+      "brand.tokens.json": { brand: { color: { bg: color("#ffffff") } } },
+      "dark.json": { color: { bg: color("#000000") } },
+      "ui.resolver.json": {
+        version: "2025.10",
+        modifiers: {
+          theme: {
+            contexts: {
+              light: [{ $ref: "brand.tokens.json#/brand" }],
+              dark: [
+                { $ref: "brand.tokens.json#/brand" },
+                { $ref: "dark.json" },
+              ],
+            },
+          },
+        },
+        resolutionOrder: [{ $ref: "#/modifiers/theme" }],
+      },
+    })
+    expect(await themesAt("brand.tokens.json", '"bg"')).toEqual([
+      "light: #ffffff",
+      "dark: #000000",
     ])
   })
 

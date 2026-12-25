@@ -38,6 +38,7 @@ export {
   modifierFiles,
   contextTokens,
   contextValues,
+  keysInResolver,
   resolverFiles,
 } from "./modes"
 export { modeGroup, themeGroup, type ThemeGroup } from "./themes"
