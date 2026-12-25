@@ -169,11 +169,18 @@ function checkModes(
       })
     const resolved = resolveValue(value, themed)
     for (const p of pendingPointers(resolved, lookup)) report(pointerIssue(p))
-    const stuck = collectReferences(resolved).length > 0
+    // A whole-value alias is stuck only when the alias itself did not
+    // resolve, as on `$value`: a dangling reference inside its target's
+    // value is the target's own finding, not a cycle here.
+    const whole = isReference(value)
+    const stuck = whole
+      ? resolved === value
+      : collectReferences(resolved).length > 0
     for (const ref of new Set(collectReferences(value))) {
       if (!lookup(ref)) report(`Unresolved reference: {${ref}}`)
-      else if (stuck && isReference(value)) report(chainIssue(ref, themed))
-      else if (stuck && referencesReach(themed, ref, token.path.join(".")))
+      else if (whole) {
+        if (stuck) report(chainIssue(ref, themed))
+      } else if (stuck && referencesReach(themed, ref, token.path.join(".")))
         report(`Reference cycle detected through {${ref}}`)
     }
   }
