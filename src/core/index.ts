@@ -87,6 +87,7 @@ export { languageAt } from "./embedded"
 export { findPathCollisions } from "./collisions"
 export {
   buildTokenIndex,
+  settledTokens,
   definitionsOf,
   type TokenIndexEntry,
 } from "./tokenIndex"

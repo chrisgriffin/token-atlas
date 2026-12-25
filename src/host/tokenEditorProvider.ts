@@ -48,6 +48,8 @@ import { mayDelete } from "./deprecate"
 import {
   activeResolution,
   externalIndexFor,
+  findPackageFiles,
+  findPackageTokens,
   findResolverFiles,
   findTokenFiles,
   isTokenDocument,
@@ -640,7 +642,8 @@ async function modesFor(
       path.posix.relative(dir.path, document.uri.path),
     )
     if (!found) continue
-    const files = await findTokenFiles()
+    const files = [...(await findTokenFiles()), ...(await findPackageFiles())]
+    const packages = await findPackageTokens()
     const read = (file: string) => {
       if (!file) return text
       const key = vscode.Uri.joinPath(dir, file).toString()
@@ -666,7 +669,7 @@ async function modesFor(
         values: Object.fromEntries(
           contexts.map(c => [
             c,
-            contextValues(resolver, modifier, c, read, keys, input),
+            contextValues(resolver, modifier, c, read, keys, input, packages),
           ]),
         ),
       },

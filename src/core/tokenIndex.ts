@@ -84,6 +84,28 @@ export function definitionsOf<U extends FileId>(
   })
 }
 
+/** `token` as the value it resolves to, with no reference left to follow. */
+const settled = (token: TokenNode): TokenNode | undefined =>
+  token.resolvedValue === undefined
+    ? undefined
+    : {
+        ...token,
+        value: token.resolvedValue,
+        type: token.resolvedType,
+        isAlias: false,
+        reference: undefined,
+      }
+
+/** The tokens of `index` that have a value, each as its own files give it. */
+export function settledTokens<U>(index: TokenIndex<U>): Map<string, TokenNode> {
+  return new Map(
+    [...index].flatMap(([key, { token }]) => {
+      const value = settled(token)
+      return value ? [[key, value]] : []
+    }),
+  )
+}
+
 /**
  * Give every indexed token its value, once every file is in: an alias into
  * another file is followed there. A file's own tokens come first (invariant
@@ -115,14 +137,7 @@ function resolveAcrossFiles<U extends FileId>(
     if (!token || !lookupOf.has(token)) return token
     if (resolving.has(token)) return undefined // a cycle across files
     ensure(token)
-    if (token.resolvedValue === undefined) return undefined
-    return {
-      ...token,
-      value: token.resolvedValue,
-      type: token.resolvedType,
-      isAlias: false,
-      reference: undefined,
-    }
+    return settled(token)
   }
   for (const { model, scope, merged } of sources) {
     if (merged) continue

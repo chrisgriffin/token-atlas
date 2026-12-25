@@ -96,6 +96,7 @@ export function resolverFiles(resolver: Resolver): string[] {
 /**
  * Every token in `context` of `modifier`, resolved there. `input` holds the
  * other modifiers' contexts; a modifier it leaves out takes its default.
+ * `packages` holds installed packages' tokens, which only references reach.
  */
 export function contextTokens(
   resolver: Resolver,
@@ -103,11 +104,13 @@ export function contextTokens(
   context: string,
   read: (file: string) => string | undefined,
   input: Record<string, string> = {},
+  packages?: Map<string, TokenNode>,
 ): Map<string, TokenNode> {
   return resolutionTokens(
     resolver,
     { ...input, [modifier.name]: context },
     read,
+    packages,
   )
 }
 
@@ -116,8 +119,10 @@ export function resolutionTokens(
   resolver: Resolver,
   input: Record<string, string>,
   read: (file: string) => string | undefined,
+  packages?: Map<string, TokenNode>,
 ): Map<string, TokenNode> {
   const merged = new Map<string, TokenNode>()
+  const reachable = new Map(packages)
   for (const ref of resolutionSources(resolver, input)) {
     const hash = ref.indexOf("#")
     const file = clean(hash === -1 ? ref : ref.slice(0, hash))
@@ -126,11 +131,14 @@ export function resolutionTokens(
     const target =
       hash === -1 ? { text } : pointerTarget(text, ref.slice(hash + 1))
     if (!target) continue
-    // A group's `$extends` reaches this source's groups or an earlier one's.
+    // A group's `$extends` reaches this source's groups, an earlier one's or a package's.
     const model = parseTokens(target.text)
-    expandExtends(model.root, merged)
+    expandExtends(model.root, reachable)
     // Later sources win, so each one overwrites what came before it.
-    for (const [key, token] of indexTokens(model)) merged.set(key, token)
+    for (const [key, token] of indexTokens(model)) {
+      merged.set(key, token)
+      reachable.set(key, token)
+    }
   }
   // Flattened, an inherited token is a token of this context like any other.
   const children = [...merged.values()].map(t => ({
@@ -138,9 +146,10 @@ export function resolutionTokens(
     inheritedFrom: undefined,
     inheritedVia: undefined,
   }))
-  return resolveAliases({
-    root: { kind: "group", name: "", path: [], children },
-  })
+  return resolveAliases(
+    { root: { kind: "group", name: "", path: [], children } },
+    packages,
+  )
 }
 
 /** The cell for each of `keys` in `context` of `modifier` (`contextTokens`). */
@@ -151,8 +160,16 @@ export function contextValues(
   read: (file: string) => string | undefined,
   keys: readonly string[],
   input: Record<string, string> = {},
+  packages?: Map<string, TokenNode>,
 ): Record<string, ModeCell> {
-  const resolved = contextTokens(resolver, modifier, context, read, input)
+  const resolved = contextTokens(
+    resolver,
+    modifier,
+    context,
+    read,
+    input,
+    packages,
+  )
   const file = ownFiles(modifier.contexts.get(context) ?? []).at(-1)
   return Object.fromEntries(
     keys.map(key => {
