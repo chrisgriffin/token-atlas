@@ -50,6 +50,26 @@ describe("themes from files", () => {
     expect(sets[0].lookup("nope")).toBeUndefined()
   })
 
+  it("brings what one theme points at outside them into every theme, with what that leads to there", () => {
+    const sets = fileSets(
+      [
+        file("light.json", { bg: number("{kit.white}"), base: number(1) }),
+        file("dark.json", { bg: number("{kit.black}"), base: number("{far}") }),
+      ],
+      [
+        file("kit.json", {
+          kit: { white: number("{base}"), black: number(0), unused: number(9) },
+          far: number("{deep}"),
+          deep: number(5),
+        }),
+      ],
+    )
+    const reached = ["deep", "far", "kit.black", "kit.white"]
+    for (const { tokens } of sets)
+      expect([...tokens.keys()].sort()).toEqual(["base", "bg", ...reached])
+    expect(sets.map(s => s.lookup("base")?.value)).toEqual([1, "{far}"])
+  })
+
   it("makes a theme of each file that defines the same tokens, and shares the rest", () => {
     const sets = fileSets([
       file("dark.tokens.json", { theme: { bg: number("{base.black}") } }),

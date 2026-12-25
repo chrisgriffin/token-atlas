@@ -17,7 +17,7 @@ import {
   ThemeSetError,
   type ThemeSet,
 } from "./themeSets"
-import type { TokenNode, TokenType } from "./types"
+import { fontWeightNumber, type TokenNode, type TokenType } from "./types"
 
 /** A token as Figma's importer reads it. */
 interface Variable {
@@ -78,28 +78,6 @@ export interface FigmaExport {
   notes: string[]
 }
 
-/** The numbers DTCG 2025.10 gives the names of a font weight (§8.4). */
-const WEIGHTS: Record<string, number> = {
-  thin: 100,
-  hairline: 100,
-  "extra-light": 200,
-  "ultra-light": 200,
-  light: 300,
-  normal: 400,
-  regular: 400,
-  book: 400,
-  medium: 500,
-  "semi-bold": 600,
-  "demi-bold": 600,
-  bold: 700,
-  "extra-bold": 800,
-  "ultra-bold": 800,
-  black: 900,
-  heavy: 900,
-  "extra-black": 950,
-  "ultra-black": 950,
-}
-
 /** What Figma calls the token at `path`: groups and names in one string, and
  *  a group's own `$root` token under the group's name. */
 export const figmaName = (path: string[]) =>
@@ -113,7 +91,7 @@ export function figmaThemes(
   sets: ThemeSet[],
   rootPx: number,
 ): { themes: FigmaTheme[]; names: Map<string, string>; left: Listing } {
-  const all = sets.flatMap(set => modesOf(set, sets.length > 1, rootPx))
+  const all = themesOf(sets, rootPx)
   const used = all.map(t => t.name.toLowerCase())
   const twice = all.find((t, i) => used.indexOf(used[i]) !== i)
   if (twice)
@@ -203,23 +181,56 @@ interface Theme extends Omit<FigmaTheme, "tokens"> {
   held: Map<string, Held>
 }
 
+/**
+ * `sets`, each once for every mode inside its tokens. Modes named like the
+ * sets are the same themes written a second way, as when a package has its
+ * own light and dark: there each set has the mode it shares a name with.
+ */
+function themesOf(sets: ThemeSet[], rootPx: number): Theme[] {
+  const several = sets.length > 1
+  const modes = modeNames(sets.flatMap(s => [...s.tokens.values()]))
+  const paired =
+    several && modes.every(m => sets.some(s => s.contexts.includes(m)))
+  return sets.flatMap(set => {
+    if (!paired) return modesOf(set, several, rootPx)
+    const mode = set.contexts.find(c => modes.includes(c))
+    return {
+      ...themeOf(set, set.name, mode, rootPx),
+      isValue: mode === undefined,
+    }
+  })
+}
+
+/** `set` as `mode` has it, or as `$value` does for no mode. */
+const themeOf = (
+  set: ThemeSet,
+  name: string,
+  mode: string | undefined,
+  rootPx: number,
+): Omit<Theme, "isValue"> => ({
+  // Figma takes the name from the file, so it is one a file can have.
+  name: name.replace(/[/\\:*?"<>|]/g, "-"),
+  set,
+  mode,
+  held: new Map(
+    [...set.tokens].map(([key, token]) => [
+      key,
+      hold(token, mode, set.lookup, rootPx),
+    ]),
+  ),
+})
+
 /** `set` once for each mode its tokens write a value for, and once for `$value`, unless a mode has the same. */
 function modesOf(set: ThemeSet, several: boolean, rootPx: number): Theme[] {
-  const theme = (mode?: string) => ({
-    // Figma takes the name from the file, so it is one a file can have.
-    name: [several || mode === undefined ? set.name : "", mode ?? ""]
-      .filter(Boolean)
-      .join(" ")
-      .replace(/[/\\:*?"<>|]/g, "-"),
-    set,
-    mode,
-    held: new Map(
-      [...set.tokens].map(([key, token]) => [
-        key,
-        hold(token, mode, set.lookup, rootPx),
-      ]),
-    ),
-  })
+  const theme = (mode?: string) =>
+    themeOf(
+      set,
+      [several || mode === undefined ? set.name : "", mode ?? ""]
+        .filter(Boolean)
+        .join(" "),
+      mode,
+      rootPx,
+    )
   const values = ({ held }: { held: Map<string, Held> }) =>
     JSON.stringify(
       [...held.values()].map(h =>
@@ -367,15 +378,14 @@ function convert(
       }
     }
     case "fontWeight": {
-      if (typeof value === "number") return { type: "number", value }
-      const weight = WEIGHTS[String(value)]
-      return weight
-        ? {
-            type: "number",
-            value: weight,
-            notes: [`${weight}, for ${JSON.stringify(value)}`],
-          }
-        : bad("a font weight")
+      const weight = fontWeightNumber(value)
+      if (weight === undefined) return bad("a font weight")
+      return {
+        type: "number",
+        value: weight,
+        notes:
+          weight === value ? [] : [`${weight}, for ${JSON.stringify(value)}`],
+      }
     }
     case undefined:
       return { reason: "it has no $type" }

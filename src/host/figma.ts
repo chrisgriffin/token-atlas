@@ -182,13 +182,16 @@ async function filesIn(target: vscode.Uri): Promise<Map<string, string>> {
   } catch {
     /* not there yet */
   }
-  for (const [name] of entries.filter(([n]) => n.endsWith(".tokens.json")))
-    files.set(
-      name,
-      (await readCurrent(vscode.Uri.joinPath(target, name))) ?? "",
-    )
+  for (const [name, type] of entries)
+    if (name.endsWith(".tokens.json") && !(type & vscode.FileType.Directory)) {
+      files.set(name, await readWhole(vscode.Uri.joinPath(target, name)))
+    }
   return files
 }
+
+/** A file's text whatever its size: the cap is for a scan, and Figma's files can be over it. */
+const readWhole = async (uri: vscode.Uri) =>
+  Buffer.from(await vscode.workspace.fs.readFile(uri)).toString("utf8")
 
 async function writeFiles(
   { folder, sets, unused, rootPx }: Work,
@@ -251,11 +254,14 @@ async function bringBack(
   report: vscode.OutputChannel,
 ): Promise<void> {
   const exports: ThemeFile[] = []
-  for (const uri of (await Promise.all(picked.map(exportedAt))).flat())
-    exports.push({
-      uri: vscode.workspace.asRelativePath(uri),
-      text: (await readCurrent(uri)) ?? "",
-    })
+  for (const file of (await Promise.all(picked.map(exportedAt))).flat()) {
+    const uri = vscode.workspace.asRelativePath(file)
+    try {
+      exports.push({ uri, text: await readWhole(file) })
+    } catch {
+      throw new ThemeSetError(`${uri} cannot be read.`)
+    }
+  }
   if (!exports.length)
     throw new ThemeSetError("There is no .json file in that folder.")
   // One object for each file, so its tokens' edits are counted and made as one's.

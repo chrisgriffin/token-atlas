@@ -29,13 +29,13 @@ Keep the modes' names in Figma, since that is how an exported file finds its the
 
 - **A resolver:** each combination of its modifiers' contexts, such as `light` and `dark`.
 - **Files that define the same tokens:** one theme per file, named by the part of the path that differs. `light.tokens.json` and `dark.tokens.json` give `light` and `dark`, and so do `light/color.json` and `dark/color.json`. A file that shares no token with the others is in every theme.
-- **Modes inside tokens:** each mode under `$extensions.mode`. `$value` gets a file of its own, `default`, only when no mode has the same values.
+- **Modes inside tokens:** each mode under `$extensions.mode`. `$value` gets a file of its own, `default`, only when no mode has the same values. When files or a resolver make the themes, a mode named like one of them is that theme.
 
 When one file defines every token and another overrides some of them, the second takes the rest from the first, and the report says so. Files that split in two ways, such as light and dark beside compact and cozy, need a resolver to say how they combine.
 
 ## What each token becomes
 
-Names, descriptions and aliases carry over. An alias into another file or an installed package brings its target along.
+Names, descriptions and aliases carry over. An alias into another file or an installed package brings its target along, into every theme.
 
 | Token                         | In Figma                                                                             |
 | ----------------------------- | ------------------------------------------------------------------------------------ |

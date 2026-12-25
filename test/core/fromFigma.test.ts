@@ -339,6 +339,57 @@ describe("the theme that changed", () => {
     )
   })
 
+  describe("that are the themes files make", () => {
+    const shared = `{
+  "both": { "$type": "number", "$value": 1, "$extensions": { "mode": { "light": 2, "dark": 3 } } },
+  "one": { "$type": "number", "$value": 4, "$extensions": { "mode": { "dark": 5 } } },
+  "none": { "$type": "number", "$value": 6 }
+}`
+    const themed = {
+      "dark.json": { bg: number(0) },
+      "light.json": { bg: number(1) },
+      "shared.json": shared,
+    }
+    const to = (token: string, by: Record<string, number>) =>
+      trip(themed, set(token, by))
+
+    it("get the value of the theme named like each", () => {
+      expect(to("both", { dark: 9 }).after).toEqual({
+        "shared.json": shared.replace('"dark": 3', '"dark": 9'),
+      })
+      expect(to("both", { light: 8, dark: 9 }).after).toEqual({
+        "shared.json": shared.replace(
+          '"light": 2, "dark": 3',
+          '"light": 8, "dark": 9',
+        ),
+      })
+      expect(to("one", { light: 7 }).after).toEqual({
+        "shared.json": shared.replace('"$value": 4', '"$value": 7'),
+      })
+    })
+
+    it("leave a file of a theme's own to its $value", () => {
+      expect(to("bg", { dark: 9 }).after["dark.json"]).toBe(
+        JSON.stringify({ bg: number(9) }),
+      )
+    })
+
+    it("cannot part on a value they share", () => {
+      const { edits, skipped } = to("none", { dark: 9 })
+      expect(edits.size).toBe(0)
+      expect(skipped).toEqual([
+        {
+          token: "none",
+          reason:
+            "changed in dark only, and shared.json holds it for light too",
+        },
+      ])
+      expect(to("none", { dark: 9, light: 9 }).after["shared.json"]).toBe(
+        shared.replace('"$value": 6', '"$value": 9'),
+      )
+    })
+  })
+
   it("adds two modes at once", () => {
     const three = modes.replace('"light": 1', '"light": 1, "dim": 3')
     expect(

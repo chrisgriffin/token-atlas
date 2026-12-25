@@ -703,6 +703,28 @@ describe("modes", () => {
     })
   })
 
+  it("shows a mode the value its reference has in an installed package", async () => {
+    stub.workspace.workspaceFolders = [
+      { uri: stub.Uri.file("/ws"), name: "ws", index: 0 },
+    ]
+    stub.settings.global.packages = ["acme"]
+    stub.disk.set(
+      "/ws/node_modules/acme/tokens.json",
+      JSON.stringify({ acme: { ink: { $type: "color", $value: "#101010" } } }),
+    )
+    const { send, posted } = await openLight()
+    stub.disk.set("/ws/dark.tokens.json", mode("{acme.ink}"))
+    invalidateWorkspaceIndex()
+    expect((await modesOf(send, posted))?.values.dark).toEqual({
+      "color.bg": {
+        value: "{acme.ink}",
+        resolved: "#101010",
+        file: "dark.tokens.json",
+      },
+    })
+    stub.workspace.workspaceFolders = []
+  })
+
   it("marks the active resolution's context, its default, or its own when the input names none", async () => {
     const resolverUri = stub.Uri.file(RESOLVER).toString()
     const { send, posted } = await openLight()

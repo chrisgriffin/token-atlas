@@ -344,6 +344,22 @@ describe("themes", () => {
     ])
   })
 
+  it("gives files the modes named like them, and $value where a token has none", () => {
+    const result = out({
+      "dark.json": { bg: number("{kit}") },
+      "dim.json": { bg: number("{kit}") },
+      "light.json": { bg: number("{plain}") },
+      "shared.json": { kit: mode(1, { light: 2, dark: 3 }), plain: number(4) },
+    })
+    expect(
+      result.files.map((f, i) => [f.theme, read(result, i).kit.$value]),
+    ).toEqual([
+      ["dark", 3],
+      ["dim", 1],
+      ["light", 2],
+    ])
+  })
+
   it("leaves out a token one theme lacks or gives another type", () => {
     const result = out({
       "dark.json": { a: number(1), only: number(1), b: number(1) },

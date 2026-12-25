@@ -344,6 +344,10 @@ interface Place {
   others: string[]
 }
 
+/** What `next` changes the token to in `theme`; undefined when it does not. */
+const valueIn = (next: Map<FigmaTheme, Next>, theme: FigmaTheme) =>
+  (next.get(theme) as { value: unknown } | undefined)?.value
+
 /** Where `key` is written for each of `sets`, and what each place holds after `next`. */
 function placesOf(
   key: string,
@@ -355,21 +359,37 @@ function placesOf(
   for (const set of sets) {
     const token = set.tokens.get(key)!
     const own = themes.filter(t => t.set === set)
-    const writes = writesFor(token, own, next)
-    const place = places.get(token.sourceFile!) ?? {
+    const mode = modeHeld(token, own)
+    const value = valueIn(next, own[0])
+    const writes =
+      mode === undefined
+        ? writesFor(token, own, next)
+        : value === undefined
+          ? []
+          : [{ mode, value }]
+    // A mode's value is a place of its own, which only the theme named like it reads.
+    const at = JSON.stringify([token.sourceFile, mode])
+    const place = places.get(at) ?? {
       token,
       writes,
       torn: false,
       changed: [],
       others: [],
     }
-    places.set(token.sourceFile!, place)
+    places.set(at, place)
     place.torn ||= inline(place.writes) !== inline(writes)
     for (const theme of own)
       (next.has(theme) ? place.changed : place.others).push(theme.name)
   }
   return [...places.values()].filter(p => p.torn || p.writes.length)
 }
+
+/** The mode whose value in `token` its one theme reads, when the theme is that
+ *  mode and no other; undefined when it reads `$value`. */
+const modeHeld = (token: TokenNode, themes: FigmaTheme[]) =>
+  themes.some(t => t.isValue)
+    ? undefined
+    : inlineModes(token).find(m => m.mode === themes[0].mode)?.mode
 
 /**
  * The fewest values to write in `token` so each of its themes reads what
@@ -381,9 +401,9 @@ function writesFor(
   themes: FigmaTheme[],
   next: Map<FigmaTheme, Next>,
 ): Write[] {
-  const now = (theme: FigmaTheme) =>
-    (next.get(theme) as { value: unknown } | undefined)?.value
-  const base = now(themes.find(t => t.isValue)!)
+  const now = (theme: FigmaTheme) => valueIn(next, theme)
+  // With no theme for `$value`, the one there is a mode this token does not write.
+  const base = now(themes.find(t => t.isValue) ?? themes[0])
   const writes: Write[] = base === undefined ? [] : [{ value: base }]
   const entries = new Map(inlineModes(token).map(m => [m.mode, m.value]))
   for (const theme of themes) {

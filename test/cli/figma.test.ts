@@ -222,6 +222,47 @@ describe("token-atlas to-figma", () => {
     expect(complained).toMatch(/ENOTDIR|EEXIST/)
   })
 
+  it("refuses an --out it cannot list, and passes a folder in it by", () => {
+    put({ "t.json": { a: number(1) }, "out/old.tokens.json/x.txt": "a folder" })
+    expect(cli("--out", "t.json", "--json")).toBe(1)
+    expect(JSON.parse(printed).error).toMatch(/ENOTDIR/)
+    expect(cli("--out", "out")).toBe(0)
+    expect(written("out/default.tokens.json").a.$value).toBe(1)
+  })
+
+  it("brings what a resolver's themes point at in an installed package", () => {
+    const color = (hex: string) => ({ $type: "color", $value: hex })
+    const link = (to: string) => ({ $type: "color", $value: `{${to}}` })
+    put({
+      ".vscode/settings.json": { "tokenAtlas.packages": ["acme"] },
+      "node_modules/acme/tokens.json": {
+        acme: { white: link("base.0"), ink: color("#101010") },
+        base: { 0: color("#ffffff"), 1: color("#eeeeee") },
+        kit: { edge: color("#abcdef") },
+      },
+      "light.json": { bg: link("acme.white"), card: { $extends: "{kit}" } },
+      "dark.json": { bg: link("acme.ink"), card: { edge: link("bg") } },
+      "theme.resolver.json": {
+        version: "2025.10",
+        resolutionOrder: [
+          {
+            type: "modifier",
+            name: "theme",
+            contexts: {
+              light: [{ $ref: "light.json" }],
+              dark: [{ $ref: "dark.json" }],
+            },
+          },
+        ],
+      },
+    })
+    expect(cli("--json")).toBe(0)
+    const light = written("dist/figma/light.tokens.json")
+    expect(light.card.edge.$value.hex).toBe("#abcdef")
+    expect(JSON.parse(printed).left).toEqual([])
+    expect(light.bg.$value).toBe("{acme.white}")
+  })
+
   it("refuses the other command's options", () => {
     put({ "t.json": { a: number(1) } })
     expect(cli("--all")).toBe(2)

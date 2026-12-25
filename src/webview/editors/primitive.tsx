@@ -2,7 +2,11 @@
  * Editors for the DTCG primitive types.
  */
 import type { EditorProps } from "./registry"
-import { FONT_WEIGHT_KEYWORDS } from "../../core/types"
+import {
+  FONT_WEIGHT_KEYWORDS,
+  fontWeightNumber,
+  isFontWeightKeyword,
+} from "../../core/types"
 import {
   ColorSwatchInput,
   DimensionField,
@@ -14,7 +18,7 @@ import {
   type Dimension,
   type Duration,
 } from "./fields"
-import { WEIGHT_VALUES, weightCss, weightKeyword } from "../lib/css"
+import { weightKeyword } from "../lib/css"
 import {
   COLOR_SPACES,
   CHANNEL_LABELS,
@@ -163,11 +167,8 @@ export function FontFamilyEditor({ value, onChange }: EditorProps) {
 /** Number and keyword stay in step: a keyword shows its weight, a number
  *  shows the keyword naming it, and an in-between weight shows "custom". */
 export function FontWeightEditor({ value, onChange }: EditorProps) {
-  const asNumber = weightCss(value) ?? 400
-  const keyword =
-    typeof value === "string" && value in WEIGHT_VALUES
-      ? value
-      : weightKeyword(asNumber)
+  const asNumber = fontWeightNumber(value) ?? 400
+  const keyword = isFontWeightKeyword(value) ? value : weightKeyword(asNumber)
   return (
     <Row>
       <NumberInput

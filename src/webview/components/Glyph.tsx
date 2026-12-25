@@ -8,14 +8,8 @@ import type { TokenType } from "../../core/types"
 import { buildFromHex, isDtcgColor, toHex } from "../../core/color"
 import { ColorSwatchInput } from "../editors/fields"
 import { TYPE_ICON_PATHS } from "../icons"
-import {
-  dim,
-  familyCss,
-  gradientCss,
-  obj,
-  shadowCss,
-  weightCss,
-} from "../lib/css"
+import { dim, familyCss, gradientCss, obj, shadowCss } from "../lib/css"
+import { fontWeightNumber } from "../../core/types"
 
 export function Glyph({
   value,
@@ -85,14 +79,14 @@ export function Glyph({
       return (
         <Sample
           family={familyCss(v.fontFamily)}
-          weight={weightCss(v.fontWeight)}
+          weight={fontWeightNumber(v.fontWeight)}
         />
       )
     }
     case "fontFamily":
       return <Sample family={familyCss(value)} />
     case "fontWeight":
-      return <Sample weight={weightCss(value)} />
+      return <Sample weight={fontWeightNumber(value)} />
     case "dimension":
       return dim(value) ? <Icon name="ruler" d={RULER} /> : null
     case "duration":

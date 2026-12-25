@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 vi.mock("vscode", () => import("./vscode-stub"))
 
 import * as stub from "./vscode-stub"
+import { MAX_SCAN_BYTES } from "../../src/core"
 import { registerFigma } from "../../src/host/figma"
 import {
   registerIndexInvalidation,
@@ -235,8 +236,19 @@ describe("Write Files for Figma", () => {
       ["default.tokens.json", stub.FileType.File],
     ])
     stub.disk.delete(`${OUT}default.tokens.json`)
-    await run() // listed, but it cannot be read
-    expect(messages[1].kind).toBe("error")
+    await expect(run()).rejects.toThrow() // listed, but it cannot be read
+  })
+
+  it("writes over its own file whatever the size, and passes a folder by", async () => {
+    put({ "t.json": { a: number(1) } })
+    await run()
+    const own = stub.disk.get(`${OUT}default.tokens.json`)!
+    stub.disk.set(`${OUT}default.tokens.json`, own + " ".repeat(MAX_SCAN_BYTES))
+    stub.disk.set(`${OUT}old.tokens.json/x.txt`, "a folder")
+    await run()
+    expect(stub.disk.get(`${OUT}default.tokens.json`)).toBe(own)
+    expect(messages.map(m => m.kind)).toEqual(["info", "info"])
+    expect(messages[1].text).not.toContain("old.tokens.json")
   })
 
   it("works in one folder of several, and not without one", async () => {

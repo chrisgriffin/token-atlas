@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 vi.mock("vscode", () => import("./vscode-stub"))
 
 import * as stub from "./vscode-stub"
+import { MAX_SCAN_BYTES } from "../../src/core"
 import { registerFigma } from "../../src/host/figma"
 import {
   registerIndexInvalidation,
@@ -198,6 +199,16 @@ describe("Bring Changes Back from Figma", () => {
     )
   })
 
+  it("reads an export over the size a scan reads", async () => {
+    put({ "t.json": { a: number(1) } })
+    stub.disk.set(
+      `${EXPORT}/x.json`,
+      json(exported({ a: number(2) })) + " ".repeat(MAX_SCAN_BYTES),
+    )
+    await run()
+    expect(rows.map(r => r.label)).toEqual(["a"])
+  })
+
   it("says why an export cannot be used", async () => {
     put({ "t.json": { a: number(1) }, [`${EXPORT}/readme.md`]: "x" })
     await run()
@@ -208,7 +219,7 @@ describe("Bring Changes Back from Figma", () => {
     expect(messages).toEqual([
       "There is no .json file in that folder.",
       `${EXPORT}/x.json is not a file Figma exported.`,
-      `${EXPORT}/x.json is not a file Figma exported.`,
+      `${EXPORT}/x.json cannot be read.`,
     ])
   })
 })

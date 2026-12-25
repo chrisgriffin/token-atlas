@@ -44,27 +44,40 @@ export const COMPOSITE_TYPES: TokenType[] = [
 
 export const ALL_TYPES: TokenType[] = [...PRIMITIVE_TYPES, ...COMPOSITE_TYPES]
 
-/** Named `fontWeight` values the DTCG 2025.10 spec accepts alongside numbers 1–1000. */
-export const FONT_WEIGHT_KEYWORDS = [
-  "thin",
-  "hairline",
-  "extra-light",
-  "ultra-light",
-  "light",
-  "normal",
-  "regular",
-  "book",
-  "medium",
-  "semi-bold",
-  "demi-bold",
-  "bold",
-  "extra-bold",
-  "ultra-bold",
-  "black",
-  "heavy",
-  "extra-black",
-  "ultra-black",
-] as const
+/** The names DTCG 2025.10 gives font weights (§8.4), and the number each stands for. */
+const FONT_WEIGHTS = {
+  thin: 100,
+  hairline: 100,
+  "extra-light": 200,
+  "ultra-light": 200,
+  light: 300,
+  normal: 400,
+  regular: 400,
+  book: 400,
+  medium: 500,
+  "semi-bold": 600,
+  "demi-bold": 600,
+  bold: 700,
+  "extra-bold": 800,
+  "ultra-bold": 800,
+  black: 900,
+  heavy: 900,
+  "extra-black": 950,
+  "ultra-black": 950,
+} as const
+export type FontWeightKeyword = keyof typeof FONT_WEIGHTS
+export const FONT_WEIGHT_KEYWORDS = Object.keys(
+  FONT_WEIGHTS,
+) as FontWeightKeyword[]
+
+export const isFontWeightKeyword = (v: unknown): v is FontWeightKeyword =>
+  typeof v === "string" && Object.hasOwn(FONT_WEIGHTS, v)
+
+/** A `fontWeight` value, a number or a name, as its number. */
+export function fontWeightNumber(v: unknown): number | undefined {
+  if (typeof v === "number") return v
+  return isFontWeightKeyword(v) ? FONT_WEIGHTS[v] : undefined
+}
 
 /** The units a `dimension` (§8.2) and a `duration` (§8.5) may use. */
 export const UNITS: Partial<Record<TokenType, readonly string[]>> = {

@@ -11,15 +11,8 @@ import {
   toContrastTarget,
   wcagContrast,
 } from "../../core/color"
-import {
-  col,
-  dim,
-  familyCss,
-  gradientCss,
-  obj,
-  shadowCss,
-  weightCss,
-} from "../lib/css"
+import { col, dim, familyCss, gradientCss, obj, shadowCss } from "../lib/css"
+import { fontWeightNumber } from "../../core/types"
 import { dimensionConversions } from "../../core/units"
 import { settings } from "../lib/settings"
 
@@ -132,7 +125,7 @@ export function Preview({ token }: { token: TokenNode }) {
       const style: CSSProperties = {
         fontFamily: familyCss(v.fontFamily),
         fontSize: dim(v.fontSize) ?? undefined,
-        fontWeight: weightCss(v.fontWeight),
+        fontWeight: fontWeightNumber(v.fontWeight),
         letterSpacing: dim(v.letterSpacing) ?? undefined,
         lineHeight: typeof v.lineHeight === "number" ? v.lineHeight : undefined,
         margin: 0,
@@ -145,7 +138,7 @@ export function Preview({ token }: { token: TokenNode }) {
       const style: CSSProperties =
         type === "fontFamily"
           ? { fontFamily: familyCss(value), fontSize: 20 }
-          : { fontWeight: weightCss(value), fontSize: 20 }
+          : { fontWeight: fontWeightNumber(value), fontSize: 20 }
       return staged(
         <p
           style={{

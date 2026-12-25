@@ -20,6 +20,8 @@ export interface ThemeFile {
 
 export interface ThemeSet {
   name: string
+  /** What the name is made of: the context each modifier of a resolver has in it. */
+  contexts: string[]
   /** Its tokens by path, in the files' order. `sourceFile` is where each is:
    *  a file, or `file#/pointer` for a part of one. */
   tokens: Map<string, TokenNode>
@@ -93,11 +95,12 @@ export function chooseSets(
   const own = tokens.filter(f => !isFigmaFile(f.text))
   if (resolver) {
     const seen = new Set<string>()
-    const sets = resolverSets(resolver, path => {
+    const readFrom = (path: string) => {
       const uri = pathFrom(resolver.uri, path)
       seen.add(uri)
       return read(uri)
-    })
+    }
+    const sets = resolverSets(resolver, readFrom, packages)
     return { sets, unused: own.map(f => f.uri).filter(uri => !seen.has(uri)) }
   }
   const files = named.length ? tokens.filter(f => named.includes(f.uri)) : own
@@ -148,33 +151,27 @@ export function fileSets(
   const complete = [...axis].filter(([, own]) => defines(own).size === all)
   const [base, baseFiles] = complete.length === 1 ? complete[0] : ["", []]
 
-  return [...axis].map(([name, own]) => {
+  const themes = [...axis].map(([name, own]) => {
     const missing = all - defines(own).size
     const layers = missing ? baseFiles : []
     const sources = [...own, ...layers, ...shared]
-    const tokens = tokensOf(files, sources, others)
     return {
       name,
-      tokens,
-      lookup: key => tokens.get(key),
+      contexts: [name],
+      ...tokensOf(files, sources, others),
       ...(layers.length ? { filled: { from: base, count: missing } } : {}),
     }
   })
+  return bringReached(themes)
 }
 
-/** `sources`' tokens, the first to define a path winning it, and every one they reach in `others`. */
+/** `sources`' tokens, the first to define a path winning it, and where to find `others`'. */
 function tokensOf(
   files: ThemeFile[],
   sources: ThemeFile[],
   others: ThemeFile[],
-): Map<string, TokenNode> {
-  const index = buildTokenIndex(
-    [...sources, ...others].map(f => ({
-      model: parsed(f),
-      uri: f.uri,
-      label: f.uri,
-    })),
-  )
+): Pick<Theme, "tokens" | "outside"> {
+  const index = indexOf([...sources, ...others])
   const order = new Map(files.map((f, i) => [f.uri, i]))
   const own = new Set(sources.map(f => f.uri))
   const tokens = new Map(
@@ -183,13 +180,44 @@ function tokensOf(
       .sort(([, a], [, b]) => order.get(a.uri)! - order.get(b.uri)!)
       .map(([key, hit]) => [key, hit.token]),
   )
-  // A map visits what is added while it is walked, so this follows each chain.
-  for (const token of tokens.values())
-    for (const key of referencesOf(token)) {
-      const target = index.get(key)
-      if (target && !tokens.has(key)) tokens.set(key, target.token)
+  return { tokens, outside: key => index.get(key)?.token }
+}
+
+const indexOf = (files: ThemeFile[]) =>
+  buildTokenIndex(
+    files.map(f => ({ model: parsed(f), uri: f.uri, label: f.uri })),
+  )
+
+/** A theme before it has what it reaches in `outside`: files that are no part of any theme. */
+interface Theme extends Omit<ThemeSet, "lookup"> {
+  outside: Lookup
+}
+
+/**
+ * Add to every theme the tokens from outside them all that any of them leads
+ * to. All of them, because Figma makes a variable only of what each file has:
+ * with light on a package's white and dark on its black, both need both.
+ */
+function bringReached(themes: Theme[]): ThemeSet[] {
+  const reached = new Set<string>()
+  let before: number
+  do {
+    before = reached.size
+    for (const { tokens, outside } of themes) {
+      const bring = (key: string) => {
+        const target = tokens.has(key) ? undefined : outside(key)
+        if (target) tokens.set(key, target)
+        if (target) reached.add(key)
+      }
+      reached.forEach(bring)
+      // A map visits what is added while it is walked, so this follows each chain.
+      for (const token of tokens.values()) referencesOf(token).forEach(bring)
     }
-  return tokens
+  } while (reached.size > before)
+  return themes.map(({ outside: _, ...theme }) => ({
+    ...theme,
+    lookup: key => theme.tokens.get(key),
+  }))
 }
 
 /** The files that define a token another of them does, in groups that share tokens. */
@@ -250,11 +278,13 @@ function themeNames(paths: string[]): string[] {
 
 /**
  * The themes of the resolver document `file`: one for each combination of its
- * modifiers' contexts. `read` finds a source by the path the resolver gives it.
+ * modifiers' contexts. `read` finds a source by the path the resolver gives it,
+ * and a token of `packages` that one points at comes along.
  */
 export function resolverSets(
   file: ThemeFile,
   read: (path: string) => string | undefined,
+  packages: ThemeFile[] = [],
 ): ThemeSet[] {
   const { resolver, issues } = parseResolver(file.text)
   const error = issues.find(i => i.severity === "error")
@@ -271,19 +301,29 @@ export function resolverSets(
     throw new ThemeSetError(
       `${file.uri} makes ${count} themes; this writes ${MAX_THEMES} at most.`,
     )
-  return resolutions(resolver).map(({ input }) => {
-    const tokens = resolutionTokens(resolver, input, path =>
-      path ? read(path) : file.text,
-    )
-    // The resolver names a source from its own folder, and itself by nothing.
-    for (const token of tokens.values()) {
-      const [, path, pointer] = /^([^#]*)(.*)$/.exec(token.sourceFile!)!
-      token.sourceFile = (path ? pathFrom(file.uri, path) : file.uri) + pointer
-    }
-    return {
-      name: Object.values(input).join(" ") || DEFAULT_THEME,
-      tokens,
-      lookup: key => tokens.get(key),
-    }
-  })
+  const installed = new Map(
+    [...indexOf(packages)].map(([key, { token }]) => [key, token]),
+  )
+  return bringReached(
+    resolutions(resolver).map(({ input }) => {
+      const tokens = resolutionTokens(
+        resolver,
+        input,
+        path => (path ? read(path) : file.text),
+        installed,
+      )
+      // The resolver names a source from its own folder, and itself by nothing.
+      for (const token of tokens.values()) {
+        const [, path, pointer] = /^([^#]*)(.*)$/.exec(token.sourceFile!)!
+        token.sourceFile =
+          (path ? pathFrom(file.uri, path) : file.uri) + pointer
+      }
+      return {
+        name: Object.values(input).join(" ") || DEFAULT_THEME,
+        contexts: Object.values(input),
+        tokens,
+        outside: key => installed.get(key),
+      }
+    }),
+  )
 }
