@@ -17,7 +17,7 @@ const install = readme.split("\n## Install\n")[1]?.split(/\n## /)[0] ?? ""
 
 describe("Marketplace listing", () => {
   it("is listed by what it is for, under the id already installed (#152)", () => {
-    expect(pkg.displayName).toBe("Token Atlas: Design Tokens")
+    expect(pkg.displayName).toBe("Token Atlas: Visual Design Token Editor")
     expect(readme.split("\n")[0]).toBe(`# ${pkg.displayName}`)
     expect(install).toContain(`**${pkg.displayName}**`)
     // A new publisher or name is a new extension: nobody's copy would update.
