@@ -1,5 +1,5 @@
 /**
- * Where tokens are used in exported code — CSS, Sass, Less, JS, TS — the
+ * Where tokens are used in code — stylesheets, scripts, HTML and components — the
  * reverse of exportFeatures.ts. Find References on a token adds these
  * locations, and the opt-in unused-token hint reads them.
  *
@@ -15,12 +15,14 @@ import {
   tokenMatcher,
   type IdentifierOccurrence,
 } from "../core"
-import { LANGUAGES } from "./exportFeatures"
+import { codeLanguage } from "./exportFeatures"
 import { excludeGlobs, readCapped } from "./workspaceIndex"
 
 export interface CodeUsage {
   location: vscode.Location
   declaration: boolean
+  /** The use is of a stylesheet variable. */
+  variable?: boolean
 }
 
 let files: vscode.Uri[] | undefined
@@ -52,9 +54,10 @@ async function scanOf(
     const open = vscode.workspace.textDocuments.find(
       d => d.uri.toString() === key,
     )
-    // A stylesheet's extension is its language id (css, scss, sass, less).
+    // A closed file's extension names its language to the scanner.
     const languageId =
-      open?.languageId ?? uri.path.slice(uri.path.lastIndexOf(".") + 1)
+      (open && codeLanguage(open)) ??
+      uri.path.slice(uri.path.lastIndexOf(".") + 1)
     scan = scanIdentifiers(
       (open ? open.getText() : await readCapped(uri)) ?? "",
       languageId,
@@ -98,6 +101,7 @@ export async function codeUsages(
         list.push({
           location: new vscode.Location(uri, range),
           declaration: o.declaration,
+          variable: o.variable,
         })
       }
       out.set(key, list)
@@ -126,7 +130,7 @@ export function registerCodeUsageInvalidation(
     watcher,
     changed,
     vscode.workspace.onDidChangeTextDocument(e => {
-      if (LANGUAGES.includes(e.document.languageId)) drop(e.document.uri)
+      if (codeLanguage(e.document)) drop(e.document.uri)
     }),
     vscode.workspace.onDidChangeWorkspaceFolders(reset),
     vscode.workspace.onDidChangeConfiguration(e => {

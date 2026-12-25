@@ -23,7 +23,7 @@ export const DEFAULT_EXCLUDE = [
 ]
 /** Code that can use a token by an exported name. */
 export const CODE_GLOB =
-  "**/*.{css,scss,sass,less,js,jsx,mjs,cjs,ts,tsx,mts,cts}"
+  "**/*.{css,scss,sass,less,js,jsx,mjs,cjs,ts,tsx,mts,cts,html,htm,vue,svelte,astro}"
 /** Discovery never reads a file bigger than this from disk: data dumps, not tokens. */
 export const MAX_SCAN_BYTES = 2 * 1024 * 1024
 
@@ -50,4 +50,23 @@ export function classify(
   if (looksLikeResolver(text)) return "resolver"
   if (looksLikeTokens(text)) return "tokens"
   return undefined
+}
+
+/**
+ * A `tokenAtlas.packages` entry: `@acme/tokens`, or a folder or a file in it,
+ * `@acme/tokens/dist/web`. Undefined for anything that is not a package.
+ */
+export function packageEntry(
+  entry: string,
+): { name: string; inside: string } | undefined {
+  const [, name, inside = ""] =
+    /^((?:@[^/\\]+\/)?[^@./\\][^/\\]*)(?:\/(.*))?$/.exec(entry.trim()) ?? []
+  return name && !inside.split(/[/\\]/).includes("..")
+    ? { name, inside }
+    : undefined
+}
+
+/** Whether the file at `path` belongs to an installed package, which an install rewrites. */
+export function isInstalled(path: string): boolean {
+  return path.includes("/node_modules/")
 }

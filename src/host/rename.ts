@@ -16,8 +16,9 @@
 import * as vscode from "vscode"
 import { getLocation } from "jsonc-parser"
 import {
-  InvalidNameError,
-  NameTakenError,
+  isInstalled,
+  PackageTokenError,
+  RefusedEditError,
   codeRenameEdits,
   computeRemoveAliasEdits,
   indexTokens,
@@ -48,8 +49,8 @@ import {
 /**
  * Rename the node at `nodePath` in `document` (inside `scope` when it is an
  * inline resolver source), rewriting references in every token file and every
- * inline resolver source, and its usages in code. Throws InvalidNameError or
- * NameTakenError before anything is edited.
+ * inline resolver source, and its usages in code. Throws a RefusedEditError
+ * before anything is edited.
  */
 async function buildRenameEdit(
   document: vscode.TextDocument,
@@ -58,6 +59,7 @@ async function buildRenameEdit(
   scope: Fragment = { text: document.getText(), path: [], offset: 0 },
   keepAlias = deprecationWorkflow(),
 ): Promise<vscode.WorkspaceEdit> {
+  refuseInstalled(document, nodePath)
   const self = { document, uri: document.uri, text: document.getText() }
   // Every token file, not just index winners (the index is first-file-wins
   // per key). Open each as a TextDocument so offsets match what VS Code edits,
@@ -90,6 +92,15 @@ async function buildRenameEdit(
   for (const [file, list] of edits) add(edit, file.document, list)
   await addCodeUsages(edit, scope.text, nodePath, newName)
   return edit
+}
+
+/** Refuse a token of an installed package: F2 can only be on its key in the package's own file. */
+function refuseInstalled(document: vscode.TextDocument, path: string[]): void {
+  if (isInstalled(document.uri.path))
+    throw new PackageTokenError(
+      path.join("."),
+      vscode.workspace.asRelativePath(document.uri),
+    )
 }
 
 /**
@@ -370,6 +381,7 @@ class TokenRenameProvider implements vscode.RenameProvider {
     const target = renameTargetAt(document, position)
     if (!target)
       throw new Error("Put the cursor on a token or group name to rename it.")
+    refuseInstalled(document, target.path)
     return {
       range: target.range,
       placeholder: target.path[target.path.length - 1],
@@ -469,7 +481,7 @@ async function renameWithoutAlias(
       })
     return renamed
   } catch (err) {
-    if (err instanceof NameTakenError || err instanceof InvalidNameError) {
+    if (err instanceof RefusedEditError) {
       void vscode.window.showErrorMessage(err.message)
       return false
     }

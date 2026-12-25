@@ -18,6 +18,7 @@ import {
   findTokenForIdentifier,
   inlayValue,
   isReference,
+  languageAt,
   learnPrefix,
   memberCompletions,
   tokenMatcher,
@@ -32,25 +33,60 @@ import {
   type IndexedToken,
 } from "./workspaceIndex"
 
-export const STYLESHEET_LANGUAGES = ["css", "scss", "sass", "less"]
-
-export const LANGUAGES = [
-  ...STYLESHEET_LANGUAGES,
+const STYLESHEETS = ["css", "scss", "sass", "less"]
+const MARKUP = ["html", "vue", "svelte", "astro"]
+const SCRIPTS = [
   "javascript",
   "javascriptreact",
   "typescript",
   "typescriptreact",
 ]
 
+/**
+ * VS Code knows a component file's language only once an extension for it is
+ * installed. Until then its extension says what it is.
+ */
+const COMPONENT = /\.(vue|svelte|astro)$/
+
+/** The language Token Atlas reads `document` as, or undefined for one it does not read as code. */
+export function codeLanguage(
+  document: vscode.TextDocument,
+): string | undefined {
+  const { languageId, uri } = document
+  return [...STYLESHEETS, ...MARKUP, ...SCRIPTS].includes(languageId)
+    ? languageId
+    : COMPONENT.exec(uri.path)?.[1]
+}
+
+/** The same for a document that can hold styles: a stylesheet or a markup file. */
+export function styleLanguage(
+  document: vscode.TextDocument,
+): string | undefined {
+  const language = codeLanguage(document)
+  return language && SCRIPTS.includes(language) ? undefined : language
+}
+
 // No scheme filter — see TOKEN_SELECTOR in workspaceIndex.ts.
-const SELECTOR: vscode.DocumentSelector = LANGUAGES.map(language => ({
-  language,
-}))
-const STYLESHEET_SELECTOR: vscode.DocumentSelector = STYLESHEET_LANGUAGES.map(
-  language => ({
-    language,
-  }),
-)
+export const STYLE_SELECTOR: vscode.DocumentFilter[] = [
+  ...[...STYLESHEETS, ...MARKUP].map(language => ({ language })),
+  { pattern: "**/*.{vue,svelte,astro}" },
+]
+export const CODE_SELECTOR: vscode.DocumentFilter[] = [
+  ...STYLE_SELECTOR,
+  ...SCRIPTS.map(language => ({ language })),
+]
+
+/** The language at `position`: a part's own in a file that holds several. */
+function languageHere(
+  document: vscode.TextDocument,
+  position: vscode.Position,
+): string | undefined {
+  return languageAt(
+    document.getText(),
+    codeLanguage(document)!, // the selector registers these documents only
+    document.offsetAt(position),
+  )
+}
 
 const NO_LOCAL = new Map<string, TokenNode>()
 
@@ -63,7 +99,8 @@ async function tokenAt(
   if (!range) return
   const { line, character } = range.start
   const before = document.lineAt(line).text[character - 1]
-  if (!canNameToken(document.getText(range), document.languageId, before))
+  const language = languageHere(document, range.start)
+  if (!language || !canNameToken(document.getText(range), language, before))
     return
   const ws = await buildWorkspaceIndex()
   if (cancel.isCancellationRequested || ws.size === 0) return
@@ -118,7 +155,8 @@ class ExportCompletionProvider implements vscode.CompletionItemProvider {
     const line = document
       .lineAt(position.line)
       .text.slice(0, position.character)
-    const ctx = exportCompletionContext(line, document.languageId)
+    const language = languageHere(document, position)
+    const ctx = language && exportCompletionContext(line, language)
     if (!ctx) return
     const ws = await buildWorkspaceIndex()
     if (cancel.isCancellationRequested || ws.size === 0) return
@@ -197,7 +235,7 @@ class CodeInlayHintsProvider implements vscode.InlayHintsProvider {
     ) {
       return []
     }
-    const usages = cssVarUsages(document.getText(), document.languageId)
+    const usages = cssVarUsages(document.getText(), codeLanguage(document))
     if (!usages.length) return []
     const ws = await buildWorkspaceIndex()
     if (cancel.isCancellationRequested || ws.size === 0) return []
@@ -241,23 +279,23 @@ class CodeInlayHintsProvider implements vscode.InlayHintsProvider {
 export function registerExportFeatures(context: vscode.ExtensionContext): void {
   const inlayHints = new CodeInlayHintsProvider()
   context.subscriptions.push(
-    vscode.languages.registerHoverProvider(SELECTOR, new ExportHoverProvider()),
+    vscode.languages.registerHoverProvider(
+      CODE_SELECTOR,
+      new ExportHoverProvider(),
+    ),
     vscode.languages.registerDefinitionProvider(
-      SELECTOR,
+      CODE_SELECTOR,
       new ExportDefinitionProvider(),
     ),
     vscode.languages.registerCompletionItemProvider(
-      SELECTOR,
+      CODE_SELECTOR,
       new ExportCompletionProvider(),
       "-",
       "$",
       "@",
       ".",
     ),
-    vscode.languages.registerInlayHintsProvider(
-      STYLESHEET_SELECTOR,
-      inlayHints,
-    ),
+    vscode.languages.registerInlayHintsProvider(STYLE_SELECTOR, inlayHints),
     inlayHints,
     // Token edits, writes on disk and active-set changes all invalidate the index.
     onDidInvalidateWorkspaceIndex(() => inlayHints.refresh()),

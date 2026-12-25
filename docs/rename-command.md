@@ -1,6 +1,6 @@
 # The rename command
 
-`token-atlas rename` renames a design token in a terminal, a script or a CI job: its key, every reference to it in [DTCG](https://www.designtokens.org/tr/2025.10/format/) token files and resolvers, and its exported names in CSS, Sass, Less, JS and TS. It makes the edits that F2 makes in the [Token Atlas](https://github.com/chrisgriffin/token-atlas) extension for VS Code, and changes no other byte.
+`token-atlas rename` renames a design token in a terminal, a script or a CI job: its key, every reference to it in [DTCG](https://www.designtokens.org/tr/2025.10/format/) token files and resolvers, and its exported names in CSS, Sass, Less, JS, TS, HTML, Vue, Svelte and Astro. It makes the edits that F2 makes in the [Token Atlas](https://github.com/chrisgriffin/token-atlas) extension for VS Code, and changes no other byte.
 
 ## Run it
 
@@ -37,13 +37,15 @@ To rename a group, give its path. The new name can also be the full path with on
 
 Every JSON or `.tokens` file under the folder that holds tokens, less build output and `node_modules`. The folder's `.vscode/settings.json` changes that with `tokenAtlas.include` and `tokenAtlas.exclude`, and `tokenAtlas.deprecationWorkflow` turns the alias on, so the command and the editor agree. Links to other folders are not followed.
 
+It also reads the packages `tokenAtlas.packages` names, and never writes to them. A name such as `--acme-color-brand` can be a package's token or your own `color.brand` behind a prefix, and the package's tokens settle which. Install them first; the command stops if one is missing.
+
 A code file that says it was generated is left alone and named in the output. Run your export tool to update it.
 
 ## When it refuses
 
 Nothing is written unless the whole rename can be done. It stops with a message and exit code 1 when:
 
-- no token or group has that path;
+- no token or group has that path, or only an installed package has it;
 - the group already has the new name, or no token can have it;
 - several files define the path, and neither `--file` nor `--all` is given;
 - a file it has to change cannot be written.

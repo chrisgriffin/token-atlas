@@ -48,7 +48,7 @@ import {
   type TokenNode,
 } from "../core"
 import { codeUsages } from "./codeUsages"
-import { LANGUAGES } from "./exportFeatures"
+import { codeLanguage, CODE_SELECTOR } from "./exportFeatures"
 import { TokenEditorProvider } from "./tokenEditorProvider"
 import {
   TOKEN_SELECTOR,
@@ -159,7 +159,7 @@ function deprecatedInIndex(
 /**
  * Every remaining use of the deprecated token `key` across the workspace: each
  * `{reference}` or `$ref` to it in a token file or a resolver's inline tokens,
- * and each use of its exported name in CSS, Sass, Less, JS or TS. Read from
+ * and each use of its exported name in code. Read from
  * the workspace's files rather than its open editors, so a file nobody has
  * opened counts. A declaration in exported code defines the name, and a
  * comment mentions it; neither is a use. The list and the removal guard both
@@ -219,7 +219,7 @@ async function fileUses(
 }
 
 /**
- * The uses of `key`'s exported name in CSS, Sass, Less, JS and TS: the files
+ * The uses of `key`'s exported name in code: the files
  * Find References has a use in, each confirmed by the reader the
  * strike-through uses, which skips comments and declarations.
  */
@@ -242,7 +242,7 @@ async function codeUses(
       continue
     }
     const pick = (k: string) => (k === key ? true : undefined)
-    for (const u of tokenUsages(doc.getText(), keys, pick, doc.languageId)) {
+    for (const u of tokenUsages(doc.getText(), keys, pick, codeLanguage(doc))) {
       out.push(
         new vscode.Location(
           uri,
@@ -590,7 +590,8 @@ class ReplacementFixProvider implements vscode.CodeActionProvider {
       actions.push(action)
     }
 
-    if (LANGUAGES.includes(document.languageId)) {
+    const language = codeLanguage(document)
+    if (language) {
       if (isGeneratedCode(document.getText())) return [] // the export tool's to rewrite, as rename leaves it
       const lookup = (k: string) => ws.get(k)?.token
       const pick = (k: string) => {
@@ -602,7 +603,7 @@ class ReplacementFixProvider implements vscode.CodeActionProvider {
         document.getText(),
         ws.keys(),
         pick,
-        document.languageId,
+        language,
       )) {
         const at = new vscode.Range(
           u.line,
@@ -646,10 +647,9 @@ class ReplacementFixProvider implements vscode.CodeActionProvider {
 }
 
 export function registerDeprecation(context: vscode.ExtensionContext): void {
-  const code = LANGUAGES.map(language => ({ language }))
   context.subscriptions.push(
     vscode.languages.registerCodeActionsProvider(
-      [...(TOKEN_SELECTOR as vscode.DocumentFilter[]), ...code],
+      [...(TOKEN_SELECTOR as vscode.DocumentFilter[]), ...CODE_SELECTOR],
       new ReplacementFixProvider(),
       { providedCodeActionKinds: ReplacementFixProvider.kinds },
     ),

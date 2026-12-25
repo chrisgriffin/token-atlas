@@ -25,8 +25,7 @@ import {
   computeSetEdits,
   computeSwapEdits,
   computeReorderEdits,
-  InvalidNameError,
-  NameTakenError,
+  RefusedEditError,
   parseTokens,
   resolveAliases,
   validate,
@@ -264,10 +263,7 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
         .then(() => handle(msg))
         .catch(err => {
           // A refused name leaves the file as it was: say why, keep the editor.
-          if (
-            err instanceof NameTakenError ||
-            err instanceof InvalidNameError
-          ) {
+          if (err instanceof RefusedEditError) {
             void vscode.window.showErrorMessage(err.message)
           } else post({ type: "error", message: String(err) })
         }))

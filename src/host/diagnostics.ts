@@ -58,7 +58,7 @@ import {
   onDidInvalidateWorkspaceIndex,
 } from "./workspaceIndex"
 import { codeUsages, onDidChangeCodeUsages } from "./codeUsages"
-import { LANGUAGES } from "./exportFeatures"
+import { codeLanguage } from "./exportFeatures"
 
 export function registerDiagnostics(context: vscode.ExtensionContext): void {
   const collection = vscode.languages.createDiagnosticCollection("token-atlas")
@@ -101,7 +101,7 @@ export function registerDiagnostics(context: vscode.ExtensionContext): void {
     ) => {
       if (!document.isClosed) into.set(document.uri, found)
     }
-    if (LANGUAGES.includes(document.languageId)) {
+    if (codeLanguage(document)) {
       if (off) deprecatedCode.delete(document.uri)
       else publish(deprecatedCode, await deprecatedCodeDiagnostics(document))
       return
@@ -172,8 +172,7 @@ export function registerDiagnostics(context: vscode.ExtensionContext): void {
     vscode.workspace.onDidChangeTextDocument(e => {
       if (isTokenDocument(e.document) || isResolverDocument(e.document))
         scheduleRefreshAll()
-      else if (LANGUAGES.includes(e.document.languageId))
-        scheduleRefresh(e.document)
+      else if (codeLanguage(e.document)) scheduleRefresh(e.document)
     }),
     vscode.workspace.onDidCloseTextDocument(doc => {
       clearTimeout(codeTimers.get(doc.uri.toString()))
@@ -433,7 +432,7 @@ async function refreshUnused(
         keyRange(document, token.path) ?? new vscode.Range(0, 0, 0, 0)
       const d = new vscode.Diagnostic(
         range,
-        `"${key}" is not referenced by any token or used in any CSS, Sass, Less, JS or TS file.`,
+        `"${key}" is not referenced by any token or used in any code file.`,
         severity,
       )
       d.source = "Token Atlas"
@@ -523,7 +522,7 @@ async function deprecatedCodeDiagnostics(
     document.getText(),
     ws.keys(),
     why,
-    document.languageId,
+    codeLanguage(document),
   ).map(u =>
     deprecatedHint(
       new vscode.Range(u.line, u.character, u.line, u.character + u.length),

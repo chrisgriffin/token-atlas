@@ -41,16 +41,16 @@ interface IndexSource<U> {
   groups?: string[]
   /** Which of the file's own keys satisfy a reference written in it. */
   scope?: (key: string) => boolean
+  /** One of a resolver resolution's sources, which are one set of tokens
+   *  however many files they came from: the winner of a path is the only answer. */
+  merged?: boolean
 }
 
 /**
  * Index `sources`, first file first: whichever comes first wins a path.
- * `flattened` for a resolver resolution, which is one set of tokens however
- * many files it came from.
  */
 export function buildTokenIndex<U extends FileId>(
   sources: IndexSource<U>[],
-  flattened = false,
 ): TokenIndex<U> {
   const map: TokenIndex<U> = new Map()
   sourcesOf.set(map, sources)
@@ -62,7 +62,7 @@ export function buildTokenIndex<U extends FileId>(
       map.set(key, { token, uri, base })
     }
   }
-  resolveAcrossFiles(map, sources, flattened)
+  resolveAcrossFiles(map, sources)
   return map
 }
 
@@ -93,18 +93,12 @@ export function definitionsOf<U extends FileId>(
 function resolveAcrossFiles<U extends FileId>(
   map: TokenIndex<U>,
   sources: IndexSource<U>[],
-  flattened: boolean,
 ): void {
   extendAcrossFiles(
     map,
     sources.filter(s => hasExtends(s.model.root)),
   )
   const external = new Map([...map].map(([key, hit]) => [key, hit.token]))
-  if (flattened) {
-    for (const { model } of sources)
-      resolveTokens(indexTokens(model).values(), key => external.get(key))
-    return
-  }
   // Each token resolves in its own file's scope, so a hop into another file
   // takes that token's own value rather than re-reading the chain from here.
   const lookupOf = new Map<TokenNode, Lookup>()
@@ -130,13 +124,19 @@ function resolveAcrossFiles<U extends FileId>(
       reference: undefined,
     }
   }
-  for (const { model, scope } of sources) {
+  for (const { model, scope, merged } of sources) {
+    if (merged) continue
     const own = indexTokens(model)
     const local = scopedLookup(own, undefined, scope)
     const lookup: Lookup = key => local(key) ?? resolvedAs(external.get(key))
     for (const token of own.values()) lookupOf.set(token, lookup)
   }
   for (const token of lookupOf.keys()) ensure(token)
+  for (const { model, merged } of sources)
+    if (merged)
+      resolveTokens(indexTokens(model).values(), key =>
+        resolvedAs(external.get(key)),
+      )
 }
 
 /**
