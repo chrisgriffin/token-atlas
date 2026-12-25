@@ -6,6 +6,7 @@ import { parseTokens } from "../../src/core/parse"
 import { findPathCollisions } from "../../src/core/collisions"
 import { modifierFiles } from "../../src/core/modes"
 import { parseResolver } from "../../src/core/resolver"
+import { themeResolver } from "../fixtures/resolvers"
 
 const model = (doc: Record<string, unknown>) => parseTokens(JSON.stringify(doc))
 
@@ -107,18 +108,7 @@ describe("findPathCollisions with a resolver's modifier files", () => {
   })
 
   it("leaves out a file a set also lists whole", () => {
-    const both = resolver({
-      sets: { base: { sources: [{ $ref: "light.json" }] } },
-      modifiers: {
-        theme: {
-          contexts: {
-            light: [{ $ref: "light.json" }],
-            dark: [{ $ref: "dark.json" }],
-          },
-        },
-      },
-      resolutionOrder: [{ $ref: "#/sets/base" }, { $ref: "#/modifiers/theme" }],
-    })
+    const both = resolver(themeResolver("light.json"))
     expect(modifierFiles(both)).toEqual([["dark.json"]])
   })
 

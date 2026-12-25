@@ -18,6 +18,18 @@ import { dirname, join } from "node:path"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("vscode", () => import("../host/vscode-stub"))
+// Root may write any file, so a read-only file is refused by its mode, whoever runs the tests.
+vi.mock("node:fs", async importOriginal => {
+  const fs = await importOriginal<typeof import("node:fs")>()
+  const accessSync: typeof fs.accessSync = (path, mode) => {
+    fs.accessSync(path, mode)
+    if (mode && mode & fs.constants.W_OK && !(fs.statSync(path).mode & 0o222))
+      throw Object.assign(new Error(`EACCES: ${String(path)}`), {
+        code: "EACCES",
+      })
+  }
+  return { ...fs, default: { ...fs, accessSync }, accessSync }
+})
 
 import { run } from "../../src/cli/rename"
 import { registerRename } from "../../src/host/rename"
@@ -230,6 +242,25 @@ describe("a path two files define", () => {
       'card.json does not define "bg". These do:\n  dark.json\n  light.json\n',
     )
   })
+
+  it("takes --file from where it runs, or as an absolute path", () => {
+    put({ "packages/ds/light.json": LIGHT, "packages/ds/dark.json": DARK })
+    const at = (file: string) =>
+      run(
+        ["rename", "bg", "surface", "--cwd", "packages/ds", "--file", file],
+        root,
+        () => {},
+        text => (complained = text),
+      )
+    expect(at("packages/ds/light.json")).toBe(0)
+    expect(contents()["packages/ds/light.json"]).toBe(
+      LIGHT.replace("bg", "surface"),
+    )
+    expect(at(join(root, "packages/ds/dark.json"))).toBe(0)
+    expect(contents()["packages/ds/dark.json"]).toBe(
+      DARK.replace("bg", "surface"),
+    )
+  })
 })
 
 describe("a resolver's inline tokens", () => {
@@ -256,6 +287,32 @@ describe("a resolver's inline tokens", () => {
     expect(contents()["app.resolver.json"]).toBe(
       text.replaceAll('"bg"', '"surface"'),
     )
+  })
+
+  it("are renamed alone with --file and --all when another file defines the path", () => {
+    const text = json({
+      version: "2025.10",
+      resolutionOrder: ["a", "b"].map(name => ({
+        type: "set",
+        name,
+        sources: [{ bg: { $type: "color", $value: "#ffffff" } }],
+      })),
+    })
+    const light = json({ bg: { $type: "color", $value: "#ffffff" } })
+    put({ "app.resolver.json": text, "light.tokens.json": light })
+    expect(cli("rename", "bg", "surface", "--file", "app.resolver.json")).toBe(
+      1,
+    )
+    expect(complained).toBe(
+      '"bg" is defined more than once in one file. Pass --all to rename it in each place:\n  app.resolver.json\n',
+    )
+    expect(
+      cli("rename", "bg", "surface", "--file", "app.resolver.json", "--all"),
+    ).toBe(0)
+    expect(contents()["app.resolver.json"]).toBe(
+      text.replaceAll('"bg"', '"surface"'),
+    )
+    expect(contents()["light.tokens.json"]).toBe(light)
   })
 })
 
@@ -353,6 +410,10 @@ describe("the folder's settings", () => {
     expect(contents()["node_modules/x/app.css"]).toBe(CSS)
     settings("null")
     expect(cli("rename", "color.accent", "ink")).toBe(0)
+    settings("// nothing\n")
+    expect(cli("rename", "color.ink", "hue")).toBe(0)
+    settings("")
+    expect(cli("rename", "color.hue", "tint")).toBe(0)
   })
 
   it("stop the rename when they cannot be read", () => {
@@ -554,10 +615,6 @@ b.css:1
     [["rename", "a"], "rename takes a token and its new name."],
     [["rename", "a", "b", "c"], "rename takes a token and its new name."],
     [["rename", "a.b", "c.d"], '"c.d" is in another group.'],
-    [
-      ["rename", "a", "b", "--file", "x", "--all"],
-      "Pass --file or --all, not both.",
-    ],
     [["rename", "a", "b", "--nope"], "--nope"],
   ])("a wrong command line %j exits 2 with the usage", (argv, message) => {
     expect(cli(...argv)).toBe(2)

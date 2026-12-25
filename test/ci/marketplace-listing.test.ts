@@ -4,18 +4,23 @@
  * reads. These pin the listing facts that no other test sees.
  */
 import { describe, it, expect } from "vitest"
-import { readFileSync, readdirSync } from "node:fs"
-import { fileURLToPath } from "node:url"
-import { dirname, join } from "node:path"
-
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..")
-const read = (path: string) => readFileSync(join(ROOT, path), "utf8")
+import { readdirSync } from "node:fs"
+import { join } from "node:path"
+import { ROOT, read } from "./repo"
 
 const pkg = JSON.parse(read("package.json"))
 const readme = read("README.md")
 const install = readme.split("\n## Install\n")[1]?.split(/\n## /)[0] ?? ""
 
 describe("Marketplace listing", () => {
+  it("is listed by what it is for, under the id already installed (#152)", () => {
+    expect(pkg.displayName).toBe("Token Atlas: Visual Design Token Editor")
+    expect(readme.split("\n")[0]).toBe(`# ${pkg.displayName}`)
+    expect(install).toContain(`**${pkg.displayName}**`)
+    // A new publisher or name is a new extension: nobody's copy would update.
+    expect(`${pkg.publisher}.${pkg.name}`).toBe("chrisgriffinio.token-atlas")
+  })
+
   it("installs from the Marketplace by the manifest's extension id", () => {
     expect(install).toContain(
       `code --install-extension ${pkg.publisher}.${pkg.name}`,

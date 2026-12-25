@@ -12,7 +12,7 @@ import {
   writeFileSync,
 } from "node:fs"
 import { dirname, join, relative, resolve, sep } from "node:path"
-import { parse, type ParseError } from "jsonc-parser"
+import { parse, stripComments, type ParseError } from "jsonc-parser"
 import { minimatch } from "minimatch"
 import {
   classify,
@@ -53,7 +53,9 @@ export function readSettings(root: string): Settings {
     /* none: the defaults */
   }
   const errors: ParseError[] = []
+  // VS Code reads an empty or comment-only file as no settings.
   const settings = parse(text, errors, { allowTrailingComma: true })
+  if (!stripComments(text).trim()) errors.length = 0
   // Guessing here could rename in files the folder keeps out.
   if (errors.length) throw new WorkspaceError(`${SETTINGS} is not valid JSON.`)
   const list = (key: string): string[] | undefined => {

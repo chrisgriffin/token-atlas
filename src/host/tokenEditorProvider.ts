@@ -421,7 +421,12 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
         case "setModeValue": {
           const found = await modesFor(document)
           if (!found) {
-            const tokens = indexTokens(parseTokens(document.getText()))
+            // The columns pushModel shows: inherited tokens' modes included.
+            const tokens = resolveAliases(
+              parseTokens(document.getText()),
+              await externalIndexFor(document.uri),
+              localScopeFor(document.uri),
+            )
             if (!modeNames(tokens.values()).includes(msg.context)) break
             await this.materialize(document, msg.path)
             await this.applyEdits(

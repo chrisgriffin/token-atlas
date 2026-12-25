@@ -20,6 +20,7 @@ import { expandExtends } from "./extends"
 import { parseTokens } from "./parse"
 import { indexTokens, resolveAliases } from "./resolve"
 import {
+  pointerSegments,
   pointerTarget,
   resolutionSources,
   type Resolver,
@@ -81,16 +82,34 @@ export function modifierFiles(resolver: Resolver): string[][] {
 /** Every file `resolver` draws on, whole or in part, by any context; `""` is
  *  the resolver itself, when it holds tokens inline. */
 export function resolverFiles(resolver: Resolver): string[] {
-  return [
-    ...new Set(
-      [
-        ...resolver.steps.map(s => ("files" in s ? s.files : [])),
-        ...resolver.modifiers.flatMap(m => [...m.contexts.values()]),
-      ]
-        .flat()
-        .map(s => clean(s.file)),
-    ),
-  ]
+  return [...new Set(sourcesOf(resolver).map(s => clean(s.file)))]
+}
+
+const sourcesOf = (resolver: Resolver): Source[] =>
+  [
+    ...resolver.steps.map(s => ("files" in s ? s.files : [])),
+    ...resolver.modifiers.flatMap(m => [...m.contexts.values()]),
+  ].flat()
+
+/**
+ * The keys the token at `path` in `file` has among `resolver`'s tokens: its
+ * path less the pointer of each source that lists the part of `file` it is
+ * in (`brand.json#/brand` makes `brand.color.bg` read `color.bg`).
+ */
+export function keysInResolver(
+  resolver: Resolver,
+  file: string,
+  path: readonly string[],
+): string[] {
+  const keys = sourcesOf(resolver).flatMap(({ file: f, pointer }) => {
+    if (clean(f) !== clean(file)) return []
+    const prefix = pointer === undefined ? [] : pointerSegments(pointer)
+    return prefix.length < path.length &&
+      prefix.every((segment, i) => segment === path[i])
+      ? [path.slice(prefix.length).join(".")]
+      : []
+  })
+  return [...new Set(keys)]
 }
 
 /**
