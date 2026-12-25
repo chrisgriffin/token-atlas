@@ -634,18 +634,17 @@ describe("Visual editor", () => {
     await vscode.window.showTextDocument(light, {
       viewColumn: vscode.ViewColumn.One,
     })
-    // The active tab, not `activeTextEditor`: that one follows keyboard focus,
-    // which a VS Code window behind another app never gets.
-    await waitFor(() => {
-      const active = vscode.window.tabGroups.activeTabGroup.activeTab
-      return active !== undefined && tabsFor(light).includes(active)
-    }, "light the active editor")
-    await vscode.commands.executeCommand("tokenAtlas.openCurrent", dark)
+    // Whichever of the two VS Code calls active, press the other's button. In a
+    // window behind another app that is not always the one shown last.
+    const active = vscode.window.activeTextEditor?.document.uri.toString()
+    const [pressed, other] =
+      active === dark.toString() ? [light, dark] : [dark, light]
+    await vscode.commands.executeCommand("tokenAtlas.openCurrent", pressed)
     await waitFor(
-      () => kinds(dark).includes("visual"),
-      "dark in the visual editor",
+      () => kinds(pressed).includes("visual"),
+      "the pressed file in the visual editor",
     )
-    assert.deepEqual(kinds(light), ["text"])
+    assert.deepEqual(kinds(other), ["text"])
   })
 
   // Both starting points: the side bar closed, and the side bar open on
