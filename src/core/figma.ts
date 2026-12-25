@@ -427,6 +427,18 @@ function measure(value: unknown): { value: number; unit: string } | undefined {
 
 const plural = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`
 
+/** `title` and a line per row, the tokens' names in one column; nothing for no rows. */
+export function table(title: string, rows: [string, string][]): string[] {
+  if (!rows.length) return []
+  const tokens = new Set(rows.map(([token]) => token)).size
+  const width = Math.max(...rows.map(([token]) => token.length))
+  return [
+    "",
+    `${title}, ${plural(tokens, "token")}:`,
+    ...rows.map(([token, text]) => `  ${token.padEnd(width)}  ${text}`),
+  ]
+}
+
 /** Enough places for any real size, without a float's tail. */
 const round = (n: number) => Math.round(n * 10000) / 10000
 
@@ -528,16 +540,6 @@ export function describeFigmaExport(
   dryRun = false,
 ): string {
   const { files, left, changed, notes } = result
-  const table = (title: string, rows: [string, string][]) => {
-    if (!rows.length) return []
-    const tokens = new Set(rows.map(([token]) => token)).size
-    const width = Math.max(...rows.map(([token]) => token.length))
-    return [
-      "",
-      `${title}, ${plural(tokens, "token")}:`,
-      ...rows.map(([token, text]) => `  ${token.padEnd(width)}  ${text}`),
-    ]
-  }
   return [
     `${figmaSummary(result, dryRun)}:`,
     ...files.map(f => `  ${folder}/${f.name}`),

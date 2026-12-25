@@ -5,6 +5,7 @@ import { FIGMA_FOLDER } from "../core"
 export const USAGE = `Usage:
   token-atlas rename <token> <new name> [options]
   token-atlas to-figma [file...] [options]
+  token-atlas from-figma <export...> [options]
 
 rename changes a design token or a group in every token file and resolver under
 a folder, and its exported names in stylesheets, scripts, HTML, Vue, Svelte and
@@ -27,7 +28,16 @@ theme, and lists each token Figma cannot hold.
   --out <folder>      where to write (default: tokenAtlas.figmaFolder, else
                       ${FIGMA_FOLDER})
 
-Both:
+from-figma compares files Figma exported with the token files and shows what
+changed there. It writes the changes only with --write.
+
+  <export...>  the files, or a folder of them
+
+  --write             write the changes
+  --tokens <file>     compare with this token file or resolver, once for each
+                      (default: as to-figma)
+
+All:
   --dry-run           show what would change or be written, and write nothing
   --json              print the result as JSON
   --cwd <folder>      the folder to work in (default: the current one)
@@ -53,6 +63,13 @@ export interface FigmaArgs extends CommonArgs {
   out?: string
 }
 
+export interface FromFigmaArgs extends CommonArgs {
+  command: "from-figma"
+  exports: string[]
+  tokens: string[]
+  write: boolean
+}
+
 export interface RenameArgs extends CommonArgs {
   command: "rename"
   path: string[]
@@ -67,21 +84,26 @@ export interface RenameArgs extends CommonArgs {
 const OWN = {
   rename: ["file", "all", "keep-alias"],
   "to-figma": ["out"],
+  "from-figma": ["tokens", "write"],
 }
+
+const isCommand = (name: string | undefined): name is keyof typeof OWN =>
+  name !== undefined && Object.hasOwn(OWN, name)
 
 export function readArgs(
   argv: string[],
-): "help" | "version" | RenameArgs | FigmaArgs {
+): "help" | "version" | RenameArgs | FigmaArgs | FromFigmaArgs {
   const { values, positionals } = parse(argv)
   if (values.help) return "help"
   if (values.version) return "version"
   const [command, ...rest] = positionals
-  if (command !== "rename" && command !== "to-figma")
+  if (!isCommand(command))
     throw new UsageError(
       command ? `There is no "${command}" command.` : "Name a command.",
     )
-  const other = OWN[command === "rename" ? "to-figma" : "rename"]
-  const stray = other.find(option => option in values)
+  const stray = Object.entries(OWN)
+    .flatMap(([of, options]) => (of === command ? [] : options))
+    .find(option => option in values)
   if (stray) throw new UsageError(`${command} has no --${stray} option.`)
   const common = {
     dryRun: values["dry-run"] ?? false,
@@ -90,6 +112,14 @@ export function readArgs(
   }
   if (command === "to-figma")
     return { command, files: rest, out: values.out, ...common }
+  if (command === "from-figma") {
+    if (!rest.length)
+      throw new UsageError("from-figma takes the files Figma exported.")
+    if (values.write && values["dry-run"])
+      throw new UsageError("Pass --write or --dry-run, not both.")
+    const { tokens = [], write = false } = values
+    return { command, exports: rest, tokens, write, ...common }
+  }
   const [token, name, ...extra] = rest
   if (!token || name === undefined || extra.length)
     throw new UsageError("rename takes a token and its new name.")
@@ -129,6 +159,8 @@ function parse(args: string[]) {
         json: { type: "boolean" },
         cwd: { type: "string" },
         out: { type: "string" },
+        tokens: { type: "string", multiple: true },
+        write: { type: "boolean" },
         version: { type: "boolean" },
         help: { type: "boolean", short: "h" },
       },

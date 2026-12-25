@@ -376,8 +376,7 @@ describe("the theme that changed", () => {
     const torn = [
       {
         token: "black",
-        reason:
-          "changed in dark only, and base.json holds it for other themes too",
+        reason: "changed in dark only, and base.json holds it for light too",
       },
     ]
     const dark = (v: Json, theme: string) => {
@@ -386,6 +385,16 @@ describe("the theme that changed", () => {
     const one = trip(files, dark)
     expect([one.after, one.changes, one.skipped]).toEqual([{}, [], torn])
     expect(trip(files, dark, { only: ["dark"] }).skipped).toEqual(torn)
+    expect(
+      trip(files, (v, theme) => (v.black.$value = theme === "dark" ? 2 : 3))
+        .skipped,
+    ).toEqual([
+      {
+        token: "black",
+        reason:
+          "changed to a different value in each of dark, light, and base.json holds one for all of them",
+      },
+    ])
   })
 
   it("writes through a resolver: a file, a part of one and its own tokens", () => {

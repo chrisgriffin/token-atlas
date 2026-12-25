@@ -6,7 +6,13 @@
  */
 import { applyEdits, findNodeAtLocation, parseTree } from "jsonc-parser"
 import { fromRgba01, isDtcgColor, rgba01ToHex, toRgba01 } from "./color"
-import { figmaName, figmaThemes, Listing, type FigmaTheme } from "./figma"
+import {
+  figmaName,
+  figmaThemes,
+  Listing,
+  table,
+  type FigmaTheme,
+} from "./figma"
 import { inlineModes } from "./inlineModes"
 import { isPlainObject, parseTokens, refPointer } from "./parse"
 import { indexTokens } from "./resolve"
@@ -126,6 +132,31 @@ export function fromFigma<F extends { text: string }>(
     skipped: skipped.rows(reason => ({ reason })),
     notes,
   }
+}
+
+/** What changed, then what could not be written, in words. */
+export function describeFigmaReturn<F>(
+  { changes, skipped, notes }: FigmaReturn<F>,
+  written: boolean,
+): string {
+  const lines = [
+    ...notes,
+    ...table(
+      written ? "Changed as in Figma" : "Changed in Figma",
+      changes.map(c => [c.token, c.change]),
+    ),
+    ...table(
+      "Not brought back",
+      skipped.map(s => [s.token, s.reason]),
+    ),
+  ]
+  if (!changes.length)
+    lines.unshift(
+      skipped.length
+        ? "No change from Figma that can be written."
+        : "Nothing to bring back from Figma.",
+    )
+  return `${lines.join("\n").trimStart()}\n`
 }
 
 /** Each mode in `exports`, by name: its variables by theirs. */
@@ -291,7 +322,9 @@ interface Place {
   writes: Write[]
   /** Themes that read it and disagree on what it holds now. */
   torn: boolean
-  themes: string[]
+  /** The themes that read it: those whose value changed, and the rest. */
+  changed: string[]
+  others: string[]
 }
 
 /** Where `key` is written for each of `sets`, and what each place holds after `next`. */
@@ -306,19 +339,17 @@ function placesOf(
     const token = set.tokens.get(key)!
     const own = themes.filter(t => t.set === set)
     const writes = writesFor(token, own, next)
-    const changed = own.filter(t => next.has(t)).map(t => t.name)
-    const place = places.get(token.sourceFile!)
-    if (!place)
-      places.set(token.sourceFile!, {
-        token,
-        writes,
-        torn: false,
-        themes: changed,
-      })
-    else {
-      place.torn ||= inline(place.writes) !== inline(writes)
-      place.themes.push(...changed)
+    const place = places.get(token.sourceFile!) ?? {
+      token,
+      writes,
+      torn: false,
+      changed: [],
+      others: [],
     }
+    places.set(token.sourceFile!, place)
+    place.torn ||= inline(place.writes) !== inline(writes)
+    for (const theme of own)
+      (next.has(theme) ? place.changed : place.others).push(theme.name)
   }
   return [...places.values()].filter(p => p.torn || p.writes.length)
 }
@@ -357,13 +388,15 @@ interface Written<F> {
 
 /** The one edit that makes `place` hold its writes, or why there is none. */
 function write<F extends { text: string }>(
-  { token, writes, torn, themes }: Place,
+  { token, writes, torn, changed, others }: Place,
   source: (path: string) => F | undefined,
 ): Written<F> | { reason: string } {
   const [, path, pointer] = /^(.*?)(?:#(\/.*))?$/s.exec(token.sourceFile!)!
   if (torn)
     return {
-      reason: `changed in ${themes.join(", ")} only, and ${path} holds it for other themes too`,
+      reason: others.length
+        ? `changed in ${changed.join(", ")} only, and ${path} holds it for ${others.join(", ")} too`
+        : `changed to a different value in each of ${changed.join(", ")}, and ${path} holds one for all of them`,
     }
   const file = source(path)
   if (!file) return { reason: `${path} is not edited from here` }

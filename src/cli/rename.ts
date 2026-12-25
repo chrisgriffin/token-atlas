@@ -15,6 +15,7 @@ import {
   type RenameTarget,
 } from "../core"
 import type { RenameArgs } from "./args"
+import { changedLines, lineStarts } from "./lines"
 import {
   inFolder,
   readSettings,
@@ -174,10 +175,6 @@ function codeEdits(
   }))
 }
 
-function lineStarts(text: string): number[] {
-  return [0, ...[...text.matchAll(/\n/g)].map(m => m.index + 1)]
-}
-
 const count = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`
 
 function describe(r: Result): string {
@@ -194,40 +191,4 @@ function describe(r: Result): string {
       : []),
     "",
   ].join("\n")
-}
-
-/** Every line the edits touch, as it is and as it would be. */
-function changedLines(edits: Map<SourceFile, Edit[]>): string {
-  const out: string[] = []
-  for (const [{ uri, text }, list] of edits) {
-    const starts = lineStarts(text)
-    const lineAt = (offset: number) =>
-      starts.filter(s => s <= offset).length - 1
-    const blocks: { first: number; last: number; edits: Edit[] }[] = []
-    for (const e of [...list].sort((a, b) => a.offset - b.offset)) {
-      const [first, last] = [lineAt(e.offset), lineAt(e.offset + e.length)]
-      const open = blocks.at(-1)
-      if (open && first <= open.last) {
-        open.last = Math.max(open.last, last)
-        open.edits.push(e)
-      } else blocks.push({ first, last, edits: [e] })
-    }
-    for (const { first, last, edits: inside } of blocks) {
-      const base = starts[first]
-      const before = text.slice(base, starts[last + 1]).trimEnd()
-      const after = applyEdits(
-        before,
-        inside.map(e => ({ ...e, offset: e.offset - base })),
-      )
-      const lines = (sign: string, block: string) =>
-        block.split(/\r?\n/).map(line => `${sign} ${line}`)
-      out.push(
-        "",
-        `${uri}:${first + 1}`,
-        ...lines("-", before),
-        ...lines("+", after),
-      )
-    }
-  }
-  return out.map(line => `${line}\n`).join("")
 }

@@ -2,7 +2,7 @@
 import { resolve } from "node:path"
 import { RefusedEditError, ThemeSetError } from "../core"
 import { readArgs, USAGE, UsageError } from "./args"
-import { toFigma } from "./figma"
+import { fromFigmaFiles, toFigma } from "./figma"
 import { rename, Refusal } from "./rename"
 import { WorkspaceError } from "./workspace"
 
@@ -27,9 +27,9 @@ export function run(
   else {
     const root = resolve(cwd, args.cwd ?? ".")
     try {
-      print(
-        args.command === "rename" ? rename(args, root) : toFigma(args, root),
-      )
+      if (args.command === "rename") print(rename(args, root))
+      else if (args.command === "to-figma") print(toFigma(args, root))
+      else print(fromFigmaFiles(args, root))
     } catch (err) {
       return refused(err, args.json, print, complain)
     }
