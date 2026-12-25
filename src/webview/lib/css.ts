@@ -1,6 +1,10 @@
 /** Token value → CSS / compact text helpers shared by the table and the preview. */
 import { toHex } from "../../core/color"
-import { FONT_WEIGHT_KEYWORDS } from "../../core/types"
+import {
+  FONT_WEIGHT_KEYWORDS,
+  fontWeightNumber,
+  type FontWeightKeyword,
+} from "../../core/types"
 
 export type Obj = Record<string, unknown>
 export const obj = (v: unknown): Obj =>
@@ -66,44 +70,9 @@ export function familyCss(f: unknown): string | undefined {
   return css.join(", ")
 }
 
-/** DTCG 2025.10 fontWeight keywords and the numeric weight each names. */
-export const WEIGHT_VALUES: Record<
-  (typeof FONT_WEIGHT_KEYWORDS)[number],
-  number
-> = {
-  thin: 100,
-  hairline: 100,
-  "extra-light": 200,
-  "ultra-light": 200,
-  light: 300,
-  normal: 400,
-  regular: 400,
-  book: 400,
-  medium: 500,
-  "semi-bold": 600,
-  "demi-bold": 600,
-  bold: 700,
-  "extra-bold": 800,
-  "ultra-bold": 800,
-  black: 900,
-  heavy: 900,
-  "extra-black": 950,
-  "ultra-black": 950,
-}
-
-/** A fontWeight value (number or keyword) as a CSS numeric weight. */
-export function weightCss(v: unknown): number | undefined {
-  if (typeof v === "number") return v
-  return typeof v === "string" && v in WEIGHT_VALUES
-    ? WEIGHT_VALUES[v as keyof typeof WEIGHT_VALUES]
-    : undefined
-}
-
 /** The first keyword naming exactly this weight, or undefined for in-between weights. */
-export function weightKeyword(
-  n: number,
-): (typeof FONT_WEIGHT_KEYWORDS)[number] | undefined {
-  return FONT_WEIGHT_KEYWORDS.find(k => WEIGHT_VALUES[k] === n)
+export function weightKeyword(n: number): FontWeightKeyword | undefined {
+  return FONT_WEIGHT_KEYWORDS.find(k => fontWeightNumber(k) === n)
 }
 
 export function shadowCss(v: unknown, scale = 1): string {

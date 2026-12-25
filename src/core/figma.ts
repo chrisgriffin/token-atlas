@@ -17,7 +17,7 @@ import {
   ThemeSetError,
   type ThemeSet,
 } from "./themeSets"
-import type { TokenNode, TokenType } from "./types"
+import { fontWeightNumber, type TokenNode, type TokenType } from "./types"
 
 /** A token as Figma's importer reads it. */
 interface Variable {
@@ -62,28 +62,6 @@ export interface FigmaExport {
   stale: string[]
   /** What was done to many tokens alike. */
   notes: string[]
-}
-
-/** The numbers DTCG 2025.10 gives the names of a font weight (§8.4). */
-const WEIGHTS: Record<string, number> = {
-  thin: 100,
-  hairline: 100,
-  "extra-light": 200,
-  "ultra-light": 200,
-  light: 300,
-  normal: 400,
-  regular: 400,
-  book: 400,
-  medium: 500,
-  "semi-bold": 600,
-  "demi-bold": 600,
-  bold: 700,
-  "extra-bold": 800,
-  "ultra-bold": 800,
-  black: 900,
-  heavy: 900,
-  "extra-black": 950,
-  "ultra-black": 950,
 }
 
 /** The files that bring `sets` into Figma, with `rootPx` pixels to 1rem. */
@@ -316,15 +294,14 @@ function convert(
       }
     }
     case "fontWeight": {
-      if (typeof value === "number") return { type: "number", value }
-      const weight = WEIGHTS[String(value)]
-      return weight
-        ? {
-            type: "number",
-            value: weight,
-            note: `${weight}, for ${JSON.stringify(value)}`,
-          }
-        : bad("a font weight")
+      const weight = fontWeightNumber(value)
+      if (weight === undefined) return bad("a font weight")
+      const note = `${weight}, for ${JSON.stringify(value)}`
+      return {
+        type: "number",
+        value: weight,
+        ...(weight === value ? {} : { note }),
+      }
     }
     case undefined:
       return { reason: "it has no $type" }

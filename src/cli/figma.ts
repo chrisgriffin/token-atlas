@@ -31,24 +31,18 @@ export function toFigma(args: FigmaArgs, root: string): string {
     path => readSource(root, path)?.text,
   )
   const target = resolve(root, folder)
-  const there = existsSync(target)
-    ? readdirSync(target).filter(name => name.endsWith(".tokens.json"))
-    : []
   const result = figmaInto(
     figmaExport(sets, settings.rootFontSize),
     folder,
-    new Map(there.map(n => [n, readFileSync(join(target, n), "utf8")])),
+    onDisk(() => tokenFilesIn(target)),
     unused,
   )
-  if (!args.dryRun) {
-    try {
+  if (!args.dryRun)
+    onDisk(() => {
       mkdirSync(target, { recursive: true })
       for (const { name, text } of result.files)
         writeFileSync(join(target, name), text)
-    } catch (err) {
-      throw new WorkspaceError((err as Error).message)
-    }
-  }
+    })
   if (!args.json) return describeFigmaExport(result, folder, args.dryRun)
   const { files, ...rest } = result
   return `${JSON.stringify(
@@ -60,4 +54,23 @@ export function toFigma(args: FigmaArgs, root: string): string {
     null,
     2,
   )}\n`
+}
+
+/** The text of each `.tokens.json` file already in `folder`. */
+function tokenFilesIn(folder: string): Map<string, string> {
+  if (!existsSync(folder)) return new Map()
+  return new Map(
+    readdirSync(folder, { withFileTypes: true })
+      .filter(e => e.name.endsWith(".tokens.json") && !e.isDirectory())
+      .map(e => [e.name, readFileSync(join(folder, e.name), "utf8")]),
+  )
+}
+
+/** What `work` returns; what the file system refuses, as a refusal. */
+function onDisk<T>(work: () => T): T {
+  try {
+    return work()
+  } catch (err) {
+    throw new WorkspaceError((err as Error).message)
+  }
 }

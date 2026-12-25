@@ -100,11 +100,13 @@ async function filesIn(target: vscode.Uri): Promise<Map<string, string>> {
   } catch {
     /* not there yet */
   }
-  for (const [name] of entries.filter(([n]) => n.endsWith(".tokens.json")))
-    files.set(
-      name,
-      (await readCurrent(vscode.Uri.joinPath(target, name))) ?? "",
-    )
+  // Read whole: the size cap is for a scan, and this writes files over it.
+  for (const [name, type] of entries)
+    if (name.endsWith(".tokens.json") && !(type & vscode.FileType.Directory)) {
+      const uri = vscode.Uri.joinPath(target, name)
+      const bytes = await vscode.workspace.fs.readFile(uri)
+      files.set(name, Buffer.from(bytes).toString("utf8"))
+    }
   return files
 }
 

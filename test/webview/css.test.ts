@@ -3,9 +3,9 @@ import {
   dim,
   familyCss,
   shadowCss,
-  weightCss,
   weightKeyword,
 } from "../../src/webview/lib/css"
+import { fontWeightNumber } from "../../src/core/types"
 
 describe("familyCss", () => {
   it("quotes names and appends a generic fallback when the stack has none", () => {
@@ -28,10 +28,11 @@ describe("familyCss", () => {
 
 describe("font weights", () => {
   it("maps keywords to the DTCG numeric weight", () => {
-    expect(weightCss("semi-bold")).toBe(600)
-    expect(weightCss("extra-black")).toBe(950)
-    expect(weightCss(350)).toBe(350)
-    expect(weightCss("heavyish")).toBeUndefined()
+    expect(fontWeightNumber("semi-bold")).toBe(600)
+    expect(fontWeightNumber("extra-black")).toBe(950)
+    expect(fontWeightNumber(350)).toBe(350)
+    expect(fontWeightNumber("heavyish")).toBeUndefined()
+    expect(fontWeightNumber("toString")).toBeUndefined()
   })
   it("names a numeric weight with its first keyword, and nothing in between", () => {
     expect(weightKeyword(700)).toBe("bold")

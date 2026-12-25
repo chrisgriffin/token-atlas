@@ -34,7 +34,7 @@ import type {
   ValidationIssue,
   ValidationResult,
 } from "./types"
-import { ALL_TYPES, FONT_WEIGHT_KEYWORDS, UNITS } from "./types"
+import { ALL_TYPES, isFontWeightKeyword, UNITS } from "./types"
 import { COLOR_SPACES } from "./color"
 import { isReference, parsePointer, referenceTarget, refPointer } from "./parse"
 import {
@@ -324,9 +324,7 @@ const SCALAR_SHAPES: Partial<
   number: [v => typeof v === "number" && Number.isFinite(v), "a number"],
   fontWeight: [
     v =>
-      (typeof v === "number" && v >= 1 && v <= 1000) ||
-      (typeof v === "string" &&
-        (FONT_WEIGHT_KEYWORDS as readonly string[]).includes(v)),
+      (typeof v === "number" && v >= 1 && v <= 1000) || isFontWeightKeyword(v),
     "a number from 1 to 1000 or a spec keyword (thin … ultra-black)",
   ],
   cubicBezier: [

@@ -4,7 +4,7 @@
  * can refuse the edit instead of writing garbage.
  */
 import { buildFromHex, isDtcgColor } from "../../core/color"
-import { FONT_WEIGHT_KEYWORDS } from "../../core/types"
+import { isFontWeightKeyword } from "../../core/types"
 import type { EditorSettings } from "../../shared/protocol"
 import { settings as currentSettings } from "./settings"
 import { STROKE_KEYWORDS } from "./css"
@@ -52,12 +52,7 @@ export function parseInline(
     case "number":
       return num(t)
     case "fontWeight":
-      return (
-        num(t) ??
-        ((FONT_WEIGHT_KEYWORDS as readonly string[]).includes(t)
-          ? t
-          : undefined)
-      )
+      return num(t) ?? (isFontWeightKeyword(t) ? t : undefined)
     case "fontFamily": {
       const parts = t
         .split(",")
