@@ -96,6 +96,17 @@ describe("Write Files for Figma", () => {
     })
   })
 
+  it("names an earlier run's files, which would be modes in Figma too", async () => {
+    put({ "a.json": { x: number(1) }, "b.json": { x: number(2) } })
+    await run()
+    stub.disk.delete("/repo/b.json")
+    put({})
+    await run()
+    expect(messages[1].text).toBe(
+      "Wrote 1 file for Figma, with 1 variable, in dist/figma. From an earlier run, not for Figma: a.tokens.json, b.tokens.json.",
+    )
+  })
+
   it("shows the report, or the files, when asked", async () => {
     put({ "t.json": { a: number(1) } })
     press = "Show Report"

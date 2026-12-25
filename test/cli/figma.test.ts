@@ -202,6 +202,7 @@ describe("token-atlas to-figma", () => {
       variables: 1,
       left: [{ token: "s", reason: "Figma has no variable of type shadow" }],
       changed: [],
+      stale: [],
       notes: [],
     })
     expect(readdirSync(root)).toEqual(["t.json"])

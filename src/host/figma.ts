@@ -148,8 +148,13 @@ export function registerFigma(context: vscode.ExtensionContext): void {
       const { result, into, target } = await write(folder, named, resolver)
       report.replace(describeFigmaExport(result, into))
       const out = new Set(result.left.map(l => l.token)).size
+      const older = result.stale.join(", ")
       const answer = await vscode.window.showInformationMessage(
-        `${figmaSummary(result)}, in ${into}.${out ? ` Left out: ${out}, listed in the report.` : ""}`,
+        [
+          `${figmaSummary(result)}, in ${into}.`,
+          ...(out ? [`Left out: ${out}, listed in the report.`] : []),
+          ...(older ? [`From an earlier run, not for Figma: ${older}.`] : []),
+        ].join(" "),
         REVEAL,
         REPORT,
       )

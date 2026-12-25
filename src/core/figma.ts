@@ -58,6 +58,8 @@ export interface FigmaExport {
   left: { token: string; reason: string }[]
   /** Tokens written with a difference, and what it is. */
   changed: { token: string; note: string }[]
+  /** Files of an earlier run still in the folder, which Figma would take for more modes. */
+  stale: string[]
   /** What was done to many tokens alike. */
   notes: string[]
 }
@@ -144,6 +146,7 @@ export function figmaExport(sets: ThemeSet[], rootPx: number): FigmaExport {
     variables: kept.size,
     left: left.rows(reason => ({ reason })),
     changed: changed.rows(note => ({ note })),
+    stale: [],
     notes: [
       ...filled,
       ...[...forms].map(
@@ -426,8 +429,8 @@ export const FIGMA_FOLDER = "dist/figma"
 /**
  * `result` as it goes into `folder`, where `there` holds the text of each
  * `.tokens.json` file already in it. Throws when one it would replace is not
- * Figma's or this command's own. Names what an earlier run left, which Figma
- * would take for more modes, and the files the resolver leaves out.
+ * Figma's or this command's own. Names what an earlier run left there, and the
+ * files the resolver leaves out.
  */
 export function figmaInto(
   result: FigmaExport,
@@ -447,6 +450,7 @@ export function figmaInto(
     list.length ? [`${text}: ${list.join(", ")}.`] : []
   return {
     ...result,
+    stale,
     notes: [
       ...result.notes,
       ...said(unused, "Not in the resolver, so not written"),
