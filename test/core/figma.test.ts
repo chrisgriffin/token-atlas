@@ -10,6 +10,7 @@ import {
   figmaExport,
   fileSets,
   isFigmaFile,
+  resolverSets,
   ThemeSetError,
   type FigmaExport,
 } from "../../src/core"
@@ -358,6 +359,32 @@ describe("themes", () => {
       ["dim", 1],
       ["light", 2],
     ])
+  })
+
+  it("combines modes with themes that are named like two of them at once", () => {
+    const axis = (name: string, ...contexts: string[]) => ({
+      name,
+      type: "modifier",
+      contexts: Object.fromEntries(contexts.map(c => [c, []])),
+    })
+    const kit = { a: mode(1, { dark: 2 }), b: mode(1, { small: 2 }) }
+    const sets = resolverSets(
+      {
+        uri: "t.resolver.json",
+        text: JSON.stringify({
+          version: "2025.10",
+          resolutionOrder: [
+            { name: "kit", type: "set", sources: [kit] },
+            axis("theme", "light", "dark"),
+            axis("size", "small", "large"),
+          ],
+        }),
+      },
+      () => undefined,
+    )
+    expect(figmaExport(sets, 16).files.map(f => f.theme)).toContain(
+      "dark small small",
+    )
   })
 
   it("leaves out a token one theme lacks or gives another type", () => {

@@ -142,13 +142,16 @@ interface Theme {
 /**
  * `sets`, each once for every mode inside its tokens. Modes named like the
  * sets are the same themes written a second way, as when a package has its
- * own light and dark: there each set has the mode it shares a name with.
+ * own light and dark: there each set has the mode it shares a name with. Not
+ * when a set shares names with two, since a token has one mode at a time.
  */
 function themesOf(sets: ThemeSet[], rootPx: number): Theme[] {
   const several = sets.length > 1
   const modes = modeNames(sets.flatMap(s => [...s.tokens.values()]))
   const paired =
-    several && modes.every(m => sets.some(s => s.contexts.includes(m)))
+    several &&
+    modes.every(m => sets.some(s => s.contexts.includes(m))) &&
+    sets.every(s => s.contexts.filter(c => modes.includes(c)).length < 2)
   return sets.flatMap(set =>
     paired
       ? themeOf(
