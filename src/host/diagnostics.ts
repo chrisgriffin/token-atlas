@@ -24,7 +24,6 @@ import {
   type Node,
 } from "jsonc-parser"
 import {
-  collectReferences,
   deprecatedReferences,
   deprecation,
   deprecationMessage,
@@ -36,6 +35,7 @@ import {
   parseLintConfig,
   parseResolver,
   pointerTarget,
+  referencesOf,
   parseTokens,
   resolveAliases,
   tokenUsages,
@@ -412,7 +412,7 @@ async function refreshUnused(
   ]) {
     for (const [key, token] of indexTokens(parseTokens(text))) {
       keys.add(key)
-      for (const ref of collectReferences(token.value)) referenced.add(ref)
+      for (const ref of referencesOf(token)) referenced.add(ref)
     }
   }
   const used = new Set(

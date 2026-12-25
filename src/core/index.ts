@@ -4,9 +4,11 @@ export {
   parseTokens,
   countTokens,
   isReference,
+  nodePath,
   referenceTarget,
   tokenReferenceAtOffset,
 } from "./parse"
+export { modeLookup, referencesOf, tokenValues } from "./inlineModes"
 export { expandExtends, hasExtends } from "./extends"
 export { createParseCache } from "./parseCache"
 export { tokenFileName } from "./fileName"

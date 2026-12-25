@@ -302,6 +302,14 @@ describe("hover", () => {
     expect(await hover(doc, at(doc, '"#000000"'))).toBeDefined()
   })
 
+  it("shows a group's $root token, whose name starts with $ (#148)", async () => {
+    const doc = open(
+      "/ws/root.json",
+      '{"gap":{"$root":{"$type":"number","$value":4}}}',
+    )
+    expect(card(await hover(doc, at(doc, '"$root"')))).toContain("gap.$root")
+  })
+
   it("is quiet on a group key, and inside an array that is no token", async () => {
     const doc = open(THEME, THEME_TEXT)
     expect(await hover(doc, at(doc, '"theme"'))).toBeUndefined()

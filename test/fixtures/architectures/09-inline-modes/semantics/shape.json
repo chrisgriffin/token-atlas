@@ -1,0 +1,8 @@
+{
+  "radius": {
+    "control": {
+      "$type": "dimension",
+      "$value": "{radius.md}"
+    }
+  }
+}

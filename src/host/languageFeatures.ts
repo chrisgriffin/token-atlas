@@ -24,10 +24,14 @@ import {
   inlineSources,
   indexTokens,
   isReference,
+  modeLookup,
+  nodePath,
   parseTokens,
   referenceTarget,
+  referencesOf,
   resolveValue,
   tokenReferenceAtOffset,
+  tokenValues,
   type Fragment,
   type GroupNode,
   type TokenNode,
@@ -61,17 +65,6 @@ import {
 } from "../core"
 import { toHex } from "../core/color"
 
-/** Reduce a jsonc location path to the enclosing token/group path. */
-function toNodePath(path: ReadonlyArray<string | number>): string[] {
-  const out: string[] = []
-  for (const seg of path) {
-    if (typeof seg !== "string") break // array index → stop (inside a composite value)
-    if (seg.startsWith("$")) break
-    out.push(seg)
-  }
-  return out
-}
-
 // ---------------------------------------------------------------- completion
 class TokenCompletionProvider implements vscode.CompletionItemProvider {
   async provideCompletionItems(
@@ -95,15 +88,15 @@ class TokenCompletionProvider implements vscode.CompletionItemProvider {
         s => new vscode.CompletionItem(s, vscode.CompletionItemKind.EnumMember),
       )
     }
-    // Value positions under a token's $value only — never a property key.
+    // Value positions only, a mode's included — never a property key.
     const ctx = aliasCompletionContext(text, offset)
     if (ctx) return this.referenceCompletions(document, ctx, text, cancel)
     return undefined
   }
 
   /**
-   * Alias suggestions for a `$value` string or any string inside a composite
-   * value. Candidates are filtered to the type expected at that spot (the
+   * Alias suggestions for a `$value` string, a mode's, or any string inside a
+   * composite value. Candidates are filtered to the type expected at that spot (the
    * token's type, or e.g. `color` for a shadow's `color`), never the token
    * itself, never a cycle. Items carry `{key}` as filter text: VS Code
    * filters by the text between the replace range's start and the cursor,
@@ -127,7 +120,11 @@ class TokenCompletionProvider implements vscode.CompletionItemProvider {
 
     const selfKey = ctx.tokenPath.join(".")
     const want = expectedTypeAt(local.get(selfKey)?.type, ctx.subPath)
-    const candidates = aliasCandidates(all.values(), selfKey, want, all)
+    // In one mode's value, a candidate counts and shows as that mode has it.
+    const lookup = modeLookup(key => all.get(key), ctx.mode)
+    const candidates = aliasCandidates(all.values(), selfKey, want, {
+      get: lookup,
+    })
 
     const inString = ctx.inString
     const range =
@@ -138,7 +135,6 @@ class TokenCompletionProvider implements vscode.CompletionItemProvider {
           )
         : undefined
 
-    const lookup = (key: string) => all.get(key)
     return candidates.map(t => {
       const key = t.path.join(".")
       // A path this document defines is its own, whichever file won the index.
@@ -148,7 +144,10 @@ class TokenCompletionProvider implements vscode.CompletionItemProvider {
           ? vscode.workspace.asRelativePath(hit.uri)
           : ""
       const type = t.resolvedType ?? t.type
-      const shown = t.resolvedValue ?? resolveValue(t.value, lookup)
+      const shown =
+        ctx.mode === undefined
+          ? (t.resolvedValue ?? resolveValue(t.value, lookup))
+          : resolveValue(`{${key}}`, lookup)
       const hex = type === "color" ? toHex(shown) : null
       const insert = inString ? `{${key}}` : `"{${key}}"`
       const item = new vscode.CompletionItem(
@@ -191,7 +190,7 @@ class TokenHoverProvider implements vscode.HoverProvider {
       ? new Map([...local].filter(([key]) => scope(key)))
       : local
 
-    // If the cursor is on a token reference inside a $value context, show hover
+    // If the cursor is on a token reference inside a value, show hover
     // for the *referenced* token rather than the defining token at this location.
     const refTarget = tokenReferenceAtOffset(text, offset)
     if (refTarget !== undefined) {
@@ -217,7 +216,7 @@ class TokenHoverProvider implements vscode.HoverProvider {
 
     // Default: hover for the defining token whose key is under the cursor.
     const loc = getLocation(text, offset)
-    const path = longestKnownPath(toNodePath(loc.path), local)
+    const path = longestKnownPath(nodePath(loc.path), local)
     if (!path) return
     const token = local.get(path)!
     return buildTokenHover(
@@ -339,7 +338,7 @@ class TokenReferenceProvider implements vscode.ReferenceProvider {
     const at = getLocation(document.getText(), offset).path.slice(
       scope.path.length,
     )
-    const path = longestKnownPath(toNodePath(at), local)
+    const path = longestKnownPath(nodePath(at), local)
     if (!path) return
 
     const locations: vscode.Location[] = []
@@ -349,8 +348,8 @@ class TokenReferenceProvider implements vscode.ReferenceProvider {
       base: Array<string | number> = [],
     ) => {
       for (const t of indexTokens(parseTokens(text)).values()) {
-        // Whole-$value aliases and references nested in composite sub-values.
-        if (collectReferences(t.value).includes(path)) {
+        // In its $value or a mode's, whole or nested in a composite.
+        if (referencesOf(t).includes(path)) {
           const r = memberRange(doc, [...base, ...t.path])
           if (r) locations.push(new vscode.Location(doc.uri, r.selection))
         }
@@ -528,8 +527,8 @@ function referenceStrings(node: Node | undefined, out: Node[] = []): Node[] {
 }
 
 /**
- * `= #0055ff` after each `{reference}` in a `$value`: the value it finally
- * resolves to, local first then the active set's workspace index, as hover
+ * `= #0055ff` after each `{reference}` in a `$value`, or in a mode's value:
+ * what it finally resolves to in that mode, local first then the active set's workspace index, as hover
  * resolves it. An unresolved reference gets nothing; the Problems panel
  * already reports it. The tooltip is the hover card, built only for the hint
  * you point at.
@@ -587,12 +586,18 @@ class TokenInlayHintsProvider implements vscode.InlayHintsProvider {
         ? new Map([...local].filter(([key]) => scope(key)))
         : local
       const lookup = (key: string) => live.get(key) ?? ws.get(key)?.token
-      for (const token of local.values()) {
-        const valueNode = findNodeAtLocation(root, [...token.path, "$value"])
+      const values = [...local.values()].flatMap(token =>
+        tokenValues(token).map(value => ({ token, ...value })),
+      )
+      for (const { token, mode, path } of values) {
+        // A token written as `$ref` alone has no value node, and no `{reference}`.
+        const valueNode = path.length
+          ? findNodeAtLocation(root, [...token.path, ...path])
+          : undefined
         for (const node of referenceStrings(valueNode)) {
           const at = fragment.offset + node.offset + node.length
           if (at < start || at > end) continue
-          const resolved = resolveValue(node.value, lookup)
+          const resolved = resolveValue(node.value, modeLookup(lookup, mode))
           if (isReference(resolved)) continue // dangling or a cycle
           const key = referenceTarget(node.value)!
           const target = lookup(key)!

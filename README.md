@@ -71,6 +71,7 @@ When the same token path lives in several files (a light and a dark theme, two b
 
 - A [DTCG resolver](https://www.designtokens.org/tr/2025.10/resolver/) file (`*.resolver.json`) adds each of its resolutions to the picker, such as _theme: dark_. Sources can be whole files, fragments like `theme.tokens.json#/dark`, or inline tokens. The resolver file is validated too.
 - Tokens Studio `$themes` show up in the same picker.
+- Values written per mode inside a token, `"$extensions": { "mode": { "light": …, "dark": … } }`, are read like `$value`: rename and find references follow their references, and a broken one is a problem on that mode.
 
 The active set is remembered per workspace and never written to the repo.
 
