@@ -5,7 +5,8 @@ date: 2026-11-09
 
 # ADR-004: Open VSX is published by trusted publishing, not a stored token
 
-Implemented by [#87](https://github.com/chrisgriffin/token-atlas/issues/87).
+Implemented by [#87](https://github.com/chrisgriffin/token-atlas/issues/87)
+and [#143](https://github.com/chrisgriffin/token-atlas/issues/143).
 
 ## Context
 
@@ -26,8 +27,10 @@ the `OVSX_PAT` question are tracked in chrisgriffin/ops#2002.
 - `create-github-release.yml` grants `id-token: write` beside
   `contents: write`, with a comment saying why, so Open VSX publishes by
   trusted publishing.
-- The stub keeps passing `OVSX_PAT` by name; if the secret is ever set, the
-  shared workflow prefers it.
+- The stub does not pass `OVSX_PAT`. The shared workflow prefers a stored
+  token over trusted publishing, so passing it let a secret set later replace
+  this route without a change here, as the v1.1.2 release did.
+  `test/ci/workflow-stubs.test.ts` pins that it is absent.
 - `test/ci/workflow-stub-guards.test.ts` pins the grant, and pins that it is
   the only permission added.
 

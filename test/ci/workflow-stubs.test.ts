@@ -62,14 +62,15 @@ describe("release-pr.yml — trigger stub", () => {
 })
 
 describe("create-github-release.yml — trigger stub", () => {
-  it("passes both registry tokens by name: VSCE_PAT for the Marketplace, OVSX_PAT for Open VSX", () => {
+  it("#143 passes only VSCE_PAT, so a stored Open VSX token cannot replace trusted publishing", () => {
     const text = wf("create-github-release")
     expect(text).toContain(
       "uses: chrisgriffin/workflows/.github/workflows/_reusable-create-github-release.yml@develop",
     )
-    expect(text).toMatch(
-      /^ {4}secrets:\n {6}VSCE_PAT: \$\{\{ secrets\.VSCE_PAT \}\}\n {6}OVSX_PAT: \$\{\{ secrets\.OVSX_PAT \}\}$/m,
-    )
+    expect(secretsBlock(text)).toEqual([
+      "      VSCE_PAT: ${{ secrets.VSCE_PAT }}",
+    ])
+    expect(text).not.toContain("OVSX_PAT")
     expect(text).not.toContain("secrets: inherit")
   })
 })
