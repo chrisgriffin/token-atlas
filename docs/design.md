@@ -12,13 +12,13 @@ This is the design document behind Token Atlas — the scope, layered architectu
 
 - A VS Code extension that edits `.tokens` / `.tokens.json` files.
 - Full DTCG 2025.10 support: all token types (primitive + composite), aliasing, the modern color model, and round-trip preservation of `$extensions`, `$description`, `$deprecated`.
-- Token files written for Figma's variable importer, one per theme, with every token Figma cannot hold listed by name.
+- Sync with Figma variables, through files ([how](./figma.md)). Token files are written for Figma's importer, one per theme, with every token Figma cannot hold listed by name. What a designer changes comes back from Figma's export as edits, shown before they are written.
 - A rich visual UI (color pickers, type-specific editors, group/category tree, alias picker) **and** direct JSON editing, kept in sync.
 
 **Out of scope (this exercise)**
 
 - Any standalone / desktop / web-app surface.
-- A Figma plugin, or any network call to Figma. Tokens reach Figma as files its own importer reads ([how](./figma.md)).
+- A Figma plugin, or any network call to Figma.
 - Token transformation/build output (Style Dictionary-style codegen). Could be a later add-on, noted but not designed here.
 
 **Why VS Code:** tokens live next to code, in git, editable with normal diffs and PRs — no subscription, no plugin sandbox. Everything below is biased toward protecting that: **clean, minimal git diffs** are a first-class requirement, not an afterthought.
@@ -110,8 +110,10 @@ landed in the document),
 identifiers in CSS/Sass/Less/JS/TS, matching via `src/core/exportNames.ts`,
 and an inlay hint with the resolved value after each `var(--token)` in
 CSS/Sass/Less, labelled by `src/core/inlay.ts`),
-`figma.ts` (the Write Files for Figma command: reads the workspace, asks
-`src/core/figma.ts` for the files and the report, and writes the files),
+`figma.ts` (the Write Files for Figma and Bring Changes Back from Figma
+commands: reads the workspace, asks `src/core/figma.ts` for the files or
+`src/core/fromFigma.ts` for the changes, and writes the files or the changes
+left ticked in a list),
 `hardcodedValues.ts` (the opt-in `tokenAtlas.hardcodedValues` check: a
 stylesheet literal equal to a token, with a replace quick fix, matching via
 `src/core/hardcoded.ts`),

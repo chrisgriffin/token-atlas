@@ -301,6 +301,10 @@
         "title": "Token Atlas: Write Files for Figma"
       },
       {
+        "command": "tokenAtlas.readFigmaFiles",
+        "title": "Token Atlas: Bring Changes Back from Figma"
+      },
+      {
         "command": "tokenAtlas.openCurrent",
         "title": "Token Atlas: Open Current File in Token Editor",
         "icon": "$(symbol-color)"

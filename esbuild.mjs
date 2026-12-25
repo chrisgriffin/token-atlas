@@ -109,7 +109,7 @@ function writeCliPackage() {
         name: "token-atlas",
         version,
         description:
-          "Rename a design token across DTCG token files, resolvers and code, and write token files Figma can import.",
+          "Rename a design token across DTCG token files, resolvers and code, and take tokens to Figma variables and back.",
         keywords: ["design tokens", "dtcg", "w3c", "rename", "figma", "cli"],
         license,
         author,

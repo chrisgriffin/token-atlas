@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest"
 import {
   chooseSets,
   classify,
+  editsByFile,
   figmaExport,
   fromFigma,
   ThemeSetError,
@@ -53,10 +54,11 @@ function trip(
     uri => own.find(f => f.uri === uri),
     rootPx,
   )
+  const edits = editsByFile(back)
   const after = Object.fromEntries(
-    [...back.edits].map(([f, list]) => [f.uri, applyEdits(f.text, list)]),
+    [...edits].map(([f, list]) => [f.uri, applyEdits(f.text, list)]),
   )
-  return { ...back, after }
+  return { ...back, edits, after }
 }
 /** The text of one token's value after its variable became `next`. */
 function changed(token: string, next: object, rootPx?: number) {

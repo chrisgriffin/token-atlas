@@ -1,6 +1,6 @@
 # Token Atlas
 
-Design tokens in VS Code. Open a [W3C/DTCG token file](https://www.designtokens.org/tr/2025.10/format/) and it behaves like code: completion, hover, go-to-definition, find references, rename, color swatches, and validation. The same features work on the CSS, Sass, and JS your export tool writes, so `var(--color-brand-primary)` resolves back to the token it came from. A visual table editor is one click away for when you want to scan or bulk-edit. Your tokens stay in git as plain JSON with one-line diffs, and go to Figma as files its own importer reads. There is nothing to subscribe to.
+Design tokens in VS Code. Open a [W3C/DTCG token file](https://www.designtokens.org/tr/2025.10/format/) and it behaves like code: completion, hover, go-to-definition, find references, rename, color swatches, and validation. The same features work on the CSS, Sass, and JS your export tool writes, so `var(--color-brand-primary)` resolves back to the token it came from. A visual table editor is one click away for when you want to scan or bulk-edit. Your tokens stay in git as plain JSON with one-line diffs, and go to Figma and back as files, with no plugin. There is nothing to subscribe to.
 
 ![Hovering an alias in a token file shows the resolved color, its hex and OKLCH values, and WCAG contrast against white and black](media/editor-hover.png)
 
@@ -95,13 +95,15 @@ Packages are read-only: their files stay out of the _Design Tokens_ view, and re
 
 ### In Figma
 
-**Write Files for Figma** turns your tokens into files that Figma's own variable importer reads, one per theme, with aliases kept. Drop them on a collection and each file becomes a mode. A token Figma cannot hold, such as a shadow, is listed by name with the reason. No plugin is involved, and the same job runs as a [command](docs/command-line.md#write-files-for-figma) in a terminal.
+**Write Files for Figma** turns your tokens into files that Figma's own variable importer reads, one per theme, with aliases kept. Drop them on a collection and each file becomes a mode. A token Figma cannot hold, such as a shadow, is listed by name with the reason. Both this and the way back run as a [command](docs/command-line.md) in a terminal too.
 
-What becomes a theme, and what each type becomes: [Tokens in Figma](docs/figma.md).
+**Bring Changes Back from Figma** compares what Figma exported with your token files and lists each change: `space.4  16px → 18px`. The ones you keep are written as one-line edits, in the unit and color space the file already uses.
+
+What becomes a theme, what each type becomes, and both trips step by step: [Tokens in Figma](docs/figma.md).
 
 ## Commands
 
-Eight commands in the Command Palette. The last four need `tokenAtlas.deprecationWorkflow` on, and also sit in a token file's right-click menu, acting on the token under the cursor, and in the visual editor's, acting on the row clicked:
+Nine commands in the Command Palette. The last four need `tokenAtlas.deprecationWorkflow` on, and also sit in a token file's right-click menu, acting on the token under the cursor, and in the visual editor's, acting on the row clicked:
 
 | Command                                                | What it does                                                                         |
 | ------------------------------------------------------ | ------------------------------------------------------------------------------------ |
@@ -109,6 +111,7 @@ Eight commands in the Command Palette. The last four need `tokenAtlas.deprecatio
 | `Token Atlas: Open Current File in Token Editor`       | Opens the active token file as a table.                                              |
 | `Token Atlas: Choose Active Token Files`               | The same picker the status bar opens.                                                |
 | `Token Atlas: Write Files for Figma`                   | Writes the tokens as files Figma's variable importer reads, one per theme.           |
+| `Token Atlas: Bring Changes Back from Figma`           | Lists what changed in the files Figma exported, and writes the changes you keep.     |
 | `Token Atlas: Deprecate Token…`                        | Asks for a reason and a replacement, and writes them into the token's `$deprecated`. |
 | `Token Atlas: Find Remaining Uses of Deprecated Token` | Lists every use left across the workspace, opened files or not.                      |
 | `Token Atlas: Remove Deprecated Token`                 | Deletes it, first saying how many uses remain if any do.                             |

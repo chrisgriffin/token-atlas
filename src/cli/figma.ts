@@ -16,6 +16,7 @@ import {
   chooseSets,
   describeFigmaExport,
   describeFigmaReturn,
+  editsByFile,
   figmaExport,
   figmaInto,
   fromFigma,
@@ -96,7 +97,8 @@ export function fromFigmaFiles(args: FromFigmaArgs, root: string): string {
     path => (isInstalled(`/${path}`) ? undefined : file(path)),
     settings.rootFontSize,
   )
-  const { edits, ...rest } = result
+  const edits = editsByFile(result)
+  const { changes, skipped, notes } = result
   if (args.write)
     writeFiles(
       root,
@@ -104,7 +106,7 @@ export function fromFigmaFiles(args: FromFigmaArgs, root: string): string {
     )
   if (args.json) {
     const files = [...edits.keys()].map(f => f.uri)
-    return `${JSON.stringify({ written: args.write, files, ...rest }, null, 2)}\n`
+    return `${JSON.stringify({ written: args.write, files, changes, skipped, notes }, null, 2)}\n`
   }
   return [
     describeFigmaReturn(result, args.write),

@@ -1,12 +1,12 @@
 # The token-atlas command
 
-`token-atlas` does in a terminal, a script or a CI job what the [Token Atlas](https://github.com/chrisgriffin/token-atlas) extension does in VS Code, for two jobs: [renaming a token](#rename-a-token), and [writing files for Figma](#write-files-for-figma).
+`token-atlas` does in a terminal, a script or a CI job what the [Token Atlas](https://github.com/chrisgriffin/token-atlas) extension does in VS Code, for three jobs: [renaming a token](#rename-a-token), [writing files for Figma](#write-files-for-figma) and [bringing changes back from it](#bring-changes-back-from-figma).
 
 It needs Node 20.17 or newer. Each [release](https://github.com/chrisgriffin/token-atlas/releases) carries it as one file with no dependencies. A CI job should name a version in place of `latest/download`, such as `download/v1.2.0`, so a release never changes what it runs.
 
 It reads every JSON or `.tokens` file under the folder that holds tokens, less build output and `node_modules`. The folder's `.vscode/settings.json` changes that with `tokenAtlas.include` and `tokenAtlas.exclude`, so the command and the editor agree. Links to other folders are not followed. It also reads the packages `tokenAtlas.packages` names, never writes to them, and stops if one is not installed.
 
-Both jobs take these options:
+Every job takes these options:
 
 | Option           | What it does                                              |
 | ---------------- | --------------------------------------------------------- |
@@ -72,3 +72,30 @@ Written with a difference, 1 token:
 Name token files or a resolver after `to-figma` to write from those only. `--out <folder>` writes somewhere other than `dist/figma`, as `tokenAtlas.figmaFolder` does for every run.
 
 What makes a theme, what each type becomes and how to bring the files in: [Tokens in Figma](https://github.com/chrisgriffin/token-atlas/blob/develop/docs/figma.md).
+
+## Bring changes back from Figma
+
+```bash
+npx --yes https://github.com/chrisgriffin/token-atlas/releases/latest/download/token-atlas-cli.tgz from-figma ~/Downloads/Tokens
+```
+
+```
+Changed in Figma, 2 tokens:
+  space.4          16px → 18px
+  color.bg.canvas  {color.neutral.950} → {color.neutral.900} in dark
+
+Not brought back, 1 token:
+  color.brand-new  no token file has it
+
+tokens/space.json:34
+-         "value": 16,
++         "value": 18,
+
+tokens/color.json:10
+-             "dark": "{color.neutral.950}"
++             "dark": "{color.neutral.900}"
+
+Nothing is written yet. Run it again with --write to write these changes.
+```
+
+Give it the files Figma exported, or a folder of them. `--write` writes the changes. If you named files for `to-figma`, name the same ones here, each with `--tokens <file>`. With `--json` the result is `written`, `files`, `changes`, `skipped` and `notes`.

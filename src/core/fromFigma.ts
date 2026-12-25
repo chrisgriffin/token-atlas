@@ -39,8 +39,14 @@ interface FigmaChange {
   change: string
 }
 
+interface FileEdit<F> {
+  file: F
+  edit: Edit
+}
+
 export interface FigmaReturn<F> {
-  edits: Map<F, Edit[]>
+  /** The edits that write each token's change. */
+  edits: Map<string, FileEdit<F>[]>
   changes: FigmaChange[]
   /** Changes that cannot be written, and why. */
   skipped: { token: string; reason: string }[]
@@ -93,7 +99,7 @@ export function fromFigma<F extends { text: string }>(
           : "no token file has it",
       )
 
-  const edits = new Map<F, Edit[]>()
+  const edits: FigmaReturn<F>["edits"] = new Map()
   for (const [name, key] of names) {
     if (!inFigma.has(name)) {
       skipped.add(key, "not in the export")
@@ -122,8 +128,7 @@ export function fromFigma<F extends { text: string }>(
       skipped.add(key, refusal.reason)
       continue
     }
-    for (const { file, edit } of planned as Written<F>[])
-      edits.set(file, [...(edits.get(file) ?? []), edit])
+    edits.set(key, planned as FileEdit<F>[])
     for (const [theme, text] of said) changes.add(key, text, theme)
   }
   return {
@@ -132,6 +137,18 @@ export function fromFigma<F extends { text: string }>(
     skipped: skipped.rows(reason => ({ reason })),
     notes,
   }
+}
+
+/** The edits file by file: of every token's change, or those of `tokens`. */
+export function editsByFile<F>(
+  { edits }: FigmaReturn<F>,
+  tokens: Iterable<string> = edits.keys(),
+): Map<F, Edit[]> {
+  const files = new Map<F, Edit[]>()
+  for (const token of tokens)
+    for (const { file, edit } of edits.get(token)!)
+      files.set(file, [...(files.get(file) ?? []), edit])
+  return files
 }
 
 /** What changed, then what could not be written, in words. */
@@ -381,16 +398,11 @@ function writesFor(
   return writes
 }
 
-interface Written<F> {
-  file: F
-  edit: Edit
-}
-
 /** The one edit that makes `place` hold its writes, or why there is none. */
 function write<F extends { text: string }>(
   { token, writes, torn, changed, others }: Place,
   source: (path: string) => F | undefined,
-): Written<F> | { reason: string } {
+): FileEdit<F> | { reason: string } {
   const [, path, pointer] = /^(.*?)(?:#(\/.*))?$/s.exec(token.sourceFile!)!
   if (torn)
     return {

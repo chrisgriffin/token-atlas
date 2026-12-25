@@ -14,7 +14,7 @@ A designer changes variables in Figma and exports them. A command compares the e
 - FR-004: a change is written where the theme's value is: the mode's entry in the token, its `$value`, or the theme's own file. `$value` follows the mode that stood in for it. A token with no entry for a mode gets one when only that mode changed.
 - FR-005: a new value keeps the form the token has: its color space, `rem` or `px`, `ms` or `s`, the rest of a font list, a string written before 2025.10. An alias is written as a reference, `{group.token}` or a `$ref`.
 - FR-006: an edit replaces only the parts of a value that differ. Everything else in the file keeps its bytes.
-- FR-007: nothing is written until it has been shown. The command shows the lines and writes them only with `--write`. The editor opens them in VS Code's refactor preview, where each can be left out.
+- FR-007: nothing is written until it has been shown. The command shows the lines and writes them only with `--write`. The editor lists them, each with its old and new value, all ticked, and writes the ones left ticked.
 - FR-008: listed by name with the reason, and not written: a variable no token file has, a token that is no longer in Figma, an alias to a variable no file has, a value of another type, a token an installed package defines or that only `$extends` gives, and a change in one theme to a token that one file holds for several.
 - FR-009: `--tokens <file>`, once per file, names the token files or the resolver the variables were written from.
 

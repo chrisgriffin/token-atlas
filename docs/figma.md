@@ -1,6 +1,6 @@
 # Tokens in Figma
 
-Token Atlas writes your tokens as files that Figma's own variable importer reads: one file per theme, which becomes one mode. No plugin is involved. Figma's import needs a Professional, Organization, Enterprise, Education or Government plan.
+Token Atlas writes your tokens as files that Figma's own variable importer reads, one file per theme, which becomes one mode. It brings back what a designer changes there, from the files Figma exports. No plugin is involved. Figma's import and export need a Professional, Organization, Enterprise, Education or Government plan.
 
 ## Bring tokens into Figma
 
@@ -10,6 +10,20 @@ Token Atlas writes your tokens as files that Figma's own variable importer reads
 Later, write the files again and use **Import mode** on each mode of the collection. Figma updates the variables whose name and type match.
 
 The command replaces only files that Figma or an earlier run wrote. If your folder for them is not under `dist`, `build` or `out`, add it to `tokenAtlas.exclude`, or the editor reads them as tokens.
+
+## Bring changes back
+
+1. In Figma, right-click the collection, choose **Export modes**, and unpack the download if it is a `.zip`. **Export mode** on one mode works too.
+2. Run **Token Atlas: Bring Changes Back from Figma** and choose the folder or the files, or run [`token-atlas from-figma`](./command-line.md#bring-changes-back-from-figma).
+3. Read the list: each token with what it was and what it is in Figma. Untick a change to leave it out. In a terminal, `--write` writes them all.
+
+The export is compared with your token files as they are now, so a token changed in both places shows the value from Figma as the change.
+
+- **A value keeps its form.** A size in `rem` stays in `rem`, a color stays in its color space, and a font list keeps the fonts after the first. Only the part that differs is rewritten.
+- **A change goes where its theme is:** the mode inside the token, or the theme's own file. When `$value` and a mode held the same value, both follow.
+- **What cannot be written is listed** with the reason: a new variable, one missing from the export, a token of an installed package, or a change in one theme to a token that one file holds for several.
+
+Keep the modes' names in Figma, since that is how an exported file finds its theme.
 
 ## What becomes a theme
 

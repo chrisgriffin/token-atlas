@@ -646,6 +646,8 @@ export const window = {
   showWorkspaceFolderPick: async (_options?: unknown) =>
     undefined as { uri: Uri } | undefined,
   /** Cancelled unless a test spies on it. */
+  showOpenDialog: async (_options?: unknown) => undefined as Uri[] | undefined,
+  /** Cancelled unless a test spies on it. */
   showSaveDialog: async (_options?: unknown) => undefined as Uri | undefined,
   showInformationMessage: show,
   async showTextDocument(doc: { uri: Uri }, options?: unknown) {

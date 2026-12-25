@@ -8,7 +8,7 @@ What a token should hold afterward is decided for all its themes at once, and th
 
 Edits come from a new function in `serialize.ts` that walks an old and a new value together and replaces the leaves that differ. Each token's edits become one, inside that token.
 
-The command line shows the lines as `rename --dry-run` does. The editor passes the edit to VS Code with `needsConfirmation`, which opens the refactor preview, so there is no review screen to build.
+The command line shows the lines as `rename --dry-run` does. The editor lists the changes in a quick pick, all ticked. VS Code's refactor preview was tried first: it leaves such edits unticked, so Apply writes nothing, and it shows a changed number as the digits that differ.
 
 Not built: adding a token for a new variable, since Figma does not say which file it belongs in; deleting a token, since code may use it; reading the `.zip` Figma makes of several modes, which every system unpacks.
 
@@ -29,7 +29,7 @@ Changes, in `test/core/fromFigma.test.ts`:
 
 Edits, in `test/core/fromFigma.test.ts`: a comment inside the token, a value on one line and on several, CRLF, two tokens beside each other.
 
-Surfaces, in `test/cli/fromFigma.test.ts` and `test/host/fromFigma.test.ts`: shown and not written, `--write`, `--json`, a folder, a file that is not an export, no change, unsaved text, the preview canceled.
+Surfaces, in `test/cli/fromFigma.test.ts` and `test/host/fromFigma.test.ts`: shown and not written, `--write`, `--json`, a folder, a file that is not an export, no change, unsaved text, the list canceled.
 
 ## Surfaces touched
 
