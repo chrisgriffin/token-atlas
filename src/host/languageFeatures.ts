@@ -30,6 +30,7 @@ import {
   referenceTarget,
   referencesOf,
   resolveValue,
+  scopedLookup,
   tokenReferenceAtOffset,
   tokenValues,
   type Fragment,
@@ -116,13 +117,16 @@ class TokenCompletionProvider implements vscode.CompletionItemProvider {
     for (const [key, hit] of ws)
       if (hit.uri.toString() !== here) external.set(key, hit.token)
     const model = parseTokens(text)
-    const local = resolveAliases(model, external, localScopeFor(document.uri))
+    const scope = localScopeFor(document.uri)
+    const local = resolveAliases(model, external, scope)
     const all = new Map<string, TokenNode>([...external, ...local]) // local wins
+    // As the hover resolves: a set the active theme disables satisfies nothing.
+    const live = scopedLookup(local, external, scope)
 
     const selfKey = ctx.tokenPath.join(".")
     const want = expectedTypeAt(local.get(selfKey)?.type, ctx.subPath)
     // In one mode's value, a candidate counts and shows as that mode has it.
-    const lookup = modeLookup(key => all.get(key), ctx.mode)
+    const lookup = modeLookup(live, ctx.mode)
     const candidates = aliasCandidates(all.values(), selfKey, want, {
       get: lookup,
     })

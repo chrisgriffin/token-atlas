@@ -850,6 +850,34 @@ describe("modes", () => {
         $extensions: { mode: { dark: 2 } },
       })
     })
+
+    it("setModeValue edits a mode only a token inherited from another file writes", async () => {
+      stub.disk.set(
+        "/ws/base.tokens.json",
+        JSON.stringify({
+          base: { x: { $value: 1, $extensions: { mode: { dark: 2 } } } },
+        }),
+      )
+      invalidateWorkspaceIndex()
+      const { send, posted, doc } = await openEditor(
+        "/ws/copy.tokens.json",
+        '{ "copy": { "$extends": "{base}" } }',
+      )
+      expect((await modesOf(send, posted))?.contexts).toEqual([
+        "$value",
+        "dark",
+      ])
+      await send({
+        type: "setModeValue",
+        context: "dark",
+        path: ["copy", "x"],
+        value: 3,
+      })
+      expect(json(doc).copy.x).toEqual({
+        $value: 1,
+        $extensions: { mode: { dark: 3 } },
+      })
+    })
   })
 
   it("setModeValue into a file that will not open posts the error", async () => {

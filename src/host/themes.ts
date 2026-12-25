@@ -7,6 +7,7 @@ import * as vscode from "vscode"
 import {
   contextTokens,
   definitionsOf,
+  keysInResolver,
   modeGroup,
   parseResolver,
   resolverFiles,
@@ -35,6 +36,8 @@ interface ResolverThemes {
   uri: vscode.Uri
   /** Every file it draws on, itself included for tokens written inline. */
   files: Set<string>
+  /** The keys a token at `path` in the file `home` has in its contexts. */
+  keys(home: string, path: readonly string[]): string[]
   /** Read on the first call only: each context merges its files again. */
   modifiers(): ModifierThemes[]
 }
@@ -69,6 +72,10 @@ async function readResolvers(): Promise<ResolverThemes[]> {
       {
         uri,
         files: new Set(resolverFiles(resolver).map(at)),
+        keys: (home, path) =>
+          resolverFiles(resolver)
+            .filter(f => at(f) === home)
+            .flatMap(f => keysInResolver(resolver, f, path)),
         modifiers: () =>
           (modifiers ??= resolver.modifiers.map(m => ({
             name: m.name,
@@ -94,7 +101,9 @@ export async function themesOf(
   // One that does not list the file has another token at this path, if any.
   const listed = (await resolvers).filter(r => r.files.has(file))
   const groups = [modeGroup(token, lookup)]
-  for (const { uri, modifiers } of listed)
+  for (const { uri, keys, modifiers } of listed) {
+    // A file a source lists by pointer has its keys there less the pointer.
+    const there = keys(file, token.path)
     for (const { name, contexts } of modifiers())
       groups.push(
         themeGroup(
@@ -102,19 +111,20 @@ export async function themesOf(
             ? `${name}, ${vscode.workspace.asRelativePath(uri)}`
             : name,
           contexts.flatMap(([context, tokens]) => {
-            const there = tokens.get(key)
-            return there
+            const hit = there.map(k => tokens.get(k)).find(t => t)
+            return hit
               ? [
                   {
                     name: context,
-                    value: there.value,
-                    resolved: there.resolvedValue,
+                    value: hit.value,
+                    resolved: hit.resolvedValue,
                   },
                 ]
               : []
           }),
         ),
       )
+  }
   if (!listed.length) {
     const definitions = definitionsOf(ws, key)
     if (definitions.some(d => d.uri.toString() === file))
