@@ -55,5 +55,5 @@ through `release-pr.yml`. Merging it runs steps 4 and 5 above.
 ## Manual steps
 
 1. Merge the `release/next` PR. It tags the release, attaches the `.vsix` to the GitHub Release and publishes it to the Marketplace and Open VSX. Nothing is uploaded by hand while the run is green and its log says the Marketplace publish went through.
-2. If the Marketplace refuses the token, upload that `.vsix` by hand: download `token-atlas-<version>.vsix` from the GitHub Release's assets, open the `chrisgriffinio` publisher's manage page (`https://marketplace.visualstudio.com/manage/publishers/chrisgriffinio`), choose **Update** on Token Atlas: Design Tokens, and upload the file.
+2. If the Marketplace refuses the token, upload that `.vsix` by hand: download `token-atlas-<version>.vsix` from the GitHub Release's assets, open the `chrisgriffinio` publisher's manage page (`https://marketplace.visualstudio.com/manage/publishers/chrisgriffinio`), choose **Update** on Token Atlas: Visual Design Token Editor, and upload the file.
 3. If the token will not be replaced, delete the `VSCE_PAT` secret under the repo's **Settings → Secrets and variables → Actions**. The run then skips the Marketplace with a notice and stays green, and step 2 is owed on every release.
