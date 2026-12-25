@@ -50,6 +50,17 @@ describe("legacy $value quick fix", () => {
     ).toEqual([])
   })
 
+  it("offers nothing in an installed package's file", () => {
+    const { doc } = stub.openDocument(
+      "/ws/node_modules/acme/a.tokens.json",
+      TWO,
+    )
+    const inA = TWO.indexOf("#ff0000")
+    expect(
+      provider.provideCodeActions(doc, at(inA), { diagnostics: [] }),
+    ).toEqual([])
+  })
+
   it("converts the value under the cursor, and every one in the file", async () => {
     const { doc } = stub.openDocument("/ws/a.tokens.json", TWO)
     const inA = TWO.indexOf("#ff0000")

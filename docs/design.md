@@ -120,7 +120,9 @@ hints with each alias's resolved value, labelled by `src/core/inlay.ts`),
 `newTokenFile.ts` (the New Token File command: writes an empty
 `<name>.tokens.json` and opens it),
 `packages.ts` (the token files of the installed packages
-`tokenAtlas.packages` names, read into the index and nowhere else),
+`tokenAtlas.packages` names, read into the index and nowhere else; its
+`refusePackageEdit` is how the visual editor and the deprecation commands
+decline to write to one, as each quick fix and the color picker do),
 `rename.ts` (F2 and the visual editor share its workspace-wide rename, whose
 edits `core/rename.ts` works out: the references, and the token's
 CSS/Sass/Less/JS/TS usages from `codeUsages.ts`, skipping generated files; with `tokenAtlas.deprecationWorkflow` on it keeps the old

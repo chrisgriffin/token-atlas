@@ -299,6 +299,15 @@ describe("edit intents", () => {
     expect(json(doc).color.ink.$value).toBe("#111111")
   })
 
+  it("writes nothing to an installed package's file, and says so", async () => {
+    const { send, doc } = await openEditor("/ws/node_modules/acme/t.json")
+    await send({ type: "setValue", path: ["color", "ink"], value: "#111111" })
+    expect(doc.getText()).toBe(TOKENS)
+    expect(stub.shown).toContain(
+      "node_modules/acme/t.json is in an installed package, so Token Atlas does not edit it.",
+    )
+  })
+
   it("setDescription writes a description, and an empty one removes it", async () => {
     const { send, doc } = await openEditor()
     await send({

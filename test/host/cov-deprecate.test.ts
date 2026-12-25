@@ -240,6 +240,31 @@ describe("with the deprecation workflow off", () => {
   })
 })
 
+describe("in an installed package", () => {
+  const PKG = "/ws/node_modules/acme/colors.tokens.json"
+  const refused = `node_modules/acme/colors.tokens.json is in an installed package, so Token Atlas does not edit it.`
+
+  it("deprecate and remove write nothing, and say why", async () => {
+    stub.disk.set(PKG, TOKENS)
+    stub.prompts.inputAnswer = "Too dark."
+    expect(await run("deprecateToken", row(PKG, ["color", "ink"]))).toBe(false)
+    expect(await run("removeDeprecatedToken", row(PKG, ["color", "old"]))).toBe(
+      false,
+    )
+    expect(stub.shown).toEqual([refused, refused])
+    expect(stub.disk.get(PKG)).toBe(TOKENS)
+  })
+
+  it("the quick fix is not offered in one of its code files", async () => {
+    openAll()
+    const doc = codeDoc("/ws/node_modules/acme/a.scss", SCSS_TEXT)
+    const at = span(doc, "$color-old;")
+    expect(
+      await fixes.provideCodeActions(doc, at, { diagnostics: [hint(at)] }),
+    ).toEqual([])
+  })
+})
+
 describe("Deprecate Token…", () => {
   it("asks for a reason and a replacement, and writes both", async () => {
     const { colors } = openAll()

@@ -45,10 +45,7 @@ import { colorBrand } from "./tokens"
 </style>
 `
 
-const live = { isCancellationRequested: false }
-type Fn = (...args: unknown[]) => Promise<unknown>
-const provider = (kind: string) =>
-  stub.providers.find(p => p.kind === kind)!.provider as Record<string, Fn>
+const { live, provider } = stub
 
 let context: { subscriptions: Array<{ dispose(): unknown }> }
 beforeEach(() => {
@@ -193,11 +190,11 @@ describe("in a component file", () => {
   it("a hardcoded value in a style block is replaced in that block's language", async () => {
     stub.settings.global.hardcodedValues = "warning"
     const register = vi.spyOn(
-      stub.languages as unknown as Record<string, Fn>,
+      stub.languages as unknown as Record<string, stub.ProviderFn>,
       "registerCodeActionsProvider",
     )
     registerHardcodedValues(context as never)
-    const fixes = register.mock.calls[0][1] as Record<string, Fn>
+    const fixes = register.mock.calls[0][1] as Record<string, stub.ProviderFn>
     const document = { ...doc(), isClosed: false }
     stub.workspace.textDocuments.push(document as never)
     stub.emit("onDidOpenTextDocument", document)

@@ -157,6 +157,28 @@ describe("finding a package", () => {
     expect(await files()).toEqual([`${HOME}/dist/meta.json`, TOKENS])
   })
 
+  it("counts a package it cannot read as not found, and a failed search as none nested", async () => {
+    list("@acme/tokens")
+    const { readDirectory } = stub.workspace.fs
+    const reads = vi
+      .spyOn(stub.workspace.fs, "readDirectory")
+      .mockRejectedValue(new Error("EACCES"))
+    expect(await files()).toEqual([])
+    reads.mockImplementation(readDirectory)
+    const { findFiles } = stub.workspace
+    vi.spyOn(stub.workspace, "findFiles").mockImplementation(
+      async (include, exclude) => {
+        if (
+          typeof include !== "string" &&
+          include.pattern === "**/package.json"
+        )
+          throw new Error("Canceled")
+        return findFiles(include, exclude)
+      },
+    )
+    expect(await files()).toEqual([`${HOME}/dist/meta.json`, TOKENS])
+  })
+
   it("reads none in a window with no folder open", async () => {
     list("@acme/tokens")
     stub.workspace.workspaceFolders = undefined
@@ -219,6 +241,44 @@ describe("its tokens in the index", () => {
     expect(await hit("acme.brand")).toBeUndefined()
   })
 
+  it("are read again after a scan that failed", async () => {
+    list("@acme/tokens")
+    stub.emit("onDidChangeWorkspaceFolders")
+    const { getConfiguration } = stub.workspace
+    const config = vi
+      .spyOn(stub.workspace, "getConfiguration")
+      .mockImplementation((section, scope) => {
+        const real = getConfiguration(section, scope)
+        return Object.assign(Object.create(real), {
+          get: (key: string) => {
+            if (key === "packages") throw new Error("gone")
+            return real.get(key)
+          },
+        })
+      })
+    await expect(buildWorkspaceIndex()).rejects.toThrow("gone")
+    config.mockImplementation(getConfiguration)
+    expect((await hit("acme.brand"))!.token.resolvedValue).toBe("#0055ff")
+  })
+
+  it("watch for an install in each folder above the workspace, as they are searched", () => {
+    const made = vi.spyOn(stub.workspace, "createFileSystemWatcher")
+    list("@acme/gone")
+    const watched = made.mock.calls.map(call => {
+      const { baseUri, pattern } = (
+        call as unknown[]
+      )[0] as stub.RelativePattern
+      return `${baseUri.path} ${pattern}`
+    })
+    const INSTALLED =
+      "{.package-lock.json,.modules.yaml,.yarn-state.yml,.yarn-integrity}"
+    expect(watched.slice(0, 3)).toEqual([
+      `/repo/app **/node_modules/${INSTALLED}`,
+      `/repo/node_modules ${INSTALLED}`,
+      `/node_modules ${INSTALLED}`,
+    ])
+  })
+
   it("are read again when an install ends, and only while one is listed", async () => {
     const install = () =>
       stub.emit(
@@ -236,14 +296,11 @@ describe("its tokens in the index", () => {
   it("reach code: a hover on the exported name, landing in the package", async () => {
     list("@acme/tokens")
     registerExportFeatures(context as never)
-    const { provider } = stub.providers.find(p => p.kind === "definition")!
     const text = "a { color: var(--acme-brand) }"
     const doc = stub.codeDocument(text, "css", "/repo/app/a.css")
-    const target = await (
-      provider as { provideDefinition: (...a: unknown[]) => Promise<never> }
-    ).provideDefinition(doc, doc.positionAt(text.indexOf("--acme")), {
-      isCancellationRequested: false,
-    })
+    const target = await stub
+      .provider("definition")
+      .provideDefinition(doc, doc.positionAt(text.indexOf("--acme")), stub.live)
     expect((target as { uri: stub.Uri }).uri.path).toBe(TOKENS)
   })
 })

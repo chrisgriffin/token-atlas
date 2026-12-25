@@ -126,6 +126,15 @@ describe("the picker", () => {
     return { out, range }
   }
 
+  it("writes nothing back to an installed package's file", () => {
+    const text = JSON.stringify({ c: { $type: "color", $value: "#ff0000" } })
+    const out = provider.provideColorPresentations(new stub.Color(0, 1, 0, 1), {
+      document: doc(text, "/ws/node_modules/acme/colors.json"),
+      range: rangeOf(text, '"#ff0000"'),
+    })
+    expect(out).toEqual([])
+  })
+
   it("writes a hex string back over a hex string", () => {
     const text = JSON.stringify({ c: { $type: "color", $value: "#ff0000" } })
     const { out, range } = present(

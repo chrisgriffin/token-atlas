@@ -395,6 +395,13 @@ function provide(
   return { dispose: () => {} }
 }
 
+/** A cancellation token never cancelled. */
+export const live = { isCancellationRequested: false }
+export type ProviderFn = (...args: unknown[]) => Promise<unknown>
+/** The first provider of `kind` registered, its methods callable as VS Code would. */
+export const provider = <T = Record<string, ProviderFn>>(kind: string): T =>
+  providers.find(p => p.kind === kind)!.provider as T
+
 /** Every color provider registered, so a test can ask it for swatches. */
 export const colorProviders: unknown[] = []
 

@@ -15,7 +15,7 @@ import {
   getNodePath,
   parseTree,
 } from "jsonc-parser"
-import { computeSetEdits, parseTokens } from "../core"
+import { computeSetEdits, isInstalled, parseTokens } from "../core"
 import { fromRgba01, rgba01ToHex, toRgba01 } from "../core/color"
 import { isTokenDocument } from "./workspaceIndex"
 
@@ -71,6 +71,7 @@ class TokenColorProvider implements vscode.DocumentColorProvider {
     color: vscode.Color,
     context: { document: vscode.TextDocument; range: vscode.Range },
   ): vscode.ProviderResult<vscode.ColorPresentation[]> {
+    if (isInstalled(context.document.uri.path)) return [] // read, never edited
     const original = context.document.getText(context.range)
     const rgba = { r: color.red, g: color.green, b: color.blue, a: color.alpha }
 

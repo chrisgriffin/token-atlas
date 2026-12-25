@@ -11,6 +11,7 @@
 import * as vscode from "vscode"
 import {
   findLiterals,
+  isInstalled,
   indexTokenValues,
   languageAt,
   matchingTokens,
@@ -213,6 +214,7 @@ class ReplaceWithToken implements vscode.CodeActionProvider {
     _range: vscode.Range,
     context: vscode.CodeActionContext,
   ): vscode.CodeAction[] {
+    if (isInstalled(document.uri.path)) return []
     const entries = found.get(document.uri.toString()) ?? []
     const actions: vscode.CodeAction[] = []
     for (const diagnostic of context.diagnostics) {

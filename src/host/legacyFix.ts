@@ -4,7 +4,7 @@
  * `src/core/legacy.ts`'s, applied as ranged `WorkspaceEdit`s (invariant 1).
  */
 import * as vscode from "vscode"
-import { computeLegacyFixes, type LegacyFix } from "../core"
+import { computeLegacyFixes, isInstalled, type LegacyFix } from "../core"
 import { TOKEN_SELECTOR, isTokenDocument } from "./workspaceIndex"
 
 class LegacyFixProvider implements vscode.CodeActionProvider {
@@ -15,7 +15,7 @@ class LegacyFixProvider implements vscode.CodeActionProvider {
     range: vscode.Range,
     context: vscode.CodeActionContext,
   ): vscode.CodeAction[] {
-    if (!isTokenDocument(document)) return []
+    if (!isTokenDocument(document) || isInstalled(document.uri.path)) return []
     const fixes = computeLegacyFixes(document.getText())
     const span = (f: LegacyFix) =>
       new vscode.Range(

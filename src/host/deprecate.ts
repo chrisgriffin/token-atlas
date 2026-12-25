@@ -46,9 +46,11 @@ import {
   type Fragment,
   type TokenDocumentModel,
   type TokenNode,
+  isInstalled,
 } from "../core"
 import { codeUsages } from "./codeUsages"
 import { codeLanguage, CODE_SELECTOR } from "./exportFeatures"
+import { refusePackageEdit } from "./packages"
 import { TokenEditorProvider } from "./tokenEditorProvider"
 import {
   TOKEN_SELECTOR,
@@ -434,6 +436,7 @@ async function deprecate(
     return false
   }
   const { document, fragment } = target
+  if (refusePackageEdit(document.uri)) return false
   const key = target.path.join(".")
   const local = indexTokens(parseTokens(fragment.text))
   const token = local.get(key)!
@@ -526,6 +529,7 @@ async function remove(uri?: unknown, path?: unknown) {
     return false
   }
   const { document, fragment } = target
+  if (refusePackageEdit(document.uri)) return false
   const key = target.path.join(".")
   if (!deprecation(indexTokens(parseTokens(fragment.text)).get(key)!)) {
     void vscode.window.showInformationMessage(
@@ -571,6 +575,7 @@ class ReplacementFixProvider implements vscode.CodeActionProvider {
         d.range.intersection(range),
     )
     if (!hints.length || !deprecationWorkflow()) return []
+    if (isInstalled(document.uri.path)) return []
     const ws = await buildWorkspaceIndex()
     const actions: vscode.CodeAction[] = []
     const offer = (

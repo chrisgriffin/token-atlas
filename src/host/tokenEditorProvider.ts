@@ -56,6 +56,7 @@ import {
   localScopeFor,
   onDidInvalidateWorkspaceIndex,
 } from "./workspaceIndex"
+import { refusePackageEdit } from "./packages"
 import { applyRename } from "./rename"
 
 /** The context a token's own `$value` is, beside modes written inside it. */
@@ -570,7 +571,7 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
     document: vscode.TextDocument,
     edits: Edit[],
   ): Promise<boolean> {
-    if (edits.length === 0) return false
+    if (edits.length === 0 || refusePackageEdit(document.uri)) return false
     const workspaceEdit = new vscode.WorkspaceEdit()
     for (const edit of edits) {
       const start = document.positionAt(edit.offset)

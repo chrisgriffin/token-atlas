@@ -75,7 +75,7 @@ const RESOLVER_TEXT = JSON.stringify({
 const CSS = "/ws/app.scss"
 const CSS_TEXT = "a { color: var(--color-ink); }"
 
-const live = { isCancellationRequested: false }
+const { live } = stub
 const cancelled = { isCancellationRequested: true }
 /** Not cancelled for the first `n` asks, cancelled from then on. */
 const cancelAfter = (n: number) => {
@@ -88,8 +88,7 @@ const cancelAfter = (n: number) => {
 }
 
 type Fn = (...args: unknown[]) => Promise<unknown> | unknown
-const provider = (kind: string) =>
-  stub.providers.find(p => p.kind === kind)!.provider as Record<string, Fn>
+const provider = (kind: string) => stub.provider<Record<string, Fn>>(kind)
 /** The position `delta` characters into the first `needle` of `doc`. */
 const at = (doc: stub.StubDocument, needle: string, delta = 1) => {
   const i = doc.getText().indexOf(needle)

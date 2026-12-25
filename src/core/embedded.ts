@@ -69,10 +69,15 @@ export function languageAt(
 const keep = (text: string, wanted: boolean) =>
   wanted ? text : text.replace(/[^\n]/g, " ")
 
+/**
+ * An HTML name runs to whitespace, `/`, `>` or `=`, not to a word boundary: a
+ * custom element (`script-editor`) or an attribute (`data-lang`) has a hyphen.
+ */
+const NAME_END = String.raw`(?=[\s/>])`
 /** An attribute list up to its tag's `>`, which a quoted or braced value may hold. */
 const ATTRIBUTES = String.raw`(?:"[^"]*"|'[^']*'|\{[^}]*\}|[^>"'{])*`
 const COMMENT_OR_BLOCK = new RegExp(
-  String.raw`<!--[\s\S]*?(?:-->|$)|<(style|script)\b(${ATTRIBUTES})>`,
+  String.raw`<!--[\s\S]*?(?:-->|$)|<(style|script)${NAME_END}(${ATTRIBUTES})>`,
   "gi",
 )
 
@@ -100,7 +105,7 @@ function regionsOf(text: string, languageId: string): Region[] {
       continue
     const start = m.index + whole.length
     markup(start)
-    const close = text.slice(start).search(new RegExp(`</${tag}`, "i"))
+    const close = text.slice(start).search(new RegExp(`</${tag}\\s*>`, "i"))
     const end = close < 0 ? text.length : start + close
     out.push({ start, end, languageId: blockLanguage(tag, attributes) })
     re.lastIndex = at = end
@@ -111,7 +116,7 @@ function regionsOf(text: string, languageId: string): Region[] {
 
 function blockLanguage(tag: string, attributes: string): string | undefined {
   const value = (name: string) =>
-    new RegExp(`\\b${name}\\s*=\\s*["']?([^"'\\s>]+)`, "i")
+    new RegExp(`(?:^|[\\s/])${name}\\s*=\\s*["']?([^"'\\s>]+)`, "i")
       .exec(attributes)?.[1]
       .toLowerCase()
   if (tag.toLowerCase() === "style") {

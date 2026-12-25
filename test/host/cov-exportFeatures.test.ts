@@ -24,7 +24,7 @@ const TOKENS = JSON.stringify({
   misc: { $value: 3 },
 })
 
-const live = { isCancellationRequested: false }
+const { live } = stub
 const cancelled = { isCancellationRequested: true }
 /** Not cancelled when first asked, cancelled from then on. */
 const cancelledLater = () => {
@@ -37,8 +37,7 @@ const cancelledLater = () => {
 }
 
 type Provider = Record<string, (...args: unknown[]) => Promise<unknown>>
-const provider = (kind: string) =>
-  stub.providers.find(p => p.kind === kind)!.provider as Provider
+const provider = (kind: string) => stub.provider<Provider>(kind)
 const at = (text: string, needle: string, delta = 1) =>
   new stub.Position(0, text.indexOf(needle) + delta)
 

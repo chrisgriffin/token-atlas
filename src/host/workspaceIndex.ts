@@ -380,9 +380,11 @@ function scanned(): Promise<Scanned> {
   if (!scanning) {
     const scan = scanWorkspace()
     scanning = scan
-    void scan.then(() => {
+    // Forgotten once settled, either way, so a failed scan is retried.
+    const settle = () => {
       if (scanning === scan) scanning = undefined
-    })
+    }
+    void scan.then(settle, settle)
   }
   return scanning
 }
@@ -544,9 +546,10 @@ export function buildWorkspaceIndex(): Promise<Map<string, IndexedToken>> {
   if (!building) {
     const build = deriveIndex()
     building = build
-    void build.then(() => {
+    const settle = () => {
       if (building === build) building = undefined
-    })
+    }
+    void build.then(settle, settle)
   }
   return building
 }

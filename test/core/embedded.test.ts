@@ -120,6 +120,22 @@ describe("the parts of a file", () => {
     expect(parts(text, "astro")[language]).toBe(content)
   })
 
+  it.each([
+    ["<script-editor><p>Use color.brand</p></script-editor>", undefined],
+    ["<style-guide>a { color: x }</style-guide>", undefined],
+    ['<style data-lang="sass">x</style>', ["css", "x"]],
+    ['<style :lang="sass">x</style>', ["css", "x"]],
+    ["<style/>x</style>", ["css", "x"]],
+    [
+      "<script>a</script-editor>b</script >c",
+      ["typescript", "a</script-editor>b"],
+    ],
+  ])("reads a name with a hyphen as markup, not a block: %s", (text, block) => {
+    const found = parts(text, "html")
+    if (block) expect(found[block[0]]).toBe(block[1])
+    else expect(Object.keys(found)).toEqual([MARKUP])
+  })
+
   it("reads a bound attribute in either quote, and an empty one as nothing", () => {
     const text = `<p :a='colorBrand' v-if="tokens.x" @b="" #c="d" id="e">`
     expect(parts(text, "vue").typescript).toBe("colorBrand tokens.x d")

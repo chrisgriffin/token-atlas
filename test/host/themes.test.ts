@@ -19,7 +19,7 @@ import {
 import { themeResolver } from "../fixtures/resolvers"
 
 const SETS = join(__dirname, "../fixtures/architectures")
-const live = { isCancellationRequested: false }
+const { live } = stub
 
 let context: { subscriptions: Array<{ dispose(): unknown }> }
 beforeEach(() => {
@@ -92,16 +92,15 @@ const completionsAt = async (name: string, at: string) => {
     `/ws/${name}`,
     stub.disk.get(`/ws/${name}`)!,
   )
-  const { provider } = stub.providers.find(p => p.kind === "completion")!
-  const items = await (
-    provider as {
+  const items = await stub
+    .provider<{
       provideCompletionItems(...a: unknown[]): Promise<stub.CompletionItem[]>
-    }
-  ).provideCompletionItems(
-    doc,
-    doc.positionAt(doc.getText().indexOf(at) + 2),
-    live,
-  )
+    }>("completion")
+    .provideCompletionItems(
+      doc,
+      doc.positionAt(doc.getText().indexOf(at) + 2),
+      live,
+    )
   return items.map(i => [i.insertText, i.detail])
 }
 
@@ -314,11 +313,11 @@ describe("themes in the hover (#155)", () => {
     expect(await themesAt("a.json", '"bg"')).toHaveLength(2)
     const text = JSON.stringify({ bg: color("#333333") })
     const { doc } = stub.openDocument("/elsewhere/a.json", text)
-    const hover = await (
-      stub.providers.find(p => p.kind === "hover")!.provider as {
+    const hover = await stub
+      .provider<{
         provideHover(...args: unknown[]): Promise<stub.Hover>
-      }
-    ).provideHover(doc, doc.positionAt(3), live)
+      }>("hover")
+      .provideHover(doc, doc.positionAt(3), live)
     expect(JSON.stringify(hover)).not.toContain("a.json")
   })
 })

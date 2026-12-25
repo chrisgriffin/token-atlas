@@ -116,6 +116,18 @@ describe("hardcoded values", () => {
     ])
   })
 
+  it("offers no fix in an installed package's stylesheet", async () => {
+    stub.settings.global.hardcodedValues = "warning"
+    const path = "/ws/node_modules/acme/site.css"
+    const { doc } = stub.openDocument(path, CSS, "css")
+    await waitFor(() => published(path) !== undefined, "the check")
+    const diags = published(path)!
+    expect(diags).toHaveLength(2)
+    expect(
+      provider.provideCodeActions(doc, diags[1].range, { diagnostics: diags }),
+    ).toEqual([])
+  })
+
   it("is a hint when asked, and offers no fix for a document it never checked", async () => {
     stub.settings.global.hardcodedValues = "hint"
     stub.openDocument("/ws/site.scss", ".a { margin: 20px; }\n", "scss")
