@@ -1,0 +1,46 @@
+# Visual editor decisions
+
+Design choices already made for the visual editor (`src/webview/`). Keep them when you change it.
+
+## The table
+
+- **Rows never nest.** The Design Tokens view on the left does the navigating, so the table stays flat.
+- **One section per group, as in Figma's variables table.** The heading shows the parent path dimmed and the group's own name in full, and sticks under the column header. A row shows only the token's own name.
+- **A group's own tokens come before its subgroups.** Each group then has one heading, so the order can differ from the file's.
+- **Group names keep their own case and can be edited.** They are never uppercased. Clicking a name in a heading opens the group's panel, where it is renamed.
+- **A click anywhere in an editable cell starts the edit.** The text alone is too small a target.
+- **The dropdown arrow in a value cell sits right after the content**, not at the cell's far edge.
+
+## Values and aliases
+
+- **A color you can edit has a color picker**, wherever it appears: a table cell, the detail panel, or a color inside a shadow, border or gradient.
+- **The alias picker shows a swatch and the token's path in monospace.** A token that is not a color gets its type's icon.
+- **No Value and Alias tabs.** The detail panel has one Value section, which shows whichever the token holds.
+- **Color channels show the numbers the file holds.** sRGB red, green and blue stay 0 to 1, not 0 to 255.
+
+## The detail panel
+
+The header is still open to a better design. Until it gets one:
+
+- **Its actions look like buttons, never bare icons.** Without a button's shape they read as loose icons.
+- **Close sits alone in the top right corner, outlined.** It acts on the panel, so it stays out of the token's actions.
+- **No token action sits beside the breadcrumb**, which can grow long. The space under it keeps a short one clear of the buttons.
+- **No color swatch tile in the header.** It does not suit every token type.
+
+## Modes
+
+- **The mode switch is a dropdown, never a segmented control.** There is no telling how many themes a file has.
+- **Side by side, each mode gets a column**, and a cell that holds an alias still shows the alias.
+- **Every mode's cells can be edited**, not only the open file's. An edit never changes the mode beneath it, but an edit to a lower mode changes every mode built on it too, as does an edit to a file another context or a set also lists. A mode with nowhere of its own to write is read-only.
+- **A mode built from several files writes to its last one.** Editing `darkHighContrast` adds an override there and never changes the `dark` file under it.
+- **The component tier has no modes.** A resolver gives mode columns only to a file that is the last whole file of one of its contexts. A file only a set lists gets none from it.
+- **Tokens Studio `$themes` get no mode columns.** They are sets inside one file, not a file per mode.
+
+## Resizing
+
+- **A canceled drag goes back to the width it started from and saves nothing**, for columns and for the panel. The width shown is the width saved.
+
+## Recorded elsewhere
+
+- Editing a token a group inherits: [design.md § 4.3](./design.md#43-aliases--references).
+- The setting behind one mode or side by side: `tokenAtlas.modeView` in the [README](../README.md#settings).
