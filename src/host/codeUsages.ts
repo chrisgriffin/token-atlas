@@ -10,14 +10,13 @@
  */
 import * as vscode from "vscode"
 import {
+  CODE_GLOB,
   scanIdentifiers,
   tokenMatcher,
   type IdentifierOccurrence,
 } from "../core"
 import { LANGUAGES } from "./exportFeatures"
 import { excludeGlobs, readCapped } from "./workspaceIndex"
-
-const CODE_GLOB = "**/*.{css,scss,sass,less,js,jsx,mjs,cjs,ts,tsx,mts,cts}"
 
 export interface CodeUsage {
   location: vscode.Location
@@ -65,6 +64,13 @@ async function scanOf(
   return scan
 }
 
+/** Every code file with its scan, one at a time: a caller may stop early. */
+export async function* codeScans(): AsyncGenerator<
+  [vscode.Uri, Map<string, IdentifierOccurrence[]>]
+> {
+  for (const uri of await codeFiles()) yield [uri, await scanOf(uri)]
+}
+
 /**
  * Every code usage of every token in `keys`, by key. An identifier counts for
  * the token `findTokenForIdentifier` would hover it as, so references agree
@@ -76,9 +82,9 @@ export async function codeUsages(
 ): Promise<Map<string, CodeUsage[]>> {
   const match = tokenMatcher(keys)
   const out = new Map<string, CodeUsage[]>()
-  for (const uri of await codeFiles()) {
+  for await (const [uri, scan] of codeScans()) {
     if (cancel?.isCancellationRequested) break
-    for (const [name, occurrences] of await scanOf(uri)) {
+    for (const [name, occurrences] of scan) {
       const key = match(name)
       if (!key) continue
       const list = out.get(key) ?? []

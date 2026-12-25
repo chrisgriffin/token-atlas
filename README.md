@@ -51,7 +51,7 @@ Token Atlas knows that `--color-brand-primary`, `$color-brand-primary`, `colorBr
 - Find references on a token to see where your code uses it.
 - Swatches on color values and `var(--token) = #3b82f6` hints.
 - Completion when you type `--`, `$`, or `@`, keeping whatever prefix the file already uses.
-- Rename (F2) a token and every alias and code usage follows, as one undo step.
+- Rename (F2) a token and every alias and code usage follows, as one undo step. An agent, a script or a CI job runs the same rename as a [command](docs/rename-command.md).
 
 ![Hovering a CSS custom property shows the token it came from, with the file it is defined in](media/code-hover.png)
 

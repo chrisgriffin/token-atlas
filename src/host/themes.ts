@@ -6,6 +6,7 @@
 import * as vscode from "vscode"
 import {
   contextTokens,
+  definitionsOf,
   modeGroup,
   parseResolver,
   resolverFiles,
@@ -17,7 +18,6 @@ import {
 } from "../core"
 import {
   activeResolution,
-  definitionsOf,
   findResolverFiles,
   findTokenFiles,
   type IndexedToken,

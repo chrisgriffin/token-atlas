@@ -82,7 +82,7 @@ function workflowOff(): boolean {
 }
 
 /** Every token in the workspace index, except those from `uri` — as diagnostics resolves. */
-export function externalFor(
+function externalFor(
   ws: Map<string, IndexedToken>,
   uri?: vscode.Uri,
 ): Map<string, TokenNode> {

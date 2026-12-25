@@ -522,7 +522,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "lint": "eslint .",
-    "package": "vsce package --no-dependencies --githubBranch main",
+    "package": "vsce package --no-dependencies --githubBranch main && mv \"$(npm pack ./dist/cli --silent)\" token-atlas-cli.tgz",
     "vscode:prepublish": "node esbuild.mjs --production"
   },
   "prettier": "@chrisgriffin/config/prettier",
@@ -555,6 +555,7 @@
   "dependencies": {
     "colorjs.io": "^0.5.2",
     "jsonc-parser": "^3.3.1",
+    "minimatch": "^11.0.8",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   }

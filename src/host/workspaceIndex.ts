@@ -12,50 +12,26 @@ import {
   type ParseError,
 } from "jsonc-parser"
 import {
-  expandExtends,
-  hasExtends,
-  indexTokens,
+  buildTokenIndex,
+  classify,
+  DEFAULT_EXCLUDE,
+  DEFAULT_GLOBS,
+  hasTokenExtension,
+  inlineSources,
   looksLikeResolver,
+  looksLikeTokens,
+  MAX_SCAN_BYTES,
   parseResolver,
   parseTokens,
-  inlineSources,
   pointerTarget,
-  type Fragment,
   resolutionSources,
-  resolveTokens,
-  scopedLookup,
-  type Lookup,
+  type Fragment,
   type Resolver,
-  type TokenDocumentModel,
+  type TokenIndexEntry,
   type TokenNode,
 } from "../core"
 
-export interface IndexedToken {
-  token: TokenNode
-  uri: vscode.Uri
-  /**
-   * Where the token's source sits in `uri` when it is not the whole file: a
-   * fragment, or tokens inline in a resolver. Its key is at `[...base, ...path]`.
-   */
-  base?: Array<string | number>
-}
-
-const DEFAULT_GLOBS = ["**/*.json", "**/*.tokens"]
-const DEFAULT_EXCLUDE = [
-  "**/node_modules/**",
-  "**/.git/**",
-  "**/dist/**",
-  "**/build/**",
-  "**/out/**",
-  "**/coverage/**",
-  "**/.next/**",
-  "**/.vscode-test/**",
-  "**/package.json",
-  "**/package-lock.json",
-  "**/tsconfig*.json",
-]
-/** Discovery never reads a file bigger than this from disk: data dumps, not tokens. */
-const MAX_SCAN_BYTES = 2 * 1024 * 1024
+export type IndexedToken = TokenIndexEntry<vscode.Uri>
 
 /**
  * Documents the token language features register for; each provider still
@@ -294,11 +270,6 @@ export function excludeGlobs(): string[] {
   return configured ?? DEFAULT_EXCLUDE
 }
 
-/** Cheap DTCG fingerprint — avoids parsing every JSON file in the workspace. */
-function looksLikeTokens(text: string): boolean {
-  return text.includes('"$value"') || text.includes('"$type"')
-}
-
 /** A file's text from disk, or undefined when it is over the size cap or unreadable. */
 export async function readCapped(uri: vscode.Uri): Promise<string | undefined> {
   try {
@@ -311,22 +282,13 @@ export async function readCapped(uri: vscode.Uri): Promise<string | undefined> {
 }
 
 /**
- * Named with the DTCG format's own extension, `.tokens` or `.tokens.json`: a
- * token file by declaration, even before it holds a `$value` (a file "New
- * Token File" just created is `{}`).
- */
-function hasTokenExtension(uri: vscode.Uri): boolean {
-  return uri.path.endsWith(".tokens") || uri.path.endsWith(".tokens.json")
-}
-
-/**
  * The one "is this a token file" check every provider uses (CLAUDE.md
  * invariant 3): a file with a token extension, or JSON/JSONC whose content
  * sniffs as DTCG. Language is checked before text so ordinary keystrokes in
  * other files cost nothing.
  */
 export function isTokenDocument(document: vscode.TextDocument): boolean {
-  if (hasTokenExtension(document.uri)) return true
+  if (hasTokenExtension(document.uri.path)) return true
   if (document.languageId !== "json" && document.languageId !== "jsonc")
     return false
   const text = document.getText()
@@ -352,7 +314,7 @@ export function tokenScopeAt(
 
 /** A DTCG resolver document (`resolver.ts`): JSON with a `resolutionOrder`. */
 export function isResolverDocument(document: vscode.TextDocument): boolean {
-  if (hasTokenExtension(document.uri)) return false
+  if (hasTokenExtension(document.uri.path)) return false
   if (document.languageId !== "json" && document.languageId !== "jsonc")
     return false
   return looksLikeResolver(document.getText())
@@ -412,7 +374,7 @@ async function scanWorkspace(): Promise<Scanned> {
     const text = openText(uri) ?? disk.get(uri.toString())
     if (text === undefined) continue
     const entry = { uri, text, good: text }
-    const kind = classify(uri, text)
+    const kind = classify(uri.path, text)
     if (kind === "tokens") files.push(entry)
     else if (kind === "resolver") resolvers.push(entry)
   }
@@ -469,17 +431,6 @@ function openText(uri: vscode.Uri): string | undefined {
     ?.getText()
 }
 
-/** Which list a discovered file belongs in, if either. */
-function classify(
-  uri: vscode.Uri,
-  text: string,
-): "tokens" | "resolver" | undefined {
-  if (hasTokenExtension(uri)) return "tokens"
-  if (looksLikeResolver(text)) return "resolver"
-  if (looksLikeTokens(text)) return "tokens"
-  return undefined
-}
-
 /** True for text that is not yet JSON again: a key half typed, a brace missing. */
 function hasSyntaxErrors(text: string): boolean {
   if (!text.trim()) return false
@@ -510,7 +461,7 @@ function updateFile(uri: vscode.Uri, text: string | undefined): boolean {
         ? wasResolver
           ? "resolver"
           : "tokens"
-        : classify(uri, text)
+        : classify(uri.path, text)
   if (!was && !kind) return false
   fileCache = fileCache.filter(f => !same(f))
   resolverCache = resolverCache.filter(f => !same(f))
@@ -577,178 +528,46 @@ function indexFrom(
   files: ScannedFile[],
   resolvers: ScannedFile[],
 ): Map<string, IndexedToken> {
-  const map = new Map<string, IndexedToken>()
-  const sources: IndexSource[] = []
-  if (ordered) {
-    // A resolver resolution: its sources in order, each a file or part of one.
-    const known = [...files, ...resolvers]
-    for (const entry of active) {
+  if (!ordered)
+    return buildTokenIndex(
+      files
+        .filter(({ uri }) => isActive(uri))
+        .map(({ uri, good }) => ({
+          uri,
+          model: parseTokens(good),
+          label: vscode.workspace.asRelativePath(uri),
+          groups: activeGroupsFor(uri),
+          scope: localScopeFor(uri),
+        })),
+    )
+  // A resolver resolution: its sources in order, each a file or part of one.
+  const known = [...files, ...resolvers]
+  return buildTokenIndex(
+    active.flatMap(entry => {
       const hash = entry.indexOf("#")
       const key = hash === -1 ? entry : entry.slice(0, hash)
       // Only files discovery already found, so tokenAtlas.exclude still holds.
       const file = known.find(f => f.uri.toString() === key)
-      if (!file) continue
+      if (!file) return []
       const { uri, good: text } = file
       const target =
         hash === -1
           ? { text, path: [] }
           : pointerTarget(text, entry.slice(hash + 1))
-      if (!target) continue
-      const model = parseTokens(target.text)
-      expandExtends(model.root)
-      const label =
-        vscode.workspace.asRelativePath(uri) +
-        (hash === -1 ? "" : entry.slice(hash))
-      const base = target.path.length ? target.path : undefined
-      for (const [k, token] of indexTokens(model)) {
-        if (map.has(k)) continue
-        token.sourceFile = label
-        map.set(k, { token, uri, base })
-      }
-      sources.push({ model, uri, label, base })
-    }
-    resolveAcrossFiles(map, sources)
-    return map
-  }
-  for (const { uri, good: text } of files) {
-    if (!isActive(uri)) continue
-    const groups = activeGroupsFor(uri)
-    const model = parseTokens(text)
-    expandExtends(model.root)
-    const label = vscode.workspace.asRelativePath(uri)
-    for (const [key, token] of indexTokens(model)) {
-      // A theme's sets are this file's top-level groups; one it leaves out
-      // defines nothing as far as the rest of the workspace is concerned.
-      if (groups && !groups.includes(token.path[0])) continue
-      if (!map.has(key)) {
-        token.sourceFile = label
-        map.set(key, { token, uri })
-      }
-    }
-    sources.push({ model, uri, label, groups, scope: localScopeFor(uri) })
-  }
-  resolveAcrossFiles(map, sources)
-  return map
-}
-
-/** One file, or part of one, the index was built from. */
-interface IndexSource {
-  model: TokenDocumentModel
-  uri: vscode.Uri
-  label: string
-  base?: Array<string | number>
-  groups?: string[]
-  scope?: (key: string) => boolean
-}
-
-/** The files each index was built from, whichever of them won a path. */
-const sourcesOf = new WeakMap<Map<string, IndexedToken>, IndexSource[]>()
-
-/** Every token at `key` in the files `index` was built from, resolved as its
- *  own file resolves it. The index itself holds the first only. */
-export function definitionsOf(
-  index: Map<string, IndexedToken>,
-  key: string,
-): IndexedToken[] {
-  return (sourcesOf.get(index) ?? []).flatMap(({ model, uri, groups }) => {
-    const token = indexTokens(model).get(key)
-    return token && (!groups || groups.includes(token.path[0]))
-      ? [{ token, uri }]
-      : []
-  })
-}
-
-/**
- * Give every indexed token its value, once every file is in: an alias into
- * another file is followed there. A file's own tokens come first (invariant
- * 4), in the groups the active theme leaves on. A resolver resolution is one
- * flattened set instead, so there the winner of a path is the only answer.
- */
-function resolveAcrossFiles(
-  map: Map<string, IndexedToken>,
-  sources: IndexSource[],
-): void {
-  sourcesOf.set(map, sources)
-  extendAcrossFiles(
-    map,
-    sources.filter(s => hasExtends(s.model.root)),
+      if (!target) return []
+      return [
+        {
+          uri,
+          model: parseTokens(target.text),
+          label:
+            vscode.workspace.asRelativePath(uri) +
+            (hash === -1 ? "" : entry.slice(hash)),
+          base: target.path.length ? target.path : undefined,
+        },
+      ]
+    }),
+    true,
   )
-  const external = new Map([...map].map(([key, hit]) => [key, hit.token]))
-  if (ordered) {
-    for (const { model } of sources)
-      resolveTokens(indexTokens(model).values(), key => external.get(key))
-    return
-  }
-  // Each token resolves in its own file's scope, so a hop into another file
-  // takes that token's own value rather than re-reading the chain from here.
-  const lookupOf = new Map<TokenNode, Lookup>()
-  const resolving = new Set<TokenNode>()
-  const done = new Set<TokenNode>()
-  const ensure = (token: TokenNode) => {
-    if (done.has(token) || resolving.has(token)) return
-    resolving.add(token)
-    resolveTokens([token], lookupOf.get(token)!)
-    resolving.delete(token)
-    done.add(token)
-  }
-  const resolvedAs = (token: TokenNode | undefined) => {
-    if (!token || !lookupOf.has(token)) return token
-    if (resolving.has(token)) return undefined // a cycle across files
-    ensure(token)
-    if (token.resolvedValue === undefined) return undefined
-    return {
-      ...token,
-      value: token.resolvedValue,
-      type: token.resolvedType,
-      isAlias: false,
-      reference: undefined,
-    }
-  }
-  for (const { model, scope } of sources) {
-    const own = indexTokens(model)
-    const local = scopedLookup(own, undefined, scope)
-    const lookup: Lookup = key => local(key) ?? resolvedAs(external.get(key))
-    for (const token of own.values()) lookupOf.set(token, lookup)
-  }
-  for (const token of lookupOf.keys()) ensure(token)
-}
-
-/**
- * A group extending one in another file (`$extends`) only fills in once that
- * file is indexed, so each such file is expanded again against the rest of the
- * index, round after round while that adds tokens: a chain across several
- * files fills in whatever order they were scanned in.
- */
-function extendAcrossFiles(
-  map: Map<string, IndexedToken>,
-  files: IndexSource[],
-): void {
-  for (let round = 0; round < files.length; round++) {
-    let added = false
-    for (const f of files) {
-      const external = new Map<string, TokenNode>()
-      for (const [key, hit] of map)
-        if (hit.uri.toString() !== f.uri.toString())
-          external.set(key, hit.token)
-      expandExtends(f.model.root, external)
-      for (const [key, token] of indexTokens(f.model)) {
-        if (!token.inheritedFrom) continue
-        // Expanding again replaced this file's earlier copies: index the new one.
-        const hit = map.get(key)
-        if (hit?.token.inheritedFrom && hit.token.sourceFile === f.label) {
-          token.sourceFile = f.label
-          hit.token = token
-          continue
-        }
-        if (hit) continue
-        if (f.groups && !f.groups.includes(token.path[0])) continue
-        token.sourceFile = f.label
-        map.set(key, { token, uri: f.uri, base: f.base })
-        added = true
-      }
-    }
-    if (!added) break
-  }
 }
 
 /**
@@ -859,9 +678,11 @@ export function registerIndexInvalidation(
       if (updateFile(uri, await readCapped(uri))) indexChanged(false)
       return
     }
-    const text = hasTokenExtension(uri) ? "" : ((await readCapped(uri)) ?? "")
+    const text = hasTokenExtension(uri.path)
+      ? ""
+      : ((await readCapped(uri)) ?? "")
     if (
-      hasTokenExtension(uri) ||
+      hasTokenExtension(uri.path) ||
       looksLikeTokens(text) ||
       looksLikeResolver(text)
     ) {

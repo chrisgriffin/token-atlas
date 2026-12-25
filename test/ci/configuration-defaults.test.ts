@@ -110,12 +110,12 @@ const SITES: { key: string; file: string; read: (text: string) => unknown }[] =
   [
     {
       key: "tokenAtlas.include",
-      file: "src/host/workspaceIndex.ts",
+      file: "src/core/discovery.ts",
       read: t => constArray(t, "DEFAULT_GLOBS"),
     },
     {
       key: "tokenAtlas.exclude",
-      file: "src/host/workspaceIndex.ts",
+      file: "src/core/discovery.ts",
       read: t => constArray(t, "DEFAULT_EXCLUDE"),
     },
     {

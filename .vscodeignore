@@ -12,6 +12,9 @@ node_modules/**
 **/*.tsx
 **/*.map
 esbuild.mjs
+# The rename command, packed on its own (docs/rename-command.md).
+dist/cli/**
+*.tgz
 tsconfig.json
 vitest.config.ts
 .gitignore
