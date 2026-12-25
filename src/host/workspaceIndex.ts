@@ -25,6 +25,7 @@ import {
   parseTokens,
   pointerTarget,
   resolutionSources,
+  settledTokens,
   type Fragment,
   type Resolver,
   type TokenIndexEntry,
@@ -347,6 +348,27 @@ export async function findResolverFiles(): Promise<
   return (await scanned()).resolvers
 }
 
+/** The token files of the packages `tokenAtlas.packages` names, which nothing edits. */
+export async function findPackageFiles(): Promise<
+  Array<{ uri: vscode.Uri; text: string }>
+> {
+  return (await scanned()).packages
+}
+
+/** Kept with the files it came from, which a scan replaces. */
+const packageTokens = new WeakMap<ScannedFile[], Map<string, TokenNode>>()
+
+/** Those packages' tokens, each as its own package resolves it: what a
+ *  resolver's themes reach beyond the files it lists. */
+export async function findPackageTokens(): Promise<Map<string, TokenNode>> {
+  const { packages } = await scanned()
+  const tokens =
+    packageTokens.get(packages) ??
+    settledTokens(buildTokenIndex(packages.map(wholeFile)))
+  packageTokens.set(packages, tokens)
+  return tokens
+}
+
 function scanned(): Promise<Scanned> {
   if (fileCache && resolverCache) {
     return Promise.resolve({
@@ -543,28 +565,29 @@ async function deriveIndex(): Promise<Map<string, IndexedToken>> {
   return map
 }
 
+const wholeFile = ({ uri, good }: ScannedFile) => ({
+  uri,
+  model: parseTokens(good),
+  label: vscode.workspace.asRelativePath(uri),
+})
+
 function indexFrom(
   files: ScannedFile[],
   resolvers: ScannedFile[],
   packages: ScannedFile[],
 ): Map<string, IndexedToken> {
-  const whole = ({ uri, good }: ScannedFile) => ({
-    uri,
-    model: parseTokens(good),
-    label: vscode.workspace.asRelativePath(uri),
-  })
   const own = ordered
     ? resolutionParts([...files, ...resolvers, ...packages])
     : files
         .filter(({ uri }) => isActive(uri))
         .map(file => ({
-          ...whole(file),
+          ...wholeFile(file),
           groups: activeGroupsFor(file.uri),
           scope: localScopeFor(file.uri),
         }))
   // Last, so any token of the workspace's own wins its path, and there
   // whatever set is active: an installed package is not one of the choices.
-  return buildTokenIndex([...own, ...packages.map(whole)])
+  return buildTokenIndex([...own, ...packages.map(wholeFile)])
 }
 
 /** A resolver resolution's sources in order, each one of the `known` files or part of one. */
