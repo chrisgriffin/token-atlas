@@ -90,7 +90,7 @@ describe("package.json ↔ src identifiers", () => {
     expect(editors).toHaveLength(1)
     expect(constants).toEqual([editors[0].viewType])
     expect(`${editors[0].displayName} - ${pkg.displayName}`).toBe(
-      "Token Editor - Token Atlas",
+      "Token Editor - Token Atlas: Design Tokens",
     )
   })
 

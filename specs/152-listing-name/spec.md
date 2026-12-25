@@ -15,7 +15,7 @@ A Marketplace search weighs the display name most, and "Token Atlas" does not sa
 
 ## Success criteria
 
-- [ ] The extension's display name is "Token Atlas: Design Tokens"; its id stays `chrisgriffinio.token-atlas`.
-- [ ] The manifest's description and the README's title and first lines name design tokens and what the extension does with them.
-- [ ] Docs that tell a person which name to look for use the new one.
-- [ ] **Runnable:** `test "$(jq -r .displayName package.json)" = "Token Atlas: Design Tokens"` exits 0.
+- [x] The extension's display name is "Token Atlas: Design Tokens"; its id stays `chrisgriffinio.token-atlas`.
+- [x] The manifest's description and the README's title and first lines name design tokens and what the extension does with them.
+- [x] Docs that tell a person which name to look for use the new one.
+- [x] **Runnable:** `test "$(jq -r .displayName package.json)" = "Token Atlas: Design Tokens"` exits 0.
