@@ -42,7 +42,7 @@ beforeEach(() => {
     unobserve() {}
   } as unknown as typeof ResizeObserver
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
-    () => ({ width: headerWidth }) as DOMRect,
+    () => ({ width: headerWidth, height: 0, top: 0 }) as DOMRect,
   )
   Element.prototype.setPointerCapture = vi.fn()
   // jsdom has no PointerEvent, so fireEvent.pointer* would drop clientX.
