@@ -18,6 +18,18 @@ import { dirname, join } from "node:path"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("vscode", () => import("../host/vscode-stub"))
+// Root may write any file, so a read-only file is refused by its mode, whoever runs the tests.
+vi.mock("node:fs", async importOriginal => {
+  const fs = await importOriginal<typeof import("node:fs")>()
+  const accessSync: typeof fs.accessSync = (path, mode) => {
+    fs.accessSync(path, mode)
+    if (mode && mode & fs.constants.W_OK && !(fs.statSync(path).mode & 0o222))
+      throw Object.assign(new Error(`EACCES: ${String(path)}`), {
+        code: "EACCES",
+      })
+  }
+  return { ...fs, default: { ...fs, accessSync }, accessSync }
+})
 
 import { run } from "../../src/cli/rename"
 import { registerRename } from "../../src/host/rename"

@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from "node:fs"
 import { join } from "node:path"
-import { createScanner, parse, SyntaxKind, type ParseError } from "jsonc-parser"
+import { parse, stripComments, type ParseError } from "jsonc-parser"
 import { minimatch } from "minimatch"
 import {
   classify,
@@ -52,7 +52,7 @@ export function readSettings(root: string): Settings {
   const errors: ParseError[] = []
   // VS Code reads an empty or comment-only file as no settings.
   const settings = parse(text, errors, { allowTrailingComma: true })
-  if (settings === undefined && onlyComments(text)) errors.length = 0
+  if (!stripComments(text).trim()) errors.length = 0
   // Guessing here could rename in files the folder keeps out.
   if (errors.length) throw new WorkspaceError(`${SETTINGS} is not valid JSON.`)
   const globs = (key: string): string[] | undefined => {
@@ -64,21 +64,6 @@ export function readSettings(root: string): Settings {
     include: include?.length ? include : DEFAULT_GLOBS,
     exclude: globs("exclude") ?? DEFAULT_EXCLUDE,
     deprecationWorkflow: settings?.["tokenAtlas.deprecationWorkflow"] === true,
-  }
-}
-
-/** True when the text holds no JSON at all, only whitespace and comments. */
-function onlyComments(text: string): boolean {
-  const scanner = createScanner(text, false)
-  for (let kind = scanner.scan(); ; kind = scanner.scan()) {
-    if (kind === SyntaxKind.EOF) return true
-    if (
-      kind !== SyntaxKind.Trivia &&
-      kind !== SyntaxKind.LineBreakTrivia &&
-      kind !== SyntaxKind.LineCommentTrivia &&
-      kind !== SyntaxKind.BlockCommentTrivia
-    )
-      return false
   }
 }
 
