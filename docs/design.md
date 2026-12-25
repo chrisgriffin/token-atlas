@@ -296,9 +296,9 @@ than a message anyone sends.
 - **M4 — Aliasing.** Reference picker, resolved-value preview, cycle + dangling-ref detection.
 - **M5 — Validation & decorations.** Schema + semantic errors surfaced inline; color swatches in raw JSON.
 - **M6 — Structure & theming.** Group/token CRUD, rename, reorder, search/filter; implement the chosen multi-file theming model.
-- **M7 — Polish.** Theme-matched styling, large-file performance (virtualized tree), packaging, README, publish to Marketplace.
+- **M7 — Polish.** Theme-matched styling, large-file performance (only the rows on screen are drawn), packaging, README, publish to Marketplace.
 
-M0 to M6 have shipped, and so has most of M7, including the Marketplace publish. The virtualized tree has not (§10).
+All of M0 to M7 have shipped.
 
 A natural **first runnable target is M2** — it proves the whole loop (parse → render → edit → clean save → undo) end to end; everything after is breadth.
 
@@ -331,4 +331,3 @@ These were open before coding; each is now settled in the code.
   is reported on the losing file's token at `tokenAtlas.pathCollisions`
   severity (`information` by default), except paths the active document
   defines itself and paths shared only by one resolver modifier's files.
-- No virtualized tree in the visual editor (filter and panel scoping instead).
