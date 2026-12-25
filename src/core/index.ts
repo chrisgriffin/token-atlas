@@ -40,6 +40,19 @@ export {
   contextValues,
   resolverFiles,
 } from "./modes"
+export {
+  fileSets,
+  resolverSets,
+  ThemeSetError,
+  type ThemeFile,
+  type ThemeSet,
+} from "./themeSets"
+export {
+  describeFigmaExport,
+  figmaExport,
+  isFigmaFile,
+  type FigmaExport,
+} from "./figma"
 export { modeGroup, themeGroup, type ThemeGroup } from "./themes"
 export {
   resolveAliases,

@@ -104,11 +104,21 @@ export function contextTokens(
   read: (file: string) => string | undefined,
   input: Record<string, string> = {},
 ): Map<string, TokenNode> {
+  return resolutionTokens(
+    resolver,
+    { ...input, [modifier.name]: context },
+    read,
+  )
+}
+
+/** Every token in the resolution `input` chooses, resolved there. */
+export function resolutionTokens(
+  resolver: Resolver,
+  input: Record<string, string>,
+  read: (file: string) => string | undefined,
+): Map<string, TokenNode> {
   const merged = new Map<string, TokenNode>()
-  for (const ref of resolutionSources(resolver, {
-    ...input,
-    [modifier.name]: context,
-  })) {
+  for (const ref of resolutionSources(resolver, input)) {
     const hash = ref.indexOf("#")
     const file = clean(hash === -1 ? ref : ref.slice(0, hash))
     const text = read(file)
