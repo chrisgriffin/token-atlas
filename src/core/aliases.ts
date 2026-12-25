@@ -5,6 +5,7 @@
 import { getLocation } from "jsonc-parser"
 import type { TokenNode, TokenType } from "./types"
 import { isDtcgColor, toHex } from "./color"
+import { valueSpot, type ValueSpot } from "./parse"
 import { referencesReach } from "./resolve"
 
 /**
@@ -13,7 +14,7 @@ import { referencesReach } from "./resolve"
  * composite included, comes back to `fromKey`.
  */
 export function wouldCycle(
-  map: Map<string, TokenNode>,
+  map: Pick<Map<string, TokenNode>, "get">,
   fromKey: string,
   toKey: string,
 ): boolean {
@@ -62,7 +63,7 @@ export function aliasCandidates(
   tokens: Iterable<TokenNode>,
   selfKey: string,
   type: TokenType | undefined,
-  map: Map<string, TokenNode>,
+  map: Pick<Map<string, TokenNode>, "get">,
 ): TokenNode[] {
   const out: TokenNode[] = []
   for (const t of tokens) {
@@ -115,11 +116,7 @@ export function aliasEditSpan(
 
 /** Where an alias may be completed: the token, the spot inside its value,
  *  and the text span a completion should replace. */
-export interface AliasContext {
-  /** Path of the token whose `$value` holds the cursor. */
-  tokenPath: string[]
-  /** jsonc path segments after `$value` (empty for the whole value). */
-  subPath: Array<string | number>
+export interface AliasContext extends ValueSpot {
   inString: boolean
   start?: number
   end?: number
@@ -127,7 +124,7 @@ export interface AliasContext {
 
 /**
  * Whether an alias completion belongs at `offset`, and where it goes.
- * Only value positions under a token's `$value` qualify: never a property
+ * Only positions in a token's value, or one mode's, qualify: never a property
  * key (typing `"col` inside a composite, or an empty key slot), and never
  * right after a number or keyword literal, where a quoted insert would
  * leave broken JSON.
@@ -137,16 +134,9 @@ export function aliasCompletionContext(
   offset: number,
 ): AliasContext | undefined {
   const loc = getLocation(text, offset)
-  const at = loc.path.indexOf("$value")
-  if (at < 0 || loc.isAtPropertyKey) return undefined
+  const spot = valueSpot(loc.path)
+  if (!spot || loc.isAtPropertyKey) return undefined
   const prev = loc.previousNode
   if (prev && prev.type !== "string") return undefined
-  const tokenPath = loc.path
-    .slice(0, at)
-    .filter((s): s is string => typeof s === "string")
-  return {
-    tokenPath,
-    subPath: loc.path.slice(at + 1),
-    ...aliasEditSpan(text, offset),
-  }
+  return { ...spot, ...aliasEditSpan(text, offset) }
 }

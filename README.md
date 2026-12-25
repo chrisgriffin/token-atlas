@@ -71,6 +71,7 @@ When the same token path lives in several files (a light and a dark theme, two b
 
 - A [DTCG resolver](https://www.designtokens.org/tr/2025.10/resolver/) file (`*.resolver.json`) adds each of its resolutions to the picker, such as _theme: dark_. Sources can be whole files, fragments like `theme.tokens.json#/dark`, or inline tokens. The resolver file is validated too.
 - Tokens Studio `$themes` show up in the same picker.
+- Values written per mode inside a token, `"$extensions": { "mode": { "light": …, "dark": … } }`, are read like `$value`: rename and find references follow their references, and a broken one is a problem on that mode.
 
 The active set is remembered per workspace and never written to the repo.
 
@@ -116,7 +117,7 @@ Everything lives under `tokenAtlas.*`. The defaults work for most repos.
 
 The defaults come from `package.json`, and a test fails if this table drifts from it.
 
-Two settings are off by default because they scan every code file in the workspace: `tokenAtlas.hardcodedValues` flags a literal `#3b82f6` in your CSS that matches a token and offers to swap it, and `tokenAtlas.unusedTokens` flags tokens nothing references. Turn them on when you want a cleanup pass.
+Two settings are off by default because they scan every code file in the workspace: `tokenAtlas.hardcodedValues` flags a literal `#3b82f6` in your CSS that matches a token and offers to swap it (never for a primitive in a tier your stylesheets never name, since your build may not ship it as a variable), and `tokenAtlas.unusedTokens` flags tokens nothing references. Turn them on when you want a cleanup pass.
 
 ## Lint
 

@@ -37,6 +37,7 @@ import {
   indexTokens,
   inlineSources,
   isGeneratedCode,
+  nodePath,
   parseTokens,
   retargetIdentifier,
   tokenReferences,
@@ -266,11 +267,7 @@ function tokenAt(
   const at = getLocation(document.getText(), offset).path.slice(
     fragment.path.length,
   )
-  const names: string[] = []
-  for (const seg of at) {
-    if (typeof seg !== "string" || seg.startsWith("$")) break
-    names.push(seg)
-  }
+  const names = nodePath(at)
   const local = indexTokens(parseTokens(fragment.text))
   for (let i = names.length; i > 0; i--) {
     if (local.has(names.slice(0, i).join(".")))

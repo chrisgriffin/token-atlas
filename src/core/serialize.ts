@@ -19,7 +19,7 @@ import {
   type FormattingOptions,
   type Node,
 } from "jsonc-parser"
-import { parsePointer, parseTokens, referenceTarget } from "./parse"
+import { parsePointer, parseTokens, referenceTarget, valueSpot } from "./parse"
 import { indexTokens } from "./resolve"
 import { toPointer } from "./resolver"
 import type { TokenNode } from "./types"
@@ -288,10 +288,10 @@ export function computeRenameEdits(
 }
 
 /**
- * Rewrite every `{reference}` under a `$value`, every `$ref` pointer and every
- * `$extends` whose target is `oldPath` or a descendant of it, to point at
- * `newPath`. For the files that only *use* a
- * renamed token — no key to rename there.
+ * Rewrite every `{reference}` in a value, a mode's included, every `$ref`
+ * pointer and every `$extends` whose target is `oldPath` or a descendant of
+ * it, to point at `newPath`. For the files that only *use* a renamed token —
+ * no key to rename there.
  *
  * Local-first (CLAUDE.md invariant 4): a file that itself defines `oldPath`,
  * or any token under it, resolves those references to its own tokens, so it
@@ -321,7 +321,7 @@ function referenceEdits(root: Node, oldPath: string, newPath: string): Edit[] {
     (target === oldPath || target.startsWith(oldPath + "."))
       ? newPath + target.slice(oldPath.length)
       : undefined
-  const walk = (node: Node, inValue: boolean): void => {
+  const walk = (node: Node, path: string[]): void => {
     if (node.type === "property") {
       const [key, value] = node.children! // jsonc-parser gives every property one
       if (
@@ -338,11 +338,11 @@ function referenceEdits(root: Node, oldPath: string, newPath: string): Edit[] {
         }
         return
       }
-      if (value) walk(value, inValue || key?.value === "$value")
+      if (value) walk(value, [...path, String(key?.value)])
       return
     }
-    if (node.type === "string" && inValue && typeof node.value === "string") {
-      const next = moved(referenceTarget(node.value))
+    if (node.type === "string") {
+      const next = valueSpot(path) && moved(referenceTarget(String(node.value)))
       if (next !== undefined) {
         edits.push({
           offset: node.offset,
@@ -352,9 +352,9 @@ function referenceEdits(root: Node, oldPath: string, newPath: string): Edit[] {
       }
       return
     }
-    for (const child of node.children ?? []) walk(child, inValue)
+    for (const child of node.children ?? []) walk(child, path)
   }
-  walk(root, false)
+  walk(root, [])
   return edits
 }
 

@@ -20,6 +20,7 @@ import {
   setPanelWidthState,
   setSelectedPathState,
 } from "./vscodeApi"
+import { nodePath } from "../core/parse"
 import { setSettings } from "./lib/settings"
 import { Table } from "./components/Table"
 import { Detail } from "./components/Detail"
@@ -155,7 +156,8 @@ export function App() {
   const issuesByPath = useMemo(() => {
     const m = new Map<string, ValidationIssue[]>()
     for (const issue of validation.issues) {
-      const key = issue.path.join(".")
+      // One on a property (`$type`, a mode) belongs to its token or group.
+      const key = nodePath(issue.path).join(".")
       m.set(key, [...(m.get(key) ?? []), issue])
     }
     return m
@@ -490,7 +492,7 @@ export function App() {
         )}
       </div>
 
-      <Issues validation={validation} onSelect={open} />
+      <Issues validation={validation} onSelect={path => open(nodePath(path))} />
     </div>
   )
 }

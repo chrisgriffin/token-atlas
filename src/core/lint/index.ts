@@ -14,7 +14,8 @@ import {
   CONTRAST_TARGETS,
   wcagContrast,
 } from "../color"
-import { collectReferences, indexTokens, resolveValue } from "../resolve"
+import { referencesOf } from "../inlineModes"
+import { indexTokens, resolveValue } from "../resolve"
 import type {
   GroupNode,
   TokenDocumentModel,
@@ -90,11 +91,7 @@ function tierRule(tokens: TokenNode[], tiers: string[], emit: Emit): void {
     const key = token.path.join(".")
     const from = tierIndex(key, tiers)
     if (from < 0) continue
-    const refs =
-      token.isAlias && token.reference
-        ? [token.reference]
-        : collectReferences(token.value)
-    for (const ref of refs) {
+    for (const ref of new Set(referencesOf(token))) {
       const to = tierIndex(ref, tiers)
       if (to > from) {
         emit(

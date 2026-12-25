@@ -2,7 +2,8 @@
  * `tokenAtlas.hardcodedValues`: in CSS, SCSS, Sass and Less, a colour or
  * px/rem literal equal to a token in the active set is reported, and the
  * lightbulb replaces it with the token's exported name (core/hardcoded.ts).
- * Off by default, and silent in a workspace without token files, so ordinary
+ * A primitive tier no stylesheet names is not offered: the project inlines it,
+ * so it has no variable (`shippedTokens`). Off by default, and silent in a workspace without token files, so ordinary
  * stylesheets are never touched unless asked (CLAUDE.md invariant 3).
  */
 import * as vscode from "vscode"
@@ -12,9 +13,11 @@ import {
   matchingTokens,
   learnPrefix,
   replacementFor,
+  shippedTokens,
   sigilFor,
   type TokenValueIndex,
 } from "../core"
+import { codeUsages, onDidChangeCodeUsages, type CodeUsage } from "./codeUsages"
 import { diagnosable } from "./diagnostics"
 import { STYLESHEET_LANGUAGES as LANGUAGES } from "./exportFeatures"
 import {
@@ -43,12 +46,25 @@ function severity(): vscode.DiagnosticSeverity | undefined {
 }
 
 let cached:
-  | { from: unknown; rootPx: number; index: TokenValueIndex }
+  | { from: unknown; code: number; rootPx: number; index: TokenValueIndex }
   | undefined
+/** Counts code-file changes, any of which can change what ships. */
+let codeVersion = 0
+
+/** Every token some stylesheet names; a token path in a script proves no variable exists. */
+async function namedInStylesheets(keys: Iterable<string>) {
+  const inStylesheet = ({ location }: CodeUsage) =>
+    LANGUAGES.some(ext => location.uri.path.endsWith(`.${ext}`))
+  return new Set(
+    [...(await codeUsages(keys))]
+      .filter(([, usages]) => usages.some(inStylesheet))
+      .map(([key]) => key),
+  )
+}
 
 /**
- * The active set's values, rebuilt only when the workspace index or root size
- * changes. The root size is `uri`'s folder's: each root of a multi-root
+ * The active set's shipped values, rebuilt only when the workspace index, the
+ * code files or the root size change. The root size is `uri`'s folder's: each root of a multi-root
  * workspace may set its own.
  */
 async function valueIndex(
@@ -60,11 +76,15 @@ async function valueIndex(
     vscode.workspace
       .getConfiguration("tokenAtlas", uri)
       .get<number>("rootFontSize") ?? 16
-  if (cached?.from !== ws || cached.rootPx !== rootPx) {
-    const tokens = [...ws].map(
-      ([key, hit]) => [key, hit.token] as [string, typeof hit.token],
+  const code = codeVersion
+  if (cached?.from !== ws || cached.code !== code || cached.rootPx !== rootPx) {
+    const tokens = shippedTokens(
+      [...ws].map(([key, hit]) => [key, hit.token, hit.uri.toString()]),
+      await namedInStylesheets(ws.keys()),
     )
-    cached = { from: ws, rootPx, index: indexTokenValues(tokens, rootPx) }
+    const index = indexTokenValues(tokens, rootPx)
+    cached = { from: ws, code, rootPx, index }
+    return index
   }
   return cached.index
 }
@@ -152,6 +172,12 @@ export function registerHardcodedValues(
       if (e.affectsConfiguration("tokenAtlas")) refreshAll()
     }),
     onDidInvalidateWorkspaceIndex(() => refreshAll()),
+    // What ships depends on every stylesheet, so a usage change anywhere
+    // refreshes each open one, debounced like an edit.
+    onDidChangeCodeUsages(() => {
+      codeVersion++
+      for (const doc of vscode.workspace.textDocuments) schedule(doc)
+    }),
     vscode.languages.registerCodeActionsProvider(
       SELECTOR,
       new ReplaceWithToken(),
