@@ -237,6 +237,41 @@ describe("per-mode reference: problems (#148)", () => {
     ])
   })
 
+  it("leaves a composite's dangling sub-reference to that composite, in every alias form", () => {
+    const base = {
+      $type: "shadow",
+      $value: {
+        color: "{missing}",
+        offsetX: { value: 0, unit: "px" },
+        offsetY: { value: 1, unit: "px" },
+        blur: { value: 2, unit: "px" },
+        spread: { value: 0, unit: "px" },
+      },
+    }
+    const text = json({
+      shadow: { base },
+      chain: { $type: "shadow", $value: "{shadow.base}" },
+      x: {
+        $type: "shadow",
+        $value: "{shadow.base}",
+        $extensions: { mode: { dark: "{shadow.base}" } },
+      },
+      y: {
+        $type: "shadow",
+        $value: "{shadow.base}",
+        $extensions: { mode: { dark: { $value: "{shadow.base}" } } },
+      },
+      z: {
+        $type: "shadow",
+        $value: "{shadow.base}",
+        $extensions: { mode: { dark: "{chain}" } },
+      },
+    })
+    expect(issues(text)).toEqual([
+      "shadow.base: Unresolved reference: {missing}",
+    ])
+  })
+
   it("reports a $ref pointer that names no value", () => {
     const text = json({
       a: { $type: "number", $value: 1 },
