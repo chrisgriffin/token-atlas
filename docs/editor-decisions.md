@@ -31,7 +31,7 @@ The header is still open to a better design. Until it gets one:
 
 - **The mode switch is a dropdown, never a segmented control.** There is no telling how many themes a file has.
 - **Side by side, each mode gets a column**, and a cell that holds an alias still shows the alias.
-- **Every mode's cells can be edited**, not only the open file's. An edit changes that mode alone, and a mode with nowhere of its own to write is read-only.
+- **Every mode's cells can be edited**, not only the open file's. An edit never changes the mode beneath it, but an edit to a lower mode changes every mode built on it too, as does an edit to a file another context or a set also lists. A mode with nowhere of its own to write is read-only.
 - **A mode built from several files writes to its last one.** Editing `darkHighContrast` adds an override there and never changes the `dark` file under it.
 - **The component tier has no modes.** A resolver gives mode columns only to a file that is the last whole file of one of its contexts. A file only a set lists gets none from it.
 - **Tokens Studio `$themes` get no mode columns.** They are sets inside one file, not a file per mode.
