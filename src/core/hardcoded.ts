@@ -110,10 +110,12 @@ function toPx(value: unknown, rootPx: number): number | undefined {
 /**
  * `tokens` without the tiers the project never ships as variables. A tier is
  * one file's top-level group (`source` names the file). It is left out when
- * another tier's tokens reference it and no stylesheet names any of its own:
+ * no stylesheet names any of its own and a tier that ships builds on it,
+ * directly or through other unshipped tiers:
  * primitives a build inlines into the semantic tokens, whose variable names
- * would exist nowhere. `named` holds every token some stylesheet names; while
- * it is empty nothing says what ships, so every token stays.
+ * would exist nowhere. A category built on only by unnamed groups (`color`
+ * under `shadow` in one file) stays. `named` holds every token some
+ * stylesheet names; while it is empty nothing says what ships, so every token stays.
  */
 export function shippedTokens(
   tokens: ReadonlyArray<[key: string, token: TokenNode, source: string]>,
@@ -122,15 +124,33 @@ export function shippedTokens(
   const tiers = new Map(
     tokens.map(([key, token, source]) => [key, `${source}#${token.path[0]}`]),
   )
-  const shipped = new Set([...named].map(key => tiers.get(key)))
-  const builtOn = new Set<string | undefined>()
+  const shipped = new Set<string>()
+  for (const key of named) {
+    const tier = tiers.get(key)
+    if (tier !== undefined) shipped.add(tier)
+  }
+  const edges = new Map<string, Set<string>>()
   for (const [key, token] of tokens)
-    for (const ref of referencesOf(token))
-      if (tiers.get(ref) !== tiers.get(key)) builtOn.add(tiers.get(ref))
+    for (const ref of referencesOf(token)) {
+      const from = tiers.get(key)!
+      const to = tiers.get(ref)
+      if (to === undefined || to === from) continue
+      if (!edges.has(from)) edges.set(from, new Set())
+      edges.get(from)!.add(to)
+    }
+  // Inlined: reached from a shipped tier through tiers that do not ship.
+  const inlined = new Set<string>()
+  const queue = [...shipped]
+  while (queue.length)
+    for (const to of edges.get(queue.pop()!) ?? [])
+      if (!shipped.has(to) && !inlined.has(to)) {
+        inlined.add(to)
+        queue.push(to)
+      }
   return tokens
     .filter(([key]) => {
-      const tier = tiers.get(key)
-      return !named.size || shipped.has(tier) || !builtOn.has(tier)
+      const tier = tiers.get(key)!
+      return !named.size || shipped.has(tier) || !inlined.has(tier)
     })
     .map(([key, token]) => [key, token])
 }
