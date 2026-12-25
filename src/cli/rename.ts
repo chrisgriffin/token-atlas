@@ -5,10 +5,10 @@ import {
   buildTokenIndex,
   codeRenameEdits,
   inlineSources,
-  InvalidNameError,
   isGeneratedCode,
   keysAt,
-  NameTakenError,
+  PackageTokenError,
+  RefusedEditError,
   parseTokens,
   renameEdits,
   scanIdentifiers,
@@ -90,8 +90,7 @@ function rename(
     if (
       !(err instanceof Refusal) &&
       !(err instanceof WorkspaceError) &&
-      !(err instanceof InvalidNameError) &&
-      !(err instanceof NameTakenError)
+      !(err instanceof RefusedEditError)
     )
       throw err
     const definedIn = err instanceof Refusal ? err.definedIn : undefined
@@ -117,7 +116,7 @@ function plan(
   const targets = targetsOf(args, workspace, root, here)
   const { path, newName } = args
   const index = buildTokenIndex(
-    workspace.tokens.map(({ uri, text }) => ({
+    [...workspace.tokens, ...workspace.packages].map(({ uri, text }) => ({
       uri,
       label: uri,
       model: parseTokens(text),
@@ -171,7 +170,7 @@ function plan(
  */
 function targetsOf(
   { path, file: chosen, all }: RenameArgs,
-  { tokens, resolvers }: Workspace,
+  { tokens, resolvers, packages }: Workspace,
   root: string,
   here: string,
 ): RenameTarget<SourceFile>[] {
@@ -190,6 +189,9 @@ function targetsOf(
     ...defining(resolvers, f => inlineSources(f.text)),
   ]
   const names = [...new Set(defined.map(t => t.file.uri))]
+  const [installed] = defining(packages, whole)
+  if (!defined.length && installed)
+    throw new PackageTokenError(key, installed.file.uri)
   if (!defined.length)
     throw new Refusal(
       `No token or group is named "${key}" in the ${count(tokens.length + resolvers.length, "token file")} found.`,

@@ -424,6 +424,80 @@ describe("the folder's settings", () => {
   })
 })
 
+describe("installed packages the settings name", () => {
+  const PACKAGE = json({
+    acme: { color: { brand: { $type: "color", $value: "#0055ff" } } },
+  })
+  const HOME = "node_modules/@acme/tokens"
+  const list = (...packages: string[]) =>
+    put({
+      ".vscode/settings.json": JSON.stringify({
+        "tokenAtlas.packages": packages,
+      }),
+    })
+
+  it("keep their names: a use that is a package's own stays", () => {
+    const css = "a { color: var(--acme-color-brand); top: var(--color-brand) }"
+    put({
+      ...FILES,
+      "own.css": css,
+      [`${HOME}/dist/tokens.json`]: PACKAGE,
+      [`${HOME}/package.json`]: json({ $type: "commonjs" }),
+      [`${HOME}/meta.json`]: "{}",
+      [`${HOME}/node_modules/dep/tokens.json`]: json({ color: {} }),
+    })
+    list("@acme/tokens")
+    expect(cli("rename", "color.brand", "accent")).toBe(0)
+    expect(contents()["own.css"]).toBe(
+      css.replace("var(--color-brand)", "var(--color-accent)"),
+    )
+    expect(contents()[`${HOME}/dist/tokens.json`]).toBe(PACKAGE)
+  })
+
+  it("refuse a rename of their own token, from one file in one beside a nested package.json", () => {
+    put({ ...FILES, "app/package.json": "{}", [`app/${HOME}/t.json`]: PACKAGE })
+    list("@acme/tokens/t.json")
+    expect(cli("rename", "acme.color.brand", "main")).toBe(1)
+    expect(complained).toBe(
+      `"acme.color.brand" is defined in an installed package, app/${HOME}/t.json, so it cannot be renamed here.\n`,
+    )
+  })
+
+  it("stop the rename when one is not installed, or is no package", () => {
+    put({ ...FILES, [`${HOME}/t.json`]: PACKAGE })
+    for (const entry of ["@acme/gone", "@acme/tokens/gone", "../up"]) {
+      list(entry)
+      expect(cli("rename", "color.brand", "accent")).toBe(1)
+      expect(complained).toContain(
+        `"${entry}" from tokenAtlas.packages is not in node_modules.`,
+      )
+    }
+  })
+})
+
+describe("component and HTML files", () => {
+  it("are renamed in their styles, scripts, attributes and expressions", () => {
+    const svelte = `<script>const a = tokens.color.brand</script>
+<p style="color: var(--color-brand)">{colorBrand} color.brand</p>
+<style lang="scss">p { color: $color-brand }</style>
+`
+    put({
+      ...FILES,
+      "a.svelte": svelte,
+      "b.htm": "<a style='--x: var(--color-brand)'>",
+    })
+    expect(cli("rename", "color.brand", "accent")).toBe(0)
+    expect(contents()["a.svelte"]).toBe(
+      svelte
+        .replace("tokens.color.brand", "tokens.color.accent")
+        .replace("--color-brand", "--color-accent")
+        .replace("colorBrand", "colorAccent")
+        .replace("$color-brand", "$color-accent"),
+    )
+    expect(contents()["b.htm"]).toBe("<a style='--x: var(--color-accent)'>")
+  })
+})
+
 describe("files it cannot edit", () => {
   it("are left alone: a generated one named, the rest skipped as the editor does", () => {
     const generated =
@@ -593,7 +667,10 @@ async function renamedByF2(path: string, name: string, newName: string) {
   stub.emit("onDidChangeWorkspaceFolders")
   invalidateWorkspaceIndex()
   const docs = Object.fromEntries(
-    Object.entries(FILES).map(([p, text]) => [p, documentOf(`/ws/${p}`, text)]),
+    Object.entries(FILES).map(([p, text]) => [
+      p,
+      stub.codeDocument(text, p.slice(p.lastIndexOf(".") + 1), `/ws/${p}`),
+    ]),
   )
   vi.spyOn(stub.workspace, "openTextDocument").mockImplementation(
     async (uri: stub.Uri) => docs[uri.path.slice("/ws/".length)] as never,
@@ -626,26 +703,4 @@ async function renamedByF2(path: string, name: string, newName: string) {
         ),
     ]),
   )
-}
-
-/** A document with real lines, as VS Code opens the file at `path`. */
-function documentOf(path: string, text: string) {
-  const starts = [0, ...[...text.matchAll(/\n/g)].map(m => m.index + 1)]
-  const offsetAt = (p: stub.Position) => starts[p.line] + p.character
-  return {
-    uri: stub.Uri.file(path),
-    languageId: path.slice(path.lastIndexOf(".") + 1),
-    getText: (range?: stub.Range) =>
-      range
-        ? text.slice(
-            offsetAt(range.start as stub.Position),
-            offsetAt(range.end as stub.Position),
-          )
-        : text,
-    offsetAt,
-    positionAt(offset: number) {
-      const line = starts.filter(s => s <= offset).length - 1
-      return new stub.Position(line, offset - starts[line])
-    },
-  }
 }

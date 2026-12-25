@@ -45,13 +45,15 @@ Want something to poke at first? Clone this repo and open [`examples/`](examples
 
 ### In your code
 
-Token Atlas knows that `--color-brand-primary`, `$color-brand-primary`, `colorBrandPrimary`, and `tokens.color.brand.primary` are all the same token, including when the export adds a prefix like `--ds-`. There is nothing to configure. In CSS, Sass, Less, JS, and TS:
+Token Atlas knows that `--color-brand-primary`, `$color-brand-primary`, `colorBrandPrimary`, and `tokens.color.brand.primary` are all the same token, including when the export adds a prefix like `--ds-`. There is nothing to configure. In CSS, Sass, Less, JS, TS, HTML, Vue, Svelte, and Astro:
 
 - Hover or go to definition on an exported name to reach the token.
 - Find references on a token to see where your code uses it.
 - Swatches on color values and `var(--token) = #3b82f6` hints.
 - Completion when you type `--`, `$`, or `@`, keeping whatever prefix the file already uses.
 - Rename (F2) a token and every alias and code usage follows, as one undo step. An agent, a script or a CI job runs the same rename as a [command](docs/rename-command.md).
+
+In a component or HTML file, each part follows its own language: a `<style lang="scss">` block completes `$` names, and a template expression reads like JS.
 
 ![Hovering a CSS custom property shows the token it came from, with the file it is defined in](media/code-hover.png)
 
@@ -79,6 +81,18 @@ The active set is remembered per workspace and never written to the repo.
 
 ![The active token set picker in the status bar, listing the resolver's themes](media/active-set.png)
 
+### Tokens from an npm package
+
+Name the packages your project takes its tokens from:
+
+```json
+"tokenAtlas.packages": ["@acme/tokens"]
+```
+
+References to their tokens resolve, and completion, hovers, hints, swatches, and go to definition work on them, in token files and in code. When a package ships the same tokens for several platforms, name the folder or file you use: `@acme/tokens/dist/web`. A token of your own at the same path wins.
+
+Work in your own files never changes a package: its files stay out of the _Design Tokens_ view, and renaming one of its tokens is refused. An install or an update is picked up when it finishes.
+
 ## Commands
 
 Seven commands in the Command Palette. The last four need `tokenAtlas.deprecationWorkflow` on, and also sit in a token file's right-click menu, acting on the token under the cursor, and in the visual editor's, acting on the row clicked:
@@ -99,27 +113,28 @@ In the _Design Tokens_ view, clicking a group opens the table scoped to that gro
 
 Everything lives under `tokenAtlas.*`. The defaults work for most repos.
 
-| Setting                           | Default                                                                                                                                                                                                 | Does                                                                                          |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| `tokenAtlas.include`              | `["**/*.json", "**/*.tokens"]`                                                                                                                                                                          | Files scanned for tokens. Narrow in a huge repo.                                              |
-| `tokenAtlas.exclude`              | `["**/node_modules/**", "**/.git/**", "**/dist/**", "**/build/**", "**/out/**", "**/coverage/**", "**/.next/**", "**/.vscode-test/**", "**/package.json", "**/package-lock.json", "**/tsconfig*.json"]` | Files left out of discovery. Replaces the list. JSON over 2 MB never scanned.                 |
-| `tokenAtlas.defaultEditor`        | `"text"`                                                                                                                                                                                                | `text` or `visual`                                                                            |
-| `tokenAtlas.rootFontSize`         | `16`                                                                                                                                                                                                    | For `px` ↔ `rem` in hovers                                                                    |
-| `tokenAtlas.contrastTarget`       | `"AA"`                                                                                                                                                                                                  | WCAG level in color hovers: `AA`, `AA-large`, `AAA`, `AAA-large`, `non-text`                  |
-| `tokenAtlas.defaultColorSpace`    | `"srgb"`                                                                                                                                                                                                | Color space for new color tokens                                                              |
-| `tokenAtlas.defaultDimensionUnit` | `"px"`                                                                                                                                                                                                  | `px` or `rem` for new dimension tokens                                                        |
-| `tokenAtlas.modeView`             | `"sideBySide"`                                                                                                                                                                                          | Files with modes in the visual editor: `single` or `sideBySide`                               |
-| `tokenAtlas.validation`           | `"on"`                                                                                                                                                                                                  | DTCG problems and deprecation strikethrough: `on` or `off`                                    |
-| `tokenAtlas.pathCollisions`       | `"information"`                                                                                                                                                                                         | A path defined in two files: `information`, `warning`, `off`                                  |
-| `tokenAtlas.hardcodedValues`      | `"off"`                                                                                                                                                                                                 | A literal in CSS/Sass/Less that equals a token: `off`, `hint`, `warning`. Quick fix swaps it. |
-| `tokenAtlas.unusedTokens`         | `"off"`                                                                                                                                                                                                 | Tokens nothing uses: `off`, `hint`, `information`. Scans every code file.                     |
-| `tokenAtlas.codeColorSwatches`    | `true`                                                                                                                                                                                                  | Swatches on color tokens in code                                                              |
-| `tokenAtlas.inlayHints`           | `true`                                                                                                                                                                                                  | `= value` hints on references and `var(--token)`                                              |
-| `tokenAtlas.deprecationWorkflow`  | `false`                                                                                                                                                                                                 | The deprecate commands and quick fix; rename keeps the old name as an alias                   |
+| Setting                           | Default                                                                                                                                                                                                 | Does                                                                                         |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `tokenAtlas.include`              | `["**/*.json", "**/*.tokens"]`                                                                                                                                                                          | Files scanned for tokens. Narrow in a huge repo.                                             |
+| `tokenAtlas.exclude`              | `["**/node_modules/**", "**/.git/**", "**/dist/**", "**/build/**", "**/out/**", "**/coverage/**", "**/.next/**", "**/.vscode-test/**", "**/package.json", "**/package-lock.json", "**/tsconfig*.json"]` | Files left out of discovery. Replaces the list. JSON over 2 MB never scanned.                |
+| `tokenAtlas.packages`             | `[]`                                                                                                                                                                                                    | Installed npm packages whose tokens you use. Read-only.                                      |
+| `tokenAtlas.defaultEditor`        | `"text"`                                                                                                                                                                                                | `text` or `visual`                                                                           |
+| `tokenAtlas.rootFontSize`         | `16`                                                                                                                                                                                                    | For `px` ↔ `rem` in hovers                                                                   |
+| `tokenAtlas.contrastTarget`       | `"AA"`                                                                                                                                                                                                  | WCAG level in color hovers: `AA`, `AA-large`, `AAA`, `AAA-large`, `non-text`                 |
+| `tokenAtlas.defaultColorSpace`    | `"srgb"`                                                                                                                                                                                                | Color space for new color tokens                                                             |
+| `tokenAtlas.defaultDimensionUnit` | `"px"`                                                                                                                                                                                                  | `px` or `rem` for new dimension tokens                                                       |
+| `tokenAtlas.modeView`             | `"sideBySide"`                                                                                                                                                                                          | Files with modes in the visual editor: `single` or `sideBySide`                              |
+| `tokenAtlas.validation`           | `"on"`                                                                                                                                                                                                  | DTCG problems and deprecation strikethrough: `on` or `off`                                   |
+| `tokenAtlas.pathCollisions`       | `"information"`                                                                                                                                                                                         | A path defined in two files: `information`, `warning`, `off`                                 |
+| `tokenAtlas.hardcodedValues`      | `"off"`                                                                                                                                                                                                 | A literal in a stylesheet that equals a token: `off`, `hint`, `warning`. Quick fix swaps it. |
+| `tokenAtlas.unusedTokens`         | `"off"`                                                                                                                                                                                                 | Tokens nothing uses: `off`, `hint`, `information`. Scans every code file.                    |
+| `tokenAtlas.codeColorSwatches`    | `true`                                                                                                                                                                                                  | Swatches on color tokens in code                                                             |
+| `tokenAtlas.inlayHints`           | `true`                                                                                                                                                                                                  | `= value` hints on references and `var(--token)`                                             |
+| `tokenAtlas.deprecationWorkflow`  | `false`                                                                                                                                                                                                 | The deprecate commands and quick fix; rename keeps the old name as an alias                  |
 
 The defaults come from `package.json`, and a test fails if this table drifts from it.
 
-Two settings are off by default because they scan every code file in the workspace: `tokenAtlas.hardcodedValues` flags a literal `#3b82f6` in your CSS that matches a token and offers to swap it (never for a primitive in a tier your stylesheets never name, since your build may not ship it as a variable), and `tokenAtlas.unusedTokens` flags tokens nothing references. Turn them on when you want a cleanup pass.
+Two settings are off by default because they scan every code file in the workspace: `tokenAtlas.hardcodedValues` flags a literal `#3b82f6` in a stylesheet or `<style>` block that matches a token and offers to swap it (never for a primitive in a tier your stylesheets never name, since your build may not ship it as a variable), and `tokenAtlas.unusedTokens` flags tokens nothing references. Turn them on when you want a cleanup pass.
 
 ## Lint
 

@@ -174,6 +174,52 @@ describe("themes in the hover (#155)", () => {
     )
   })
 
+  it("follows a reference into an installed package, whose tokens keep their own", async () => {
+    const link = (to: string) => ({ $type: "color", $value: `{${to}}` })
+    stub.workspace.workspaceFolders = [
+      { uri: stub.Uri.file("/ws"), name: "ws", index: 0 },
+    ]
+    stub.settings.global.packages = ["acme"]
+    workspace({
+      ...THEMED,
+      "node_modules/acme/tokens.json": {
+        acme: { ink: color("#101010"), text: link("acme.ink") },
+        lost: link("nowhere"),
+        kit: { edge: color("#abcdef") },
+      },
+      "base.json": { acme: { ink: color("#ff0000") }, gone: link("lost") },
+      "light.json": { bg: link("acme.text"), card: { $extends: "{kit}" } },
+      "dark.json": { bg: link("acme.ink"), card: { edge: color("#000000") } },
+    })
+    expect(await themesAt("light.json", '"bg"')).toEqual([
+      "light: {acme.text} → #101010",
+      "dark: {acme.ink} → #ff0000",
+    ])
+    expect(
+      await themesAt("a.css", "--card-edge", "a { color: var(--card-edge) }"),
+    ).toEqual(["light: #abcdef", "dark: #000000"])
+    stub.workspace.workspaceFolders = []
+  })
+
+  it("reads a package's file that a resolver lists itself", async () => {
+    stub.workspace.workspaceFolders = [
+      { uri: stub.Uri.file("/ws"), name: "ws", index: 0 },
+    ]
+    stub.settings.global.packages = ["acme"]
+    const listing = structuredClone(RESOLVER)
+    listing.sets.base.sources[0].$ref = "node_modules/acme/tokens.json"
+    workspace({
+      ...THEMED,
+      "ui.resolver.json": listing,
+      "node_modules/acme/tokens.json": { gray: color("#454545") },
+    })
+    expect(await themesAt("dark.json", '"bg"')).toEqual([
+      "light: #ffffff",
+      "dark: {gray} → #454545",
+    ])
+    stub.workspace.workspaceFolders = []
+  })
+
   it("says which resolver when two change the token, and skips one that does not list its file", async () => {
     workspace({
       ...THEMED,

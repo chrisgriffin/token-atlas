@@ -66,9 +66,11 @@ export {
   tokenUsages,
   type IdentifierOccurrence,
 } from "./exportNames"
+export { languageAt } from "./embedded"
 export { findPathCollisions } from "./collisions"
 export {
   buildTokenIndex,
+  settledTokens,
   definitionsOf,
   type TokenIndexEntry,
 } from "./tokenIndex"
@@ -78,8 +80,10 @@ export {
   DEFAULT_EXCLUDE,
   DEFAULT_GLOBS,
   hasTokenExtension,
+  isInstalled,
   looksLikeTokens,
   MAX_SCAN_BYTES,
+  packageEntry,
 } from "./discovery"
 export {
   findLiterals,
@@ -135,8 +139,7 @@ export {
   computeDeprecateEdits,
   computeRetargetEdits,
   deprecatedValue,
-  InvalidNameError,
-  NameTakenError,
+  RefusedEditError,
   type Edit,
 } from "./serialize"
 export {
@@ -144,6 +147,7 @@ export {
   keysAt,
   renameEdits,
   type RenameFile,
+  PackageTokenError,
   type RenameTarget,
 } from "./rename"
 export { hoverMarkdown } from "./hover"

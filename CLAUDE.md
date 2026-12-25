@@ -62,6 +62,7 @@ Non-negotiable invariants:
 2. **Self-contained extension bundle.** We package with `--no-dependencies`, so `dist/extension.js` must inline everything. esbuild uses `mainFields: ["module","main"]` (jsonc-parser's UMD `main` is un-bundleable) and `esbuild.mjs` has a post-build guard that fails on leftover relative requires; CI runs it on the shipped bundle (`build:production`).
    A bundle that misses this installs fine and then fails to activate — don't regress it.
 3. **Content-based detection.** Language features register for `json`/`jsonc` but no-op unless the document sniffs as DTCG (`"$value"`/`"$type"`) or has the format's extension (`.tokens`, `.tokens.json`), which is how an empty new file counts; a resolver document (`resolutionOrder` at the root) never counts. Never spam ordinary JSON. Cross-file indexing scans `tokenAtlas.include` globs.
+   Packages in `tokenAtlas.packages` are read into the index only: `findTokenFiles` never returns one, so an edit to the workspace never reaches it.
 4. **Local-first resolution.** The active document's tokens win over the workspace index (unsaved edits + multi-brand identical paths depend on this — pinned in `test/core/architectures.test.ts`).
 
 Releasing: merging `release/next` builds and attaches the `.vsix` to a GitHub Release and publishes it to the Marketplace and Open VSX. To install a build: `code --install-extension token-atlas-<v>.vsix --force`, then reload the window.

@@ -25,11 +25,13 @@ import {
   parseTokens,
   pointerTarget,
   resolutionSources,
+  settledTokens,
   type Fragment,
   type Resolver,
   type TokenIndexEntry,
   type TokenNode,
 } from "../core"
+import { packageFiles, watchInstalls } from "./packages"
 
 export type IndexedToken = TokenIndexEntry<vscode.Uri>
 
@@ -67,6 +69,8 @@ let fileCache: ScannedFile[] | undefined
 let resolverCache: ScannedFile[] | undefined
 /** The scan in flight, shared by every caller that arrives while it runs. */
 let scanning: Promise<Scanned> | undefined
+/** Token files of the packages `tokenAtlas.packages` names: indexed, and nothing else (packages.ts). */
+let packageCache: ScannedFile[] = []
 /**
  * Bumped on every full rescan. A scan that started before the bump must not
  * store its result — it may list files that are gone — so it captures the
@@ -84,6 +88,7 @@ let pending: ReturnType<typeof setTimeout> | undefined
 interface Scanned {
   files: ScannedFile[]
   resolvers: ScannedFile[]
+  packages: ScannedFile[]
 }
 
 /**
@@ -343,9 +348,34 @@ export async function findResolverFiles(): Promise<
   return (await scanned()).resolvers
 }
 
+/** The token files of the packages `tokenAtlas.packages` names, which no edit to the workspace reaches. */
+export async function findPackageFiles(): Promise<
+  Array<{ uri: vscode.Uri; text: string }>
+> {
+  return (await scanned()).packages
+}
+
+/** Kept with the files it came from, which a scan replaces. */
+const packageTokens = new WeakMap<ScannedFile[], Map<string, TokenNode>>()
+
+/** Those packages' tokens, each as its own package resolves it: what a
+ *  resolver's themes reach beyond the files it lists. */
+export async function findPackageTokens(): Promise<Map<string, TokenNode>> {
+  const { packages } = await scanned()
+  const tokens =
+    packageTokens.get(packages) ??
+    settledTokens(buildTokenIndex(packages.map(wholeFile)))
+  packageTokens.set(packages, tokens)
+  return tokens
+}
+
 function scanned(): Promise<Scanned> {
   if (fileCache && resolverCache) {
-    return Promise.resolve({ files: fileCache, resolvers: resolverCache })
+    return Promise.resolve({
+      files: fileCache,
+      resolvers: resolverCache,
+      packages: packageCache,
+    })
   }
   if (!scanning) {
     const scan = scanWorkspace()
@@ -360,7 +390,13 @@ function scanned(): Promise<Scanned> {
 async function scanWorkspace(): Promise<Scanned> {
   const gen = scanGeneration
   const uris = await discover()
-  if (!uris) return { files: [], resolvers: [] } // the search failed: try again next time
+  if (!uris) return { files: [], resolvers: [], packages: [] } // the search failed: try again next time
+  const packages: ScannedFile[] = []
+  for (const uri of await packageFiles()) {
+    const text = await readCapped(uri)
+    if (text !== undefined && classify(uri.path, text) === "tokens")
+      packages.push({ uri, text, good: text })
+  }
   const disk = new Map<string, string>()
   for (const uri of uris) {
     const text = await readCapped(uri)
@@ -382,9 +418,10 @@ async function scanWorkspace(): Promise<Scanned> {
     candidates = new Set(uris.map(u => u.toString()))
     fileCache = files
     resolverCache = resolvers
+    packageCache = packages
     syncResolution()
   }
-  return { files, resolvers }
+  return { files, resolvers, packages }
 }
 
 /**
@@ -515,59 +552,70 @@ export function buildWorkspaceIndex(): Promise<Map<string, IndexedToken>> {
 }
 
 async function deriveIndex(): Promise<Map<string, IndexedToken>> {
-  const { files, resolvers } = await scanned()
+  const { files, resolvers, packages } = await scanned()
   // Nothing awaits from here on, so the index is built from the files as they
   // are now — an edit that landed during the scan included — and kept unless
   // a rescan has since thrown those files away.
-  const map = indexFrom(fileCache ?? files, resolverCache ?? resolvers)
+  const map = indexFrom(
+    fileCache ?? files,
+    resolverCache ?? resolvers,
+    fileCache ? packageCache : packages,
+  )
   if (fileCache) cache = map
   return map
 }
 
+const wholeFile = ({ uri, good }: ScannedFile) => ({
+  uri,
+  model: parseTokens(good),
+  label: vscode.workspace.asRelativePath(uri),
+})
+
 function indexFrom(
   files: ScannedFile[],
   resolvers: ScannedFile[],
+  packages: ScannedFile[],
 ): Map<string, IndexedToken> {
-  if (!ordered)
-    return buildTokenIndex(
-      files
+  const own = ordered
+    ? resolutionParts([...files, ...resolvers, ...packages])
+    : files
         .filter(({ uri }) => isActive(uri))
-        .map(({ uri, good }) => ({
-          uri,
-          model: parseTokens(good),
-          label: vscode.workspace.asRelativePath(uri),
-          groups: activeGroupsFor(uri),
-          scope: localScopeFor(uri),
-        })),
-    )
-  // A resolver resolution: its sources in order, each a file or part of one.
-  const known = [...files, ...resolvers]
-  return buildTokenIndex(
-    active.flatMap(entry => {
-      const hash = entry.indexOf("#")
-      const key = hash === -1 ? entry : entry.slice(0, hash)
-      // Only files discovery already found, so tokenAtlas.exclude still holds.
-      const file = known.find(f => f.uri.toString() === key)
-      if (!file) return []
-      const { uri, good: text } = file
-      const target =
-        hash === -1
-          ? { text, path: [] }
-          : pointerTarget(text, entry.slice(hash + 1))
-      if (!target) return []
-      return [
-        {
-          uri,
-          model: parseTokens(target.text),
-          label:
-            vscode.workspace.asRelativePath(uri) +
-            (hash === -1 ? "" : entry.slice(hash)),
-          base: target.path.length ? target.path : undefined,
-        },
-      ]
-    }),
-    true,
-  )
+        .map(file => ({
+          ...wholeFile(file),
+          groups: activeGroupsFor(file.uri),
+          scope: localScopeFor(file.uri),
+        }))
+  // Last, so any token of the workspace's own wins its path, and there
+  // whatever set is active: an installed package is not one of the choices.
+  return buildTokenIndex([...own, ...packages.map(wholeFile)])
+}
+
+/** A resolver resolution's sources in order, each one of the `known` files or part of one. */
+function resolutionParts(known: ScannedFile[]) {
+  return active.flatMap(entry => {
+    const hash = entry.indexOf("#")
+    const key = hash === -1 ? entry : entry.slice(0, hash)
+    // Only files discovery already found, so tokenAtlas.exclude still holds.
+    const file = known.find(f => f.uri.toString() === key)
+    if (!file) return []
+    const { uri, good: text } = file
+    const target =
+      hash === -1
+        ? { text, path: [] }
+        : pointerTarget(text, entry.slice(hash + 1))
+    if (!target) return []
+    return [
+      {
+        uri,
+        model: parseTokens(target.text),
+        label:
+          vscode.workspace.asRelativePath(uri) +
+          (hash === -1 ? "" : entry.slice(hash)),
+        base: target.path.length ? target.path : undefined,
+        merged: true,
+      },
+    ]
+  })
 }
 
 /**
@@ -722,6 +770,7 @@ export function registerIndexInvalidation(
   watch()
   context.subscriptions.push(
     { dispose: () => watchers.forEach(w => w.dispose()) },
+    watchInstalls(invalidateWorkspaceIndex),
     { dispose: () => clearTimeout(pending) },
     invalidated,
     vscode.workspace.onDidChangeWorkspaceFolders(() => {

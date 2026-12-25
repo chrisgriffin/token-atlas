@@ -4,7 +4,8 @@ import { parseArgs } from "node:util"
 export const USAGE = `Usage: token-atlas rename <token> <new name> [options]
 
 Renames a design token or a group in every token file and resolver under a
-folder, and its exported names in CSS, Sass, Less, JS and TS.
+folder, and its exported names in stylesheets, scripts, HTML, Vue, Svelte and
+Astro files.
 
   <token>      its path, such as color.brand.primary
   <new name>   its new name, or its path with only the last part changed
@@ -22,8 +23,8 @@ Options:
   --version           print the version
   --help              print this
 
-It reads tokenAtlas.include, tokenAtlas.exclude and
-tokenAtlas.deprecationWorkflow from the folder's .vscode/settings.json.
+It reads tokenAtlas.include, exclude, packages and deprecationWorkflow from the
+folder's .vscode/settings.json.
 Exit code: 0 done, 1 the rename was refused, 2 the command line is wrong.
 `
 

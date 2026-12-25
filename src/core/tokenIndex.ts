@@ -41,16 +41,16 @@ interface IndexSource<U> {
   groups?: string[]
   /** Which of the file's own keys satisfy a reference written in it. */
   scope?: (key: string) => boolean
+  /** One of a resolver resolution's sources, which are one set of tokens
+   *  however many files they came from: the winner of a path is the only answer. */
+  merged?: boolean
 }
 
 /**
  * Index `sources`, first file first: whichever comes first wins a path.
- * `flattened` for a resolver resolution, which is one set of tokens however
- * many files it came from.
  */
 export function buildTokenIndex<U extends FileId>(
   sources: IndexSource<U>[],
-  flattened = false,
 ): TokenIndex<U> {
   const map: TokenIndex<U> = new Map()
   sourcesOf.set(map, sources)
@@ -62,7 +62,7 @@ export function buildTokenIndex<U extends FileId>(
       map.set(key, { token, uri, base })
     }
   }
-  resolveAcrossFiles(map, sources, flattened)
+  resolveAcrossFiles(map, sources)
   return map
 }
 
@@ -84,6 +84,28 @@ export function definitionsOf<U extends FileId>(
   })
 }
 
+/** `token` as the value it resolves to, with no reference left to follow. */
+const settled = (token: TokenNode): TokenNode | undefined =>
+  token.resolvedValue === undefined
+    ? undefined
+    : {
+        ...token,
+        value: token.resolvedValue,
+        type: token.resolvedType,
+        isAlias: false,
+        reference: undefined,
+      }
+
+/** The tokens of `index` that have a value, each as its own files give it. */
+export function settledTokens<U>(index: TokenIndex<U>): Map<string, TokenNode> {
+  return new Map(
+    [...index].flatMap(([key, { token }]) => {
+      const value = settled(token)
+      return value ? [[key, value]] : []
+    }),
+  )
+}
+
 /**
  * Give every indexed token its value, once every file is in: an alias into
  * another file is followed there. A file's own tokens come first (invariant
@@ -93,18 +115,12 @@ export function definitionsOf<U extends FileId>(
 function resolveAcrossFiles<U extends FileId>(
   map: TokenIndex<U>,
   sources: IndexSource<U>[],
-  flattened: boolean,
 ): void {
   extendAcrossFiles(
     map,
     sources.filter(s => hasExtends(s.model.root)),
   )
   const external = new Map([...map].map(([key, hit]) => [key, hit.token]))
-  if (flattened) {
-    for (const { model } of sources)
-      resolveTokens(indexTokens(model).values(), key => external.get(key))
-    return
-  }
   // Each token resolves in its own file's scope, so a hop into another file
   // takes that token's own value rather than re-reading the chain from here.
   const lookupOf = new Map<TokenNode, Lookup>()
@@ -118,22 +134,16 @@ function resolveAcrossFiles<U extends FileId>(
     done.add(token)
   }
   const resolvedAs = (token: TokenNode | undefined) => {
-    if (!token || !lookupOf.has(token)) return token
+    if (!token) return undefined
     if (resolving.has(token)) return undefined // a cycle across files
     ensure(token)
-    if (token.resolvedValue === undefined) return undefined
-    return {
-      ...token,
-      value: token.resolvedValue,
-      type: token.resolvedType,
-      isAlias: false,
-      reference: undefined,
-    }
+    return settled(token)
   }
-  for (const { model, scope } of sources) {
+  for (const { model, scope, merged } of sources) {
     const own = indexTokens(model)
     const local = scopedLookup(own, undefined, scope)
-    const lookup: Lookup = key => local(key) ?? resolvedAs(external.get(key))
+    const lookup: Lookup = key =>
+      (merged ? undefined : local(key)) ?? resolvedAs(external.get(key))
     for (const token of own.values()) lookupOf.set(token, lookup)
   }
   for (const token of lookupOf.keys()) ensure(token)

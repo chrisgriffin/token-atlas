@@ -12,6 +12,7 @@ import {
   computeReferenceRenameEdits,
   computeRenameEdits,
   computeReplacementRenameEdits,
+  RefusedEditError,
   type Edit,
 } from "./serialize"
 import type { FileId, TokenIndex } from "./tokenIndex"
@@ -25,6 +26,16 @@ export interface RenameFile {
 export interface RenameTarget<F> {
   file: F
   scope: Fragment
+}
+
+/** The token is an installed package's own: the next install would undo a rename. */
+export class PackageTokenError extends RefusedEditError {
+  constructor(key: string, file: string) {
+    super(
+      `"${key}" is defined in an installed package, ${file}, so it cannot be renamed here.`,
+    )
+    this.name = "PackageTokenError"
+  }
 }
 
 /** The token at `key` in `text`, or every token under it when it is a group. */

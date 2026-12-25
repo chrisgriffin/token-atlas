@@ -9,11 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 vi.mock("vscode", () => import("./vscode-stub"))
 
 import * as stub from "./vscode-stub"
-import {
-  LANGUAGES,
-  registerExportFeatures,
-  STYLESHEET_LANGUAGES,
-} from "../../src/host/exportFeatures"
+import { registerExportFeatures } from "../../src/host/exportFeatures"
 import { invalidateWorkspaceIndex } from "../../src/host/workspaceIndex"
 
 const TOKENS_PATH = "/ws/colors.tokens.json"
@@ -59,20 +55,28 @@ afterEach(() => {
 })
 
 describe("registration", () => {
-  it("covers stylesheets and JS/TS, with inlay hints in stylesheets only", () => {
-    expect(STYLESHEET_LANGUAGES).toEqual(["css", "scss", "sass", "less"])
+  it("covers stylesheets, markup and JS/TS, with inlay hints where styles are", () => {
     expect(stub.providers.map(p => p.kind)).toEqual([
       "hover",
       "definition",
       "completion",
       "inlayHints",
     ])
-    const all = LANGUAGES.map(language => ({ language }))
-    expect(stub.providers[0].selector).toEqual(all)
+    const styles = [
+      ...["css", "scss", "sass", "less", "html", "vue", "svelte", "astro"].map(
+        language => ({ language }),
+      ),
+      { pattern: "**/*.{vue,svelte,astro}" }, // with no extension for them
+    ]
+    expect(stub.providers[0].selector).toEqual([
+      ...styles,
+      { language: "javascript" },
+      { language: "javascriptreact" },
+      { language: "typescript" },
+      { language: "typescriptreact" },
+    ])
     expect(stub.providers[2].triggers).toEqual(["-", "$", "@", "."])
-    expect(stub.providers[3].selector).toEqual(
-      STYLESHEET_LANGUAGES.map(language => ({ language })),
-    )
+    expect(stub.providers[3].selector).toEqual(styles)
     expect(subscriptions).toHaveLength(7)
   })
 })

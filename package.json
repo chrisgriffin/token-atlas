@@ -63,7 +63,11 @@
     "onLanguage:javascript",
     "onLanguage:javascriptreact",
     "onLanguage:typescript",
-    "onLanguage:typescriptreact"
+    "onLanguage:typescriptreact",
+    "onLanguage:html",
+    "onLanguage:vue",
+    "onLanguage:svelte",
+    "onLanguage:astro"
   ],
   "contributes": {
     "jsonValidation": [
@@ -107,6 +111,15 @@
           ],
           "scope": "window",
           "markdownDescription": "Globs to keep out of workspace token discovery: excluded files do not appear in the Tokens panel, are not offered as alias targets, and raise no cross-file collision warnings. Open one directly and it still gets hovers, validation and the visual editor. The default skips build output and tooling files; setting it replaces that list, and `[]` excludes nothing. JSON files over 2 MB are never scanned."
+        },
+        "tokenAtlas.packages": {
+          "type": "array",
+          "scope": "resource",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "markdownDescription": "Installed npm packages whose tokens your files and code use, such as `[\"@acme/tokens\"]`. References to their tokens resolve, and completion, hovers, hints and go to definition work on them. Add a path to read one folder or file: `@acme/tokens/dist/web`. A token of your own at the same path wins, and work in your own files never changes a package."
         },
         "tokenAtlas.defaultEditor": {
           "type": "string",
@@ -201,7 +214,7 @@
             "off"
           ],
           "default": "on",
-          "markdownDescription": "Report DTCG validation problems (unresolved references, reference cycles, malformed values) as diagnostics, and strike through each use of a `$deprecated` token in token files, resolver files and open CSS, Sass, Less, JS and TS files."
+          "markdownDescription": "Report DTCG validation problems (unresolved references, reference cycles, malformed values) as diagnostics, and strike through each use of a `$deprecated` token in token files, resolver files and open code files."
         },
         "tokenAtlas.pathCollisions": {
           "type": "string",
@@ -234,13 +247,13 @@
             "information"
           ],
           "default": "off",
-          "markdownDescription": "Flag tokens in open token files that no `{reference}` and no CSS, Sass, Less, JS or TS identifier uses. Off by default because it scans every code file in the workspace; `hint` fades the token's name, `information` also lists it in the Problems panel."
+          "markdownDescription": "Flag tokens in open token files that no `{reference}` and no name in your code uses. Off by default because it scans every code file in the workspace; `hint` fades the token's name, `information` also lists it in the Problems panel."
         },
         "tokenAtlas.codeColorSwatches": {
           "type": "boolean",
           "scope": "window",
           "default": true,
-          "markdownDescription": "Show a color swatch before each use of a color token in CSS, SCSS, Sass, Less, JS and TS (`var(--color-brand-primary)`, `$color-brand-primary`, `tokens.color.brand.primary`), in the color it resolves to in the active set."
+          "markdownDescription": "Show a color swatch before each use of a color token in code (`var(--color-brand-primary)`, `$color-brand-primary`, `tokens.color.brand.primary`), in the color it resolves to in the active set."
         },
         "tokenAtlas.inlayHints": {
           "type": "boolean",

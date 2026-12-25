@@ -19,6 +19,8 @@ import {
 } from "../core"
 import {
   activeResolution,
+  findPackageFiles,
+  findPackageTokens,
   findResolverFiles,
   findTokenFiles,
   type IndexedToken,
@@ -50,8 +52,12 @@ const read = new WeakMap<Index, Promise<ResolverThemes[]>>()
 
 async function readResolvers(): Promise<ResolverThemes[]> {
   const texts = new Map(
-    (await findTokenFiles()).map(f => [f.uri.toString(), f.text]),
+    [...(await findTokenFiles()), ...(await findPackageFiles())].map(f => [
+      f.uri.toString(),
+      f.text,
+    ]),
   )
+  const packages = await findPackageTokens()
   const active = activeResolution()
   return (await findResolverFiles()).flatMap(({ uri, text }) => {
     const { resolver } = parseResolver(text)
@@ -66,6 +72,7 @@ async function readResolvers(): Promise<ResolverThemes[]> {
         context,
         file => (file ? texts.get(at(file)) : text),
         input,
+        packages,
       )
     let modifiers: ModifierThemes[] | undefined
     return [

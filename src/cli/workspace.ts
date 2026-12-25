@@ -5,12 +5,13 @@
 import {
   accessSync,
   constants,
+  existsSync,
   readFileSync,
   readdirSync,
   statSync,
   writeFileSync,
 } from "node:fs"
-import { join } from "node:path"
+import { dirname, join, relative, resolve, sep } from "node:path"
 import { parse, stripComments, type ParseError } from "jsonc-parser"
 import { minimatch } from "minimatch"
 import {
@@ -19,6 +20,7 @@ import {
   DEFAULT_EXCLUDE,
   DEFAULT_GLOBS,
   MAX_SCAN_BYTES,
+  packageEntry,
   type RenameFile,
 } from "../core"
 
@@ -36,6 +38,7 @@ export interface Settings {
   include: string[]
   exclude: string[]
   deprecationWorkflow: boolean
+  packages: string[]
 }
 
 const BOM = "\uFEFF"
@@ -55,14 +58,15 @@ export function readSettings(root: string): Settings {
   if (!stripComments(text).trim()) errors.length = 0
   // Guessing here could rename in files the folder keeps out.
   if (errors.length) throw new WorkspaceError(`${SETTINGS} is not valid JSON.`)
-  const globs = (key: string): string[] | undefined => {
+  const list = (key: string): string[] | undefined => {
     const value: unknown = settings?.[`tokenAtlas.${key}`]
     return Array.isArray(value) ? value.map(String) : undefined
   }
-  const include = globs("include")
+  const include = list("include")
   return {
     include: include?.length ? include : DEFAULT_GLOBS,
-    exclude: globs("exclude") ?? DEFAULT_EXCLUDE,
+    exclude: list("exclude") ?? DEFAULT_EXCLUDE,
+    packages: list("packages") ?? [],
     deprecationWorkflow: settings?.["tokenAtlas.deprecationWorkflow"] === true,
   }
 }
@@ -71,11 +75,13 @@ export interface Workspace {
   tokens: SourceFile[]
   resolvers: SourceFile[]
   code: SourceFile[]
+  /** Token files of the packages `tokenAtlas.packages` names: read, never written. */
+  packages: SourceFile[]
 }
 
 /** Every token file, resolver and code file under `root`, in path order. */
 export function readWorkspace(root: string, settings: Settings): Workspace {
-  const out: Workspace = { tokens: [], resolvers: [], code: [] }
+  const out: Workspace = { tokens: [], resolvers: [], code: [], packages: [] }
   for (const uri of filesUnder(root, settings.exclude)) {
     const isCode = matches(uri, CODE_GLOB)
     if (!isCode && !settings.include.some(glob => matches(uri, glob))) continue
@@ -86,7 +92,42 @@ export function readWorkspace(root: string, settings: Settings): Workspace {
     if (kind === "tokens") out.tokens.push(file)
     else if (kind === "resolver") out.resolvers.push(file)
   }
+  for (const entry of settings.packages)
+    for (const uri of packageFiles(root, entry)) {
+      const file = readSource(root, uri)
+      if (file && classify(uri, file.text) === "tokens") out.packages.push(file)
+    }
   return out
+}
+
+/**
+ * A listed package's files, by the same search as the extension's: from `root`
+ * up, then beside each `package.json` under it, first found wins.
+ */
+function packageFiles(root: string, entry: string): string[] {
+  const wanted = packageEntry(entry)
+  const bases = [resolve(root)]
+  while (dirname(bases.at(-1)!) !== bases.at(-1))
+    bases.push(dirname(bases.at(-1)!))
+  const nested = filesUnder(root, ["**/node_modules/**"])
+    .filter(p => p.endsWith("/package.json"))
+    .map(p => join(root, dirname(p)))
+  const home =
+    wanted &&
+    [...bases, ...nested]
+      .map(base => join(base, "node_modules", wanted.name))
+      .find(folder => existsSync(folder))
+  const target = home && join(home, wanted.inside)
+  if (!target || !existsSync(target))
+    throw new WorkspaceError(
+      `"${entry}" from tokenAtlas.packages is not in node_modules. Install it first: without it, a rename could change one of its names by mistake.`,
+    )
+  const files = statSync(target).isFile()
+    ? [target]
+    : filesUnder(target, ["**/node_modules/**", "**/package.json"])
+        .filter(p => /\.(json|tokens)$/.test(p))
+        .map(p => join(target, p))
+  return files.map(p => relative(root, p).split(sep).join("/"))
 }
 
 /** Write each file's new text, once every one of them can be written. */
