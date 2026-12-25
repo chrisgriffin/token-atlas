@@ -714,6 +714,9 @@ const tick = () => new Promise(r => setImmediate(r))
 
 /** `**\/*.json`-style globs only: what the index's defaults and the tests use. */
 function matches(path: string, glob: string): boolean {
+  // One pattern with an extension list, else a list of patterns.
+  const extensions = /^\*\*\/\*\.\{([^}]*)\}$/.exec(glob)?.[1].split(",")
+  if (extensions) return extensions.some(e => path.endsWith(`.${e}`))
   const alternatives = glob.replace(/^\{|\}$/g, "").split(",")
   return alternatives.some(g => {
     const m = /^\*\*\/\*(\.[\w.]+)$/.exec(g)

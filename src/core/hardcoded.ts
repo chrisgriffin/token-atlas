@@ -8,6 +8,7 @@
  */
 import { toColor } from "./color"
 import { blankComments, exportName } from "./exportNames"
+import { referencesOf } from "./inlineModes"
 import type { TokenNode } from "./types"
 
 export interface Literal {
@@ -104,6 +105,34 @@ function toPx(value: unknown, rootPx: number): number | undefined {
   if (unit === "px") return n
   if (unit === "rem") return n * rootPx
   return undefined
+}
+
+/**
+ * `tokens` without the tiers the project never ships as variables. A tier is
+ * one file's top-level group (`source` names the file). It is left out when
+ * another tier's tokens reference it and no stylesheet names any of its own:
+ * primitives a build inlines into the semantic tokens, whose variable names
+ * would exist nowhere. `named` holds every token some stylesheet names; while
+ * it is empty nothing says what ships, so every token stays.
+ */
+export function shippedTokens(
+  tokens: ReadonlyArray<[key: string, token: TokenNode, source: string]>,
+  named: ReadonlySet<string>,
+): [string, TokenNode][] {
+  const tiers = new Map(
+    tokens.map(([key, token, source]) => [key, `${source}#${token.path[0]}`]),
+  )
+  const shipped = new Set([...named].map(key => tiers.get(key)))
+  const builtOn = new Set<string | undefined>()
+  for (const [key, token] of tokens)
+    for (const ref of referencesOf(token))
+      if (tiers.get(ref) !== tiers.get(key)) builtOn.add(tiers.get(ref))
+  return tokens
+    .filter(([key]) => {
+      const tier = tiers.get(key)
+      return !named.size || shipped.has(tier) || !builtOn.has(tier)
+    })
+    .map(([key, token]) => [key, token])
 }
 
 export function indexTokenValues(

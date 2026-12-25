@@ -12,6 +12,7 @@ import {
   type ParseError,
 } from "jsonc-parser"
 import {
+  expandExtends,
   hasExtends,
   indexTokens,
   looksLikeResolver,
@@ -20,8 +21,9 @@ import {
   inlineSources,
   pointerTarget,
   type Fragment,
-  resolveAliases,
   resolutionSources,
+  resolveTokens,
+  scopedLookup,
   type Resolver,
   type TokenDocumentModel,
   type TokenNode,
@@ -575,7 +577,7 @@ function indexFrom(
   resolvers: ScannedFile[],
 ): Map<string, IndexedToken> {
   const map = new Map<string, IndexedToken>()
-  const extending: Extending[] = []
+  const sources: IndexSource[] = []
   if (ordered) {
     // A resolver resolution: its sources in order, each a file or part of one.
     const known = [...files, ...resolvers]
@@ -592,7 +594,7 @@ function indexFrom(
           : pointerTarget(text, entry.slice(hash + 1))
       if (!target) continue
       const model = parseTokens(target.text)
-      resolveAliases(model)
+      expandExtends(model.root)
       const label =
         vscode.workspace.asRelativePath(uri) +
         (hash === -1 ? "" : entry.slice(hash))
@@ -602,18 +604,16 @@ function indexFrom(
         token.sourceFile = label
         map.set(k, { token, uri, base })
       }
-      if (hasExtends(model.root)) extending.push({ model, uri, label, base })
+      sources.push({ model, uri, label, base })
     }
-    extendAcrossFiles(map, extending)
+    resolveAcrossFiles(map, sources)
     return map
   }
   for (const { uri, good: text } of files) {
     if (!isActive(uri)) continue
     const groups = activeGroupsFor(uri)
     const model = parseTokens(text)
-    // Within-file resolution, so external tokens carry resolvedValue — scoped
-    // the same way, or a disabled set would leak in through a sibling's value.
-    resolveAliases(model, undefined, localScopeFor(uri))
+    expandExtends(model.root)
     const label = vscode.workspace.asRelativePath(uri)
     for (const [key, token] of indexTokens(model)) {
       // A theme's sets are this file's top-level groups; one it leaves out
@@ -624,15 +624,14 @@ function indexFrom(
         map.set(key, { token, uri })
       }
     }
-    if (hasExtends(model.root)) {
-      extending.push({ model, uri, label, groups, scope: localScopeFor(uri) })
-    }
+    sources.push({ model, uri, label, groups, scope: localScopeFor(uri) })
   }
-  extendAcrossFiles(map, extending)
+  resolveAcrossFiles(map, sources)
   return map
 }
 
-interface Extending {
+/** One file, or part of one, the index was built from. */
+interface IndexSource {
   model: TokenDocumentModel
   uri: vscode.Uri
   label: string
@@ -642,14 +641,38 @@ interface Extending {
 }
 
 /**
+ * Give every indexed token its value, once every file is in: an alias into
+ * another file is followed there. A file's own tokens come first (invariant
+ * 4), in the groups the active theme leaves on. A resolver resolution is one
+ * flattened set instead, so there the winner of a path is the only answer.
+ */
+function resolveAcrossFiles(
+  map: Map<string, IndexedToken>,
+  sources: IndexSource[],
+): void {
+  extendAcrossFiles(
+    map,
+    sources.filter(s => hasExtends(s.model.root)),
+  )
+  const external = new Map([...map].map(([key, hit]) => [key, hit.token]))
+  for (const { model, scope } of sources) {
+    const own = indexTokens(model)
+    resolveTokens(
+      own.values(),
+      ordered ? key => external.get(key) : scopedLookup(own, external, scope),
+    )
+  }
+}
+
+/**
  * A group extending one in another file (`$extends`) only fills in once that
- * file is indexed, so each such file is re-resolved against the rest of the
+ * file is indexed, so each such file is expanded again against the rest of the
  * index, round after round while that adds tokens: a chain across several
  * files fills in whatever order they were scanned in.
  */
 function extendAcrossFiles(
   map: Map<string, IndexedToken>,
-  files: Extending[],
+  files: IndexSource[],
 ): void {
   for (let round = 0; round < files.length; round++) {
     let added = false
@@ -658,7 +681,8 @@ function extendAcrossFiles(
       for (const [key, hit] of map)
         if (hit.uri.toString() !== f.uri.toString())
           external.set(key, hit.token)
-      for (const [key, token] of resolveAliases(f.model, external, f.scope)) {
+      expandExtends(f.model.root, external)
+      for (const [key, token] of indexTokens(f.model)) {
         if (!token.inheritedFrom || map.has(key)) continue
         if (f.groups && !f.groups.includes(token.path[0])) continue
         token.sourceFile = f.label

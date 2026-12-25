@@ -28,6 +28,8 @@ export {
 export { modeOf, modifierFiles, contextValues } from "./modes"
 export {
   resolveAliases,
+  resolveTokens,
+  scopedLookup,
   resolveValue,
   indexTokens,
   collectReferences,
@@ -55,6 +57,7 @@ export {
   indexTokenValues,
   matchingTokens,
   replacementFor,
+  shippedTokens,
   sigilFor,
   type TokenValueIndex,
 } from "./hardcoded"
