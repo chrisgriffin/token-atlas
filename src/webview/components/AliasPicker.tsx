@@ -31,8 +31,9 @@ export function AliasPicker({
   const currentKey = currentPath.join(".")
 
   const map = useMemo(() => {
+    // This file's tokens are listed first, and the first at a path wins.
     const m = new Map<string, TokenNode>()
-    for (const t of tokens) m.set(t.path.join("."), t)
+    for (const t of [...tokens].reverse()) m.set(t.path.join("."), t)
     return m
   }, [tokens])
 

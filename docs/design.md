@@ -124,6 +124,7 @@ generated files; with `tokenAtlas.deprecationWorkflow` on it keeps the old
 name as a deprecated alias via `core/serialize.ts`
 `computeAliasRenameEdits`, offers Remove alias in the notification after,
 and backs the Rename Without Alias command),
+`themes.ts` (a token's value in every theme, for the hover card),
 `tokenEditorProvider.ts` (the Custom Text Editor provider and message bridge),
 `tokenTree.ts` (the Design Tokens panel — every token file in the workspace as
 a root, expanding into its groups and tokens),
@@ -211,7 +212,7 @@ Each composite type needs a **dedicated editor** in the UI (a shadow editor, a t
 
 ### 4.4 Theming / modes
 
-**Update:** the DTCG has since published the [Resolver Module 2025.10](https://www.w3.org/community/reports/design-tokens/CG-FINAL-resolver-20251028/), a `.resolver.json` that composes token files into sets and modifiers (light/dark, sizes) with a defined order. Token Atlas reads it (spec 049): each resolution is a choice in the active-set picker, so the multi-file model below and the spec's own model are the same thing. Inline tokens and file fragments are read too (spec 053); remote URLs are skipped with a warning, because an editor extension fetching over the network is a trust decision the spec leaves optional. Per-mode values written inside a token, `$extensions.mode` as Terrazzo reads it, are read too (`core/inlineModes.ts`): a reference in mode `dark` takes its target's `dark` value, or its `$value` when it has none, down the whole chain. The original analysis follows.
+**Update:** the DTCG has since published the [Resolver Module 2025.10](https://www.w3.org/community/reports/design-tokens/CG-FINAL-resolver-20251028/), a `.resolver.json` that composes token files into sets and modifiers (light/dark, sizes) with a defined order. Token Atlas reads it (spec 049): each resolution is a choice in the active-set picker, so the multi-file model below and the spec's own model are the same thing. Inline tokens and file fragments are read too (spec 053); remote URLs are skipped with a warning, because an editor extension fetching over the network is a trust decision the spec leaves optional. Per-mode values written inside a token, `$extensions.mode` as Terrazzo reads it, are read too (`core/inlineModes.ts`): a reference in mode `dark` takes its target's `dark` value, or its `$value` when it has none, down the whole chain. Whichever way themes are written, a hover lists the token's value in all of them (`core/themes.ts`, `host/themes.ts`) and the visual editor gives each mode a column. The original analysis follows.
 
 When this was written, the **stable DTCG spec did not standardize modes/themes.** Tools solve it differently (separate files per theme; or a `$extensions` convention like Tokens Studio's). So "full DTCG support" technically means _the spec as written_ — theming is a decision **you** make on top:
 
@@ -253,12 +254,12 @@ right.
 - `setScope { path }` — the table's group scope changed in the webview
 - `setColumnWidths { widths }` — a table column was resized; the host saves the widths for every token file
 - `setMode { context }` — make this context of the file's resolver modifier the active resolution
-- `setModeValue { context, path, value }` — write `$value` at `path` in `context`'s own file
+- `setModeValue { context, path, value }` — write the value `path` has in `context`: `$value` in the context's own file, or the token's own entry under `$extensions.mode` when the modes are inside the tokens
 - `setModeView { view }` — the toolbar's one-mode / side-by-side toggle (`single` or `sideBySide`); saved as `tokenAtlas.modeView`
 
 **Host → webview** — the host sends state.
 
-- `init` and `update`, both carrying the same payload: `{ uri, model, validation, externalTokens, settings, scope, selected?, columnWidths, modes? }`. `uri` is the document the right-click menu's commands act on. `modes` is set only when the file is a mode of a resolver modifier: its contexts, the one it owns, the active one, and each context's values. `init` is the first push; `update` is every later one, including a change typed into the raw JSON in a split pane — so reconciling an external edit is the same message as any other, not a separate one.
+- `init` and `update`, both carrying the same payload: `{ uri, model, validation, externalTokens, settings, scope, selected?, columnWidths, modes? }`. `uri` is the document the right-click menu's commands act on. `modes` is set only when the file is a mode of a resolver modifier, or its tokens write modes (`inline`): its contexts, the one it owns, the active one, and each context's values. `init` is the first push; `update` is every later one, including a change typed into the raw JSON in a split pane — so reconciling an external edit is the same message as any other, not a separate one.
 - `error { message }`
 - `scope { path, select? }` — the Tokens panel picked a group (or a token, via `select`)
 - `renamed { path, newName }` — a rename landed (a `renameNode` intent, or the Rename Without Alias command, from the text editor or a row's menu); a detail panel open on `path` (or inside it) follows the node to its new name
@@ -294,9 +295,9 @@ than a message anyone sends.
 - **M4 — Aliasing.** Reference picker, resolved-value preview, cycle + dangling-ref detection.
 - **M5 — Validation & decorations.** Schema + semantic errors surfaced inline; color swatches in raw JSON.
 - **M6 — Structure & theming.** Group/token CRUD, rename, reorder, search/filter; implement the chosen multi-file theming model.
-- **M7 — Polish.** Theme-matched styling, large-file performance (virtualized tree), packaging, README, publish to Marketplace.
+- **M7 — Polish.** Theme-matched styling, large-file performance (only the rows on screen are drawn), packaging, README, publish to Marketplace.
 
-M0 to M6 have shipped, and so has most of M7, including the Marketplace publish. The virtualized tree has not (§10).
+All of M0 to M7 have shipped.
 
 A natural **first runnable target is M2** — it proves the whole loop (parse → render → edit → clean save → undo) end to end; everything after is breadth.
 
@@ -329,4 +330,3 @@ These were open before coding; each is now settled in the code.
   is reported on the losing file's token at `tokenAtlas.pathCollisions`
   severity (`information` by default), except paths the active document
   defines itself and paths shared only by one resolver modifier's files.
-- No virtualized tree in the visual editor (filter and panel scoping instead).

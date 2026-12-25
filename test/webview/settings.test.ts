@@ -11,7 +11,7 @@ const CUSTOM: EditorSettings = {
   defaultColorSpace: "display-p3",
   defaultDimensionUnit: "rem",
   contrastTarget: "AAA",
-  modeView: "single",
+  modeView: "sideBySide",
 }
 
 describe("webview settings", () => {
@@ -29,7 +29,7 @@ describe("webview settings", () => {
       defaultColorSpace: "srgb",
       defaultDimensionUnit: "px",
       contrastTarget: "AA",
-      modeView: "single",
+      modeView: "sideBySide",
     })
   })
 

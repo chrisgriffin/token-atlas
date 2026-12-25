@@ -30,7 +30,7 @@ Want something to poke at first? Clone this repo and open [`examples/`](examples
 ### In token files
 
 - Completion for `{alias}` references, `$type`, and `colorSpace`.
-- Hover cards with the resolved value, the alias chain, hex and OKLCH for colors, and px, rem, and pt for dimensions.
+- Hover cards with the resolved value, the alias chain, hex and OKLCH for colors, px, rem, and pt for dimensions, and the value in every theme when themes differ.
 - Inlay hints next to every reference: `{primitive.color.blue-500} = #3b82f6`.
 - Color swatches inline, and a checkerboard behind translucent colors in hovers.
 - Go to definition and find references across every token file in the workspace.
@@ -57,7 +57,7 @@ Token Atlas knows that `--color-brand-primary`, `$color-brand-primary`, `colorBr
 
 ### The visual editor
 
-Right-click a token file and choose _Reopen Editor With… → Token Editor_. It is a table over the same JSON: grouped by path, swatches on colors, aliases shown with what they resolve to. Open it beside the text editor and the two stay in sync. Every edit you make in the table lands as a one-line change in the file, so diffs stay readable.
+Right-click a token file and choose _Reopen Editor With… → Token Editor_. It is a table over the same JSON: grouped by path, swatches on colors, aliases shown with what they resolve to. Open it beside the text editor and the two stay in sync. Every edit you make in the table lands as a one-line change in the file, so diffs stay readable. A file with themes gets a column for each one.
 
 Right-click a token for _Copy Reference_ (its `{reference}`), _Find All References_, _Show in JSON_, _Rename…_ and _Delete_, or a group heading for _Show in JSON_, _Rename…_ and _Delete_. _Find All References_ stays in the visual editor: the token's detail panel opens with a _Referenced by_ section listing the tokens whose values use it, each with its value, and its uses in code by file and line. Click a token in the same file to open its panel, one in another file to open that file in the Token Editor on it, or a use in code to open that file at the line. _Delete_ asks before it removes anything, naming how many tokens a group takes with it: its own keys in the file plus the rows it inherits that leave the view, and, apart, those that groups extending it in the same file inherit; an inherited token, or a heading that `$extends` or a group-level `$ref` alone gives, has no key in the file, so its menu offers _Copy Reference_ only, and its detail panel offers no rename, move or delete. If the Token Editor has closed by the time you confirm _Rename…_ or _Delete_, the command says so and changes nothing. With `tokenAtlas.deprecationWorkflow` on, the same menu carries the deprecation commands that fit the token: _Deprecate Token…_ on one that is not deprecated, _Find Remaining Uses of Deprecated Token_ and _Remove Deprecated Token_ on one that is, and _Rename Without Alias_ on any token or group.
 
@@ -72,6 +72,8 @@ When the same token path lives in several files (a light and a dark theme, two b
 - A [DTCG resolver](https://www.designtokens.org/tr/2025.10/resolver/) file (`*.resolver.json`) adds each of its resolutions to the picker, such as _theme: dark_. Sources can be whole files, fragments like `theme.tokens.json#/dark`, or inline tokens. The resolver file is validated too.
 - Tokens Studio `$themes` show up in the same picker.
 - Values written per mode inside a token, `"$extensions": { "mode": { "light": …, "dark": … } }`, are read like `$value`: rename and find references follow their references, and a broken one is a problem on that mode.
+
+You do not have to switch to compare. A hover lists the token's value in each mode, in each context of a resolver's modifiers, or in each file that defines the same path. In the visual editor, a file that a resolver lists as a mode, or whose tokens hold values per mode, has a column for each mode, side by side: an edit in the _dark_ column changes the dark value only, and a dimmed cell is a token with no value of its own for that mode.
 
 The active set is remembered per workspace and never written to the repo.
 
@@ -106,7 +108,7 @@ Everything lives under `tokenAtlas.*`. The defaults work for most repos.
 | `tokenAtlas.contrastTarget`       | `"AA"`                                                                                                                                                                                                  | WCAG level in color hovers: `AA`, `AA-large`, `AAA`, `AAA-large`, `non-text`                  |
 | `tokenAtlas.defaultColorSpace`    | `"srgb"`                                                                                                                                                                                                | Color space for new color tokens                                                              |
 | `tokenAtlas.defaultDimensionUnit` | `"px"`                                                                                                                                                                                                  | `px` or `rem` for new dimension tokens                                                        |
-| `tokenAtlas.modeView`             | `"single"`                                                                                                                                                                                              | Mode files in the visual editor: `single` or `sideBySide`                                     |
+| `tokenAtlas.modeView`             | `"sideBySide"`                                                                                                                                                                                          | Files with modes in the visual editor: `single` or `sideBySide`                               |
 | `tokenAtlas.validation`           | `"on"`                                                                                                                                                                                                  | DTCG problems and deprecation strikethrough: `on` or `off`                                    |
 | `tokenAtlas.pathCollisions`       | `"information"`                                                                                                                                                                                         | A path defined in two files: `information`, `warning`, `off`                                  |
 | `tokenAtlas.hardcodedValues`      | `"off"`                                                                                                                                                                                                 | A literal in CSS/Sass/Less that equals a token: `off`, `hint`, `warning`. Quick fix swaps it. |

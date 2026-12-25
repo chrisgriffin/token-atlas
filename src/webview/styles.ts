@@ -120,13 +120,17 @@ export const css = `
   .seg button:hover { color: var(--vscode-foreground); background: var(--vscode-toolbar-hoverBackground); }
   .seg button.on { background: var(--vscode-button-secondaryBackground); color: var(--vscode-foreground); }
   table.tokens .cell.readonly { cursor: default; }
+  /* A mode the token writes no value for: what it follows instead. */
+  .value-cell.fallback > .cell { opacity: 0.6; }
   /* A mode's name as the resolver writes it: uppercase would garble darkHighContrast. */
   table.tokens th.mode-head { text-transform: none; letter-spacing: normal; }
 
   .table-wrap:focus { outline: none; }
   /* Tabbing in, before any row has focus, still shows where focus is. */
   .table-wrap:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
-  table.tokens { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  /* Separate borders: collapsed, two rows share one, and a group's first row
+     is half a pixel shorter than the rest, which the gaps would add up. */
+  table.tokens { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
   table.tokens th {
     position: sticky;
     top: 0;
@@ -139,8 +143,7 @@ export const css = `
     color: var(--vscode-descriptionForeground);
     padding: 6px 10px;
     background: var(--vscode-editor-background);
-    /* A shadow, not a border: in a collapsed-border table the border stays
-       behind with the rows when the cell sticks, leaving a 1px gap. */
+    /* Drawn inside the cell, so it sticks with it at any row height. */
     box-shadow: inset 0 -1px 0 var(--vscode-panel-border);
   }
   /* A fixed header height, so each group's heading can stick right under it. */
@@ -196,7 +199,10 @@ export const css = `
     border-bottom: 1px solid color-mix(in srgb, var(--vscode-panel-border) 50%, transparent);
     vertical-align: middle;
   }
-  table.tokens tr.token { cursor: default; user-select: none; }
+  /* Stands in for the rows not drawn; its height is theirs. */
+  table.tokens tr.gap td { padding: 0; border: 0; }
+  /* A row brought into view stops clear of the two pinned headings. */
+  table.tokens tr.token { cursor: default; user-select: none; scroll-margin-top: 64px; }
   table.tokens tr.token:hover td { background: var(--vscode-list-hoverBackground); }
   table.tokens tr.token.active td {
     background: var(--vscode-list-activeSelectionBackground);

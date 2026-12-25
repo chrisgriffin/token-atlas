@@ -190,8 +190,8 @@
             "One mode at a time, chosen from the toolbar's mode dropdown.",
             "Every mode in its own column, as Figma shows a variable's modes."
           ],
-          "default": "single",
-          "markdownDescription": "How the visual editor shows a mode file: a file a DTCG resolver modifier lists as one of its contexts, such as `light.tokens.json` under a `theme` modifier. The toolbar toggle changes this setting."
+          "default": "sideBySide",
+          "markdownDescription": "How the visual editor shows a file with modes: one a DTCG resolver modifier lists as one of its contexts, such as `light.tokens.json` under a `theme` modifier, or one whose tokens write a value per mode under `$extensions.mode`. The toolbar toggle changes this setting."
         },
         "tokenAtlas.validation": {
           "type": "string",

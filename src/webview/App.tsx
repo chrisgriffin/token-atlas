@@ -22,7 +22,7 @@ import {
 } from "./vscodeApi"
 import { nodePath } from "../core/parse"
 import { setSettings } from "./lib/settings"
-import { Table } from "./components/Table"
+import { modeLabel, Table, type TableModes } from "./components/Table"
 import { Detail } from "./components/Detail"
 import { GroupDetail } from "./components/GroupDetail"
 import { Issues } from "./components/Issues"
@@ -60,7 +60,7 @@ export function App() {
   const [error, setError] = useState<string | null>(null)
   const [columnWidths, setColumnWidths] = useState<ColumnWidths>({})
   const [modes, setModes] = useState<Modes | undefined>()
-  const [modeView, setModeView] = useState<ModeView>("single")
+  const [modeView, setModeView] = useState<ModeView>("sideBySide")
   // The last Find All References answer, for the token it was asked on.
   const [references, setReferences] = useState<{
     key: string
@@ -97,7 +97,14 @@ export function App() {
         setModel(msg.model)
         setValidation(msg.validation)
         setExternalTokens(msg.externalTokens)
-        setModes(msg.modes)
+        // Which of its own tokens' modes shows is this editor's state, and holds.
+        setModes(was =>
+          msg.modes?.inline &&
+          was?.inline &&
+          msg.modes.contexts.includes(was.active)
+            ? { ...msg.modes, active: was.active }
+            : msg.modes,
+        )
         setModeView(msg.settings.modeView)
         setError(null)
       } else if (msg.type === "renamed" || msg.type === "deleted") {
@@ -162,6 +169,19 @@ export function App() {
     }
     return m
   }, [validation])
+
+  const tableModes = useMemo(
+    (): TableModes | undefined =>
+      modes && {
+        inline: modes.inline,
+        own: modes.own,
+        values: modes.values,
+        shown: modeView === "sideBySide" ? modes.contexts : [modes.active],
+        setValue: (context, path, value) =>
+          post({ type: "setModeValue", context, path, value }),
+      },
+    [modes, modeView],
+  )
 
   const [panelWidth, setPanelWidth] = useState(
     () => getPanelWidth() ?? PANEL_DEFAULT,
@@ -290,12 +310,13 @@ export function App() {
                   onChange={e => {
                     // Shown at once; the host makes it the active resolution.
                     setModes({ ...modes, active: e.target.value })
-                    post({ type: "setMode", context: e.target.value })
+                    if (!modes.inline)
+                      post({ type: "setMode", context: e.target.value })
                   }}
                 >
                   {modes.contexts.map(c => (
                     <option key={c} value={c}>
-                      {c}
+                      {modeLabel(modes, c)}
                     </option>
                   ))}
                 </select>
@@ -373,16 +394,7 @@ export function App() {
               setColumnWidths(widths)
               post({ type: "setColumnWidths", widths })
             }}
-            modes={
-              modes && {
-                own: modes.own,
-                values: modes.values,
-                shown:
-                  modeView === "sideBySide" ? modes.contexts : [modes.active],
-                setValue: (context, path, value) =>
-                  post({ type: "setModeValue", context, path, value }),
-              }
-            }
+            modes={tableModes}
           />
         </main>
         {panelOpen && selected && (

@@ -20,6 +20,7 @@ import { expandExtends } from "./extends"
 import { parseTokens } from "./parse"
 import { indexTokens, resolveAliases } from "./resolve"
 import {
+  pointerSegments,
   pointerTarget,
   resolutionSources,
   type Resolver,
@@ -34,6 +35,9 @@ export interface ModeCell {
   resolved?: unknown
   /** The file an edit writes, relative to the resolver; undefined is read-only. */
   file?: string
+  /** For modes inside tokens (`inlineModes.ts`): the token writes no value for
+   *  this mode, so it takes its `$value`. */
+  fallback?: boolean
 }
 
 const clean = (file: string) => file.replace(/^(\.\/)+/, "")
@@ -75,19 +79,50 @@ export function modifierFiles(resolver: Resolver): string[][] {
   )
 }
 
+/** Every file `resolver` draws on, whole or in part, by any context; `""` is
+ *  the resolver itself, when it holds tokens inline. */
+export function resolverFiles(resolver: Resolver): string[] {
+  return [...new Set(sourcesOf(resolver).map(s => clean(s.file)))]
+}
+
+const sourcesOf = (resolver: Resolver): Source[] =>
+  [
+    ...resolver.steps.map(s => ("files" in s ? s.files : [])),
+    ...resolver.modifiers.flatMap(m => [...m.contexts.values()]),
+  ].flat()
+
 /**
- * The cell for each of `keys` in `context` of `modifier`. `input` holds the
+ * The keys the token at `path` in `file` has among `resolver`'s tokens: its
+ * path less the pointer of each source that lists the part of `file` it is
+ * in (`brand.json#/brand` makes `brand.color.bg` read `color.bg`).
+ */
+export function keysInResolver(
+  resolver: Resolver,
+  file: string,
+  path: readonly string[],
+): string[] {
+  const keys = sourcesOf(resolver).flatMap(({ file: f, pointer }) => {
+    if (clean(f) !== clean(file)) return []
+    const prefix = pointer === undefined ? [] : pointerSegments(pointer)
+    return prefix.length < path.length &&
+      prefix.every((segment, i) => segment === path[i])
+      ? [path.slice(prefix.length).join(".")]
+      : []
+  })
+  return [...new Set(keys)]
+}
+
+/**
+ * Every token in `context` of `modifier`, resolved there. `input` holds the
  * other modifiers' contexts; a modifier it leaves out takes its default.
  */
-export function contextValues(
+export function contextTokens(
   resolver: Resolver,
   modifier: ResolverModifier,
   context: string,
   read: (file: string) => string | undefined,
-  keys: readonly string[],
   input: Record<string, string> = {},
-): Record<string, ModeCell> {
-  const own = ownFiles(modifier.contexts.get(context) ?? [])
+): Map<string, TokenNode> {
   const merged = new Map<string, TokenNode>()
   for (const ref of resolutionSources(resolver, {
     ...input,
@@ -112,10 +147,22 @@ export function contextValues(
     inheritedFrom: undefined,
     inheritedVia: undefined,
   }))
-  const resolved = resolveAliases({
+  return resolveAliases({
     root: { kind: "group", name: "", path: [], children },
   })
-  const file = own.at(-1)
+}
+
+/** The cell for each of `keys` in `context` of `modifier` (`contextTokens`). */
+export function contextValues(
+  resolver: Resolver,
+  modifier: ResolverModifier,
+  context: string,
+  read: (file: string) => string | undefined,
+  keys: readonly string[],
+  input: Record<string, string> = {},
+): Record<string, ModeCell> {
+  const resolved = contextTokens(resolver, modifier, context, read, input)
+  const file = ownFiles(modifier.contexts.get(context) ?? []).at(-1)
   return Object.fromEntries(
     keys.map(key => {
       const token = resolved.get(key)

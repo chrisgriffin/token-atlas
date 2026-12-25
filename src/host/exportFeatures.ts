@@ -172,7 +172,7 @@ class CodeInlayHintsProvider implements vscode.InlayHintsProvider {
   readonly onDidChangeInlayHints = this.changed.event
   private readonly tooltips = new WeakMap<
     vscode.InlayHint,
-    () => vscode.MarkdownString
+    () => Promise<vscode.Hover>
   >()
 
   refresh(): void {
@@ -216,26 +216,24 @@ class CodeInlayHintsProvider implements vscode.InlayHintsProvider {
         `= ${inlayValue(value, hit.token.resolvedType ?? hit.token.type)}`,
       )
       hint.paddingLeft = true
-      this.tooltips.set(
-        hint,
-        () =>
-          buildTokenHover(
-            hit.token,
-            NO_LOCAL,
-            ws,
-            document.uri,
-            undefined,
-            hit.uri,
-          ).contents[0] as vscode.MarkdownString,
+      this.tooltips.set(hint, () =>
+        buildTokenHover(
+          hit.token,
+          NO_LOCAL,
+          ws,
+          document.uri,
+          undefined,
+          hit.uri,
+        ),
       )
       hints.push(hint)
     }
     return hints
   }
 
-  resolveInlayHint(hint: vscode.InlayHint): vscode.InlayHint {
-    const tooltip = this.tooltips.get(hint)
-    if (tooltip) hint.tooltip = tooltip()
+  async resolveInlayHint(hint: vscode.InlayHint): Promise<vscode.InlayHint> {
+    const hover = await this.tooltips.get(hint)?.()
+    if (hover) hint.tooltip = hover.contents[0] as vscode.MarkdownString
     return hint
   }
 }

@@ -74,6 +74,36 @@ export function computeSetEdits(
   return modify(text, path, value, { formattingOptions: format })
 }
 
+/**
+ * Set the value the token at `nodePath` writes for `mode`, inside
+ * `$extensions.mode`: in the form the entry has, bare or `{ "$value": … }`,
+ * or bare when the token has none for that mode yet.
+ */
+export function computeModeEdits(
+  text: string,
+  nodePath: string[],
+  mode: string,
+  value: unknown,
+): Edit[] {
+  let at = nodePath
+  const missing = ["$extensions", "mode", mode]
+  while (missing.length && objectAt(text, [...at, missing[0]]))
+    at = [...at, missing.shift()!]
+  // The entry is an object: a value of its own, or one that holds `$value`.
+  if (!missing.length) {
+    const wraps = findNodeAtLocation(parseTree(text)!, [...at, "$value"])
+    missing.push(...(wraps ? ["$value"] : [at.at(-1)!]))
+    if (!wraps) at = at.slice(0, -1)
+  }
+  const [property, ...rest] = missing
+  return computeSetEdits(
+    text,
+    at,
+    property,
+    rest.reduceRight<unknown>((inner, key) => ({ [key]: inner }), value),
+  )
+}
+
 export function setTokenProperty(
   text: string,
   nodePath: string[],

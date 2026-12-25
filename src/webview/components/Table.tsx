@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -13,10 +14,13 @@ import { Glyph } from "./Glyph"
 import { parseInline } from "../lib/inline"
 import { reorderSiblings } from "../lib/reorder"
 import { findGroup } from "../lib/groups"
+import { rowWindow } from "../lib/rowWindow"
+import { useBand, useRowHeights } from "../lib/useBand"
 import { InlineCell } from "./InlineCell"
 import { DeprecatedPill, InheritedPill } from "./shared"
 import { AliasPicker } from "./AliasPicker"
 import { wouldCycle } from "../../core/aliases"
+import { tokenIn } from "../../core/inlineModes"
 import { isReference, referenceTarget } from "../../core/parse"
 import { deprecation } from "../../core/validate"
 import {
@@ -29,8 +33,10 @@ import {
 } from "../icons"
 
 /** Below these table widths the Description, then the Type, column drops out
- *  so names and values keep their room when the editor group is narrow. */
+ *  so names and values keep their room when the editor group is narrow; each
+ *  value column past the first needs `MODE_ROOM` more. */
 const SHOW_DESCRIPTION_MIN = 720
+const MODE_ROOM = 240
 const SHOW_TYPE_MIN = 480
 
 type Column = keyof ColumnWidths
@@ -50,12 +56,8 @@ const KEY_STEP = 16
 
 /** A column's default width in px at table width `w`, mirroring the
  *  percentages the colgroup falls back to. */
-function defaultWidth(
-  col: Column,
-  w: number,
-  showDescription: boolean,
-): number {
-  if (col === "name") return w * (showDescription ? 0.24 : 0.36)
+function defaultWidth(col: Column, w: number, narrowName: boolean): number {
+  if (col === "name") return w * (narrowName ? 0.24 : 0.36)
   return col === "value" ? w * 0.34 : 110
 }
 
@@ -99,7 +101,7 @@ interface TableProps {
 
 /** The contexts to show, of a mode file's modes (`Modes`), and where an edit
  *  to another context's cell goes. */
-export interface TableModes extends Pick<Modes, "own" | "values"> {
+export interface TableModes extends Pick<Modes, "own" | "values" | "inline"> {
   shown: string[]
   setValue: (context: string, path: string[], value: unknown) => void
 }
@@ -109,7 +111,30 @@ export interface TableModes extends Pick<Modes, "own" | "values"> {
 interface Cell {
   token: TokenNode
   setValue?: (value: unknown) => void
+  /** The mode this token writes no value for, so the cell shows its `$value`. */
+  fallbackIn?: string
+  /** What an alias here may point at, as this column's mode has each one. */
+  aliases: Aliases
 }
+
+interface Aliases {
+  list: TokenNode[]
+  byKey: Map<string, TokenNode>
+}
+
+/** `list` has this file's tokens first, and the first at a path is the one a
+ *  reference means (local-first resolution). */
+const aliasesFrom = (list: TokenNode[]): Aliases => ({
+  list,
+  byKey: new Map([...list].reverse().map(t => [t.path.join("."), t])),
+})
+
+/** A mode column's heading: a mode's own name, or Value for the `$value` that
+ *  modes inside the tokens sit beside. */
+export const modeLabel = (
+  modes: Pick<Modes, "own" | "inline">,
+  context: string,
+) => (modes.inline && context === modes.own ? LABELS.value : context)
 
 /** `node` as `context` defines it, for a cell outside this file. */
 function modeToken(
@@ -124,6 +149,8 @@ function modeToken(
     value: cell?.value,
     isAlias: reference !== undefined,
     reference,
+    // A `$ref` value is this token's `$value` only, not another mode's.
+    valueFromRef: cell?.fallback === false ? undefined : node.valueFromRef,
     resolvedValue: cell?.resolved,
   }
 }
@@ -131,6 +158,15 @@ function modeToken(
 /** A token row; `group` is its parent's path below the scope, empty for the
  *  scope's own tokens. */
 type Row = { node: TokenNode; key: string; group: string[] }
+
+/** A group's rows, and the heading over them unless it is the scope itself. */
+interface Section {
+  group: string[]
+  rows: Row[]
+  heading: boolean
+  /** Its first row's place in the whole table, from 1. */
+  index: number
+}
 
 /** True when a mouse event started inside an inline-editable cell, so row
  *  handlers (select, open panel) leave the edit alone. */
@@ -148,9 +184,9 @@ const editCellAt = (e: MouseEvent) => {
   td.querySelector<HTMLElement>(".cell[tabindex]")?.focus()
 }
 
-/** The main token table: collapsible group header rows, one row per token.
- *  A filter query flattens the table to matching tokens with their groups
- *  forced open. */
+/** The main token table: a heading per group, one row per token. A filter
+ *  query leaves the matching tokens under their groups. Only the rows on
+ *  screen are drawn (`lib/rowWindow.ts`). */
 export function Table({
   root,
   aliasCandidates,
@@ -169,20 +205,25 @@ export function Table({
   const [drag, setDrag] = useState<Drag | null>(null)
   const wrapRef = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(Infinity)
-  // Side by side, the mode columns take Description's room.
-  const sideBySide = (modes?.shown.length ?? 1) > 1
-  const showDescription = width >= SHOW_DESCRIPTION_MIN && !sideBySide
+  const valueColumns = modes?.shown.length ?? 1
+  const sideBySide = valueColumns > 1
+  const showDescription =
+    width >= SHOW_DESCRIPTION_MIN + MODE_ROOM * (valueColumns - 1)
   const showType = width >= SHOW_TYPE_MIN
+  // Names give up room to whatever else needs it: Description, or more values.
+  const narrowName = showDescription || sideBySide
   // Name always resizes; Value and Type only while Description is there to
-  // take up the slack. The rest keep their defaults.
-  const resizable: Column[] = showDescription
-    ? ["name", "value", "type"]
-    : ["name"]
+  // take up the slack, and Value only while it is one column. The rest keep
+  // their defaults.
+  const resizable: Column[] = !showDescription
+    ? ["name"]
+    : sideBySide
+      ? ["name", "type"]
+      : ["name", "value", "type"]
   /** A column being dragged: its live width, saved on release. */
   const [live, setLive] = useState<ColumnWidths>({})
   const saved = { ...columnWidths, ...live }
-  const px = (col: Column) =>
-    saved[col] ?? defaultWidth(col, width, showDescription)
+  const px = (col: Column) => saved[col] ?? defaultWidth(col, width, narrowName)
   const maxWidth = (col: Column) => {
     const others = (["name", "value", "type"] as Column[])
       .filter(
@@ -219,11 +260,24 @@ export function Table({
     max: maxWidth(col),
   })
   const q = query.trim().toLowerCase()
-  const candidateMap = useMemo(() => {
-    const m = new Map<string, TokenNode>()
-    for (const t of aliasCandidates) m.set(t.path.join("."), t)
-    return m
-  }, [aliasCandidates])
+  const aliases = useMemo(() => aliasesFrom(aliasCandidates), [aliasCandidates])
+  // In a mode's column each token counts, and shows, as that mode has it.
+  const aliasesIn = useMemo(
+    () =>
+      new Map(
+        (modes?.inline ? modes.shown : [])
+          .filter(mode => mode !== modes!.own)
+          .map(mode => [
+            mode,
+            aliasesFrom(
+              aliases.list.map(t =>
+                tokenIn(t, mode, key => aliases.byKey.get(key)),
+              ),
+            ),
+          ]),
+      ),
+    [aliases, modes],
+  )
 
   // A scoped group that has since been renamed or deleted falls back to the document.
   const scopeRoot = useMemo(
@@ -238,7 +292,9 @@ export function Table({
   // with nothing in it gets an empty section, or it could not be seen or
   // opened at all.
   const sections = useMemo(() => {
-    const out: { group: string[]; rows: Row[] }[] = []
+    const out: Section[] = []
+    // The column header is the table's first row to a screen reader.
+    let index = 2
     const walk = (group: GroupNode, prefix: string[]) => {
       const rows: Row[] = []
       for (const child of group.children) {
@@ -247,8 +303,10 @@ export function Table({
         if (q && !key.toLowerCase().includes(q)) continue
         rows.push({ node: child, key, group: prefix })
       }
-      if (rows.length || (!q && prefix.length && !group.children.length))
-        out.push({ group: prefix, rows })
+      if (rows.length || (!q && prefix.length && !group.children.length)) {
+        out.push({ group: prefix, rows, index, heading: prefix.length > 0 })
+        index += Number(prefix.length > 0) + rows.length
+      }
       for (const child of group.children)
         if (child.kind === "group") walk(child, [...prefix, child.name])
     }
@@ -256,6 +314,33 @@ export function Table({
     return out
   }, [scopeRoot, q])
   const rows = useMemo(() => sections.flatMap(s => s.rows), [sections])
+  const places = useMemo(
+    () =>
+      new Map(
+        sections.flatMap((s, section) =>
+          s.rows.map(({ key }, row) => [key, { section, row }] as const),
+        ),
+      ),
+    [sections],
+  )
+
+  /** The row a focused control is in: an edit or an open picker. */
+  const [heldKey, setHeldKey] = useState<string | undefined>()
+  const currentKey = focusKey ?? selectedKey
+  const blocks = rowWindow(
+    sections.map(s => ({ heading: s.heading, rows: s.rows.length })),
+    useRowHeights(wrapRef),
+    useBand(wrapRef),
+    // Rows in use stay drawn wherever the table is scrolled.
+    [selectedKey, focusKey, heldKey, drag?.key].flatMap(
+      key => places.get(key ?? "") ?? [],
+    ),
+  )
+  useEffect(() => {
+    const drawn = wrapRef.current!.querySelectorAll<HTMLElement>("tr.token")
+    const row = [...drawn].find(tr => tr.dataset.key === currentKey)
+    row?.scrollIntoView?.({ block: "nearest" })
+  }, [currentKey])
 
   // Drag and Alt+Arrow both reorder within a section, where the rows on
   // screen are the token's real neighbours; a filter breaks that up.
@@ -275,8 +360,7 @@ export function Table({
   }, [empty])
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    const current = focusKey ?? selectedKey
-    const i = rows.findIndex(r => r.key === current)
+    const i = rows.findIndex(r => r.key === currentKey)
     const row = i >= 0 ? rows[i] : undefined
     // Alt+Arrow moves the token among its siblings, as Alt+Arrow moves a line
     // in VS Code. Same intent as drag and drop.
@@ -397,18 +481,29 @@ export function Table({
     )
   }
 
+  const columns = 2 + valueColumns + Number(showType) + Number(showDescription)
   return (
     <div
       ref={wrapRef}
       className="table-wrap"
       tabIndex={0}
       onKeyDown={onKeyDown}
-      onBlur={() => setFocusKey(null)}
+      onFocus={e =>
+        setHeldKey(e.target.closest<HTMLElement>("tr.token")?.dataset.key)
+      }
+      onBlur={() => {
+        setFocusKey(null)
+        setHeldKey(undefined)
+      }}
     >
-      <table className="tokens">
+      <table
+        className="tokens"
+        // The header, then every heading and token, drawn or not.
+        aria-rowcount={1 + rows.length + sections.filter(s => s.heading).length}
+      >
         <colgroup>
           <col
-            style={{ width: colWidth("name", showDescription ? "24%" : "36%") }}
+            style={{ width: colWidth("name", narrowName ? "24%" : "36%") }}
           />
           {sideBySide ? (
             modes!.shown.map(c => <col key={c} />)
@@ -424,18 +519,23 @@ export function Table({
           <col style={{ width: 40 }} />
         </colgroup>
         <thead>
-          <tr>
+          <tr aria-rowindex={1}>
             {(["name", "value", "type"] as Column[])
               .filter(col => col !== "type" || showType)
               .flatMap(col =>
                 col === "value" && modes
-                  ? modes.shown.map(c => ({ col, label: c }))
+                  ? modes.shown.map(c => ({ col, label: modeLabel(modes, c) }))
                   : [{ col, label: LABELS[col] }],
               )
-              .map(({ col, label }) => (
+              .map(({ col, label }, i) => (
                 <th
-                  key={`${col}:${label}`}
-                  className={col === "value" && modes ? "mode-head" : undefined}
+                  // Not the label: a mode may be named "Value" too.
+                  key={i}
+                  className={
+                    col === "value" && label !== LABELS.value
+                      ? "mode-head"
+                      : undefined
+                  }
                 >
                   {label}
                   {resizable.includes(col) &&
@@ -448,105 +548,137 @@ export function Table({
             <th aria-label="Edit" />
           </tr>
         </thead>
-        {sections.map(({ group, rows: sectionRows }) => (
-          <tbody key={group.join(".")}>
-            {group.length > 0 && (
-              <tr className="section">
-                <th
-                  scope="rowgroup"
-                  // The whole heading is the innermost group's; each parent
-                  // name's own context overrides it (spec 022).
-                  data-vscode-context={headingContext(root, [
-                    ...scopeRoot.path,
-                    ...group,
-                  ])}
-                  colSpan={
-                    2 +
-                    (modes?.shown.length ?? 1) +
-                    Number(showType) +
-                    Number(showDescription)
-                  }
-                >
-                  {group.map((seg, i) => {
-                    // Each name opens its group's panel. Not a Tab stop, as
-                    // the row controls outside the selected row are not.
-                    const name = (
-                      <button
-                        className="section-name"
-                        tabIndex={-1}
-                        data-vscode-context={headingContext(root, [
-                          ...scopeRoot.path,
-                          ...group.slice(0, i + 1),
-                        ])}
-                        title={`Open ${[...scopeRoot.path, ...group.slice(0, i + 1)].join(".")}`}
-                        onClick={() =>
-                          onOpen([...scopeRoot.path, ...group.slice(0, i + 1)])
-                        }
-                      >
-                        {seg}
-                      </button>
-                    )
-                    return i < group.length - 1 ? (
-                      <span key={i} className="section-parent">
-                        {name}
-                        <span className="section-sep">/</span>
-                      </span>
-                    ) : (
-                      <span key={i}>{name}</span>
-                    )
-                  })}
-                </th>
-              </tr>
-            )}
-            {sectionRows.map(({ node, key }) => (
-              <TokenRow
-                key={key}
-                token={node}
-                active={selectedKey === key}
-                focused={focusKey === key}
-                issues={issues.get(key)}
-                showType={showType}
-                showDescription={showDescription}
-                onClick={() => {
-                  setFocusKey(key)
-                  onSelect(node.path)
-                }}
-                onOpen={() => onOpen(node.path)}
-                edits={edits}
-                cells={
-                  modes
-                    ? modes.shown.map(c => {
-                        if (c === modes.own)
-                          return {
-                            token: node,
-                            setValue: v => edits.setValue(node.path, v),
+        {blocks.map((block, b) => {
+          if ("gap" in block)
+            return (
+              <tbody key={`gap ${b}`}>
+                <Gap height={block.gap} columns={columns} />
+              </tbody>
+            )
+          const {
+            group,
+            rows: sectionRows,
+            heading,
+            index,
+          } = sections[block.section]
+          return (
+            <tbody key={group.join(".")}>
+              {heading && (
+                <tr className="section" aria-rowindex={index}>
+                  <th
+                    scope="rowgroup"
+                    // The whole heading is the innermost group's; each parent
+                    // name's own context overrides it (spec 022).
+                    data-vscode-context={headingContext(root, [
+                      ...scopeRoot.path,
+                      ...group,
+                    ])}
+                    colSpan={columns}
+                  >
+                    {group.map((seg, i) => {
+                      // Each name opens its group's panel. Not a Tab stop, as
+                      // the row controls outside the selected row are not.
+                      const name = (
+                        <button
+                          className="section-name"
+                          tabIndex={-1}
+                          data-vscode-context={headingContext(root, [
+                            ...scopeRoot.path,
+                            ...group.slice(0, i + 1),
+                          ])}
+                          title={`Open ${[...scopeRoot.path, ...group.slice(0, i + 1)].join(".")}`}
+                          onClick={() =>
+                            onOpen([
+                              ...scopeRoot.path,
+                              ...group.slice(0, i + 1),
+                            ])
                           }
-                        const cell = modes.values[c]?.[key]
-                        return {
-                          token: modeToken(node, cell),
-                          setValue: cell?.file
-                            ? v => modes.setValue(c, node.path, v)
-                            : undefined,
-                        }
-                      })
-                    : [
-                        {
-                          token: node,
-                          setValue: v => edits.setValue(node.path, v),
-                        },
-                      ]
-                }
-                candidates={aliasCandidates}
-                candidateMap={candidateMap}
-                rowProps={dragProps(node, key)}
-                gripProps={handleProps(node, key)}
-                extraClass={dropClass(key) + dragClass(key)}
-              />
-            ))}
-          </tbody>
-        ))}
+                        >
+                          {seg}
+                        </button>
+                      )
+                      return i < group.length - 1 ? (
+                        <span key={i} className="section-parent">
+                          {name}
+                          <span className="section-sep">/</span>
+                        </span>
+                      ) : (
+                        <span key={i}>{name}</span>
+                      )
+                    })}
+                  </th>
+                </tr>
+              )}
+              {block.parts.map((part, p) => {
+                if ("gap" in part)
+                  return (
+                    <Gap key={`gap ${p}`} height={part.gap} columns={columns} />
+                  )
+                const { node, key } = sectionRows[part.row]
+                return (
+                  <TokenRow
+                    key={key}
+                    rowIndex={index + Number(heading) + part.row}
+                    token={node}
+                    active={selectedKey === key}
+                    focused={focusKey === key}
+                    issues={issues.get(key)}
+                    showType={showType}
+                    showDescription={showDescription}
+                    onClick={() => {
+                      setFocusKey(key)
+                      onSelect(node.path)
+                    }}
+                    onOpen={() => onOpen(node.path)}
+                    edits={edits}
+                    cells={
+                      modes
+                        ? modes.shown.map(c => {
+                            if (c === modes.own)
+                              return {
+                                token: node,
+                                setValue: v => edits.setValue(node.path, v),
+                                aliases,
+                              }
+                            const cell = modes.values[c]?.[key]
+                            return {
+                              token: modeToken(node, cell),
+                              setValue:
+                                modes.inline || cell?.file
+                                  ? v => modes.setValue(c, node.path, v)
+                                  : undefined,
+                              fallbackIn: cell?.fallback ? c : undefined,
+                              aliases: aliasesIn.get(c) ?? aliases,
+                            }
+                          })
+                        : [
+                            {
+                              token: node,
+                              setValue: v => edits.setValue(node.path, v),
+                              aliases,
+                            },
+                          ]
+                    }
+                    rowProps={dragProps(node, key)}
+                    gripProps={handleProps(node, key)}
+                    extraClass={dropClass(key) + dragClass(key)}
+                  />
+                )
+              })}
+            </tbody>
+          )
+        })}
       </table>
     </div>
+  )
+}
+
+/** Empty space as tall as the rows left out there. */
+function Gap({ height, columns }: { height: number; columns: number }) {
+  return (
+    <tr className="gap" aria-hidden="true">
+      <td colSpan={columns} style={{ height }} />
+    </tr>
   )
 }
 
@@ -583,6 +715,7 @@ function IssueMark({
 
 function TokenRow({
   token,
+  rowIndex,
   active,
   focused,
   issues,
@@ -592,13 +725,13 @@ function TokenRow({
   onOpen,
   edits,
   cells,
-  candidates,
-  candidateMap,
   rowProps,
   gripProps,
   extraClass,
 }: {
   token: TokenNode
+  /** Its place in the whole table, for a screen reader. */
+  rowIndex: number
   active: boolean
   focused: boolean
   issues?: ValidationIssue[]
@@ -609,8 +742,6 @@ function TokenRow({
   edits: TableEdits
   /** The value columns: this file's, or one per shown mode. */
   cells: Cell[]
-  candidates: TokenNode[]
-  candidateMap: Map<string, TokenNode>
   rowProps: React.HTMLAttributes<HTMLTableRowElement>
   gripProps: React.HTMLAttributes<HTMLSpanElement>
   extraClass: string
@@ -620,6 +751,8 @@ function TokenRow({
     <tr
       className={`token${active ? " active" : ""}${focused ? " focused" : ""}${extraClass}`}
       {...rowProps}
+      data-key={token.path.join(".")}
+      aria-rowindex={rowIndex}
       data-vscode-context={rowContext(token)}
       onClick={e => {
         // Focus first: moving focus blurs the table wrapper, which clears the
@@ -661,13 +794,7 @@ function TokenRow({
       </td>
       {cells.map((cell, i) => (
         <td key={i}>
-          <ValueCell
-            {...cell}
-            compact={cells.length > 1}
-            candidates={candidates}
-            candidateMap={candidateMap}
-            tabbable={active}
-          />
+          <ValueCell {...cell} compact={cells.length > 1} tabbable={active} />
         </td>
       ))}
       {showType && (
@@ -748,14 +875,12 @@ function rowContext(token: TokenNode): string {
 function ValueCell({
   token,
   setValue,
+  fallbackIn,
+  aliases,
   compact,
-  candidates,
-  candidateMap,
   tabbable,
 }: Cell & {
   compact: boolean
-  candidates: TokenNode[]
-  candidateMap: Map<string, TokenNode>
   tabbable: boolean
 }) {
   const type = token.resolvedType ?? token.type
@@ -783,11 +908,17 @@ function ValueCell({
       {text}
     </>
   )
-  const title = token.isAlias
+  const target = token.isAlias
     ? `${token.reference}${compact ? ` → ${resolvedText || "unresolved"}` : ""}`
     : undefined
+  const title =
+    fallbackIn === undefined
+      ? target
+      : [target, `Not set for ${fallbackIn}, so it follows Value`]
+          .filter(Boolean)
+          .join("\n")
   return (
-    <div className="value-cell">
+    <div className={`value-cell${fallbackIn === undefined ? "" : " fallback"}`}>
       {setValue ? (
         <InlineCell
           mono
@@ -826,8 +957,7 @@ function ValueCell({
       {setValue && (
         <AliasSelect
           token={token}
-          candidates={candidates}
-          candidateMap={candidateMap}
+          aliases={aliases}
           tabbable={tabbable}
           onPick={ref => setValue(`{${ref}}`)}
         />
@@ -841,14 +971,12 @@ function ValueCell({
  *  show a swatch and the monospace path, with a search box. */
 function AliasSelect({
   token,
-  candidates,
-  candidateMap,
+  aliases,
   tabbable,
   onPick,
 }: {
   token: TokenNode
-  candidates: TokenNode[]
-  candidateMap: Map<string, TokenNode>
+  aliases: Aliases
   /** In the Tab order: true for the selected row only. */
   tabbable: boolean
   onPick: (reference: string) => void
@@ -861,15 +989,20 @@ function AliasSelect({
   const wrap = useRef<HTMLSpanElement>(null)
   const type = token.resolvedType ?? token.type
   const self = token.path.join(".")
+  const fits = useCallback(
+    (t: TokenNode) => {
+      const key = t.path.join(".")
+      if (key === self) return false
+      if (type && (t.resolvedType ?? t.type) !== type) return false
+      return !wouldCycle(aliases.byKey, self, key)
+    },
+    [aliases, self, type],
+  )
+  // One is enough to offer the picker; the whole list waits until it opens.
+  const any = useMemo(() => aliases.list.some(fits), [aliases, fits])
   const options = useMemo(
-    () =>
-      candidates.filter(t => {
-        const key = t.path.join(".")
-        if (key === self) return false
-        if (type && (t.resolvedType ?? t.type) !== type) return false
-        return !wouldCycle(candidateMap, self, key)
-      }),
-    [candidates, candidateMap, self, type],
+    () => (open ? aliases.list.filter(fits) : []),
+    [open, aliases, fits],
   )
 
   // The table cell clips overflow, so the popover is fixed to the viewport
@@ -905,7 +1038,7 @@ function AliasSelect({
     setOpen(o => !o)
   }
 
-  if (options.length === 0) return null
+  if (!any) return null
   const stop = (e: { stopPropagation: () => void }) => e.stopPropagation()
   return (
     <span

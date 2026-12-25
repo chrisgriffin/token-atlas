@@ -13,10 +13,15 @@ import {
   computeAddEdits,
   contextValues,
   indexTokens,
+  inlineModeValues,
+  inlineModes,
+  modeNames,
+  scopedLookup,
   modeOf,
   parseResolver,
   computeDeleteEdits,
   computeDeprecateEdits,
+  computeModeEdits,
   computeSetEdits,
   computeSwapEdits,
   computeReorderEdits,
@@ -27,6 +32,8 @@ import {
   validate,
   type Edit,
   type GroupNode,
+  type Lookup,
+  type TokenNode,
 } from "../core"
 import type {
   ColumnWidths,
@@ -49,6 +56,9 @@ import {
   onDidInvalidateWorkspaceIndex,
 } from "./workspaceIndex"
 import { applyRename } from "./rename"
+
+/** The context a token's own `$value` is, beside modes written inside it. */
+const VALUE = "$value"
 
 export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
   /**
@@ -206,12 +216,9 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
       try {
         const external = await externalIndexFor(document.uri)
         const model = parseTokens(document.getText())
-        resolveAliases(model, external, localScopeFor(document.uri))
-        const validation = validate(
-          model,
-          external,
-          localScopeFor(document.uri),
-        )
+        const scope = localScopeFor(document.uri)
+        const tokens = resolveAliases(model, external, scope)
+        const validation = validate(model, external, scope)
         post({
           type,
           uri: key,
@@ -225,7 +232,9 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
             TokenEditorProvider.columnWidthsKey,
             {},
           ),
-          modes: (await modesFor(document))?.modes,
+          modes:
+            (await modesFor(document))?.modes ??
+            inlineModesOf(tokens, scopedLookup(tokens, external, scope)),
         })
       } catch (err) {
         post({ type: "error", message: String(err) })
@@ -413,9 +422,29 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
         }
         case "setModeValue": {
           const found = await modesFor(document)
+          if (!found) {
+            // The columns pushModel shows: inherited tokens' modes included.
+            const tokens = resolveAliases(
+              parseTokens(document.getText()),
+              await externalIndexFor(document.uri),
+              localScopeFor(document.uri),
+            )
+            if (!modeNames(tokens.values()).includes(msg.context)) break
+            await this.materialize(document, msg.path)
+            await this.applyEdits(
+              document,
+              computeModeEdits(
+                document.getText(),
+                msg.path,
+                msg.context,
+                msg.value,
+              ),
+            )
+            break
+          }
           const file =
-            found?.modes.values[msg.context]?.[msg.path.join(".")]?.file
-          if (!found || !file) break
+            found.modes.values[msg.context]?.[msg.path.join(".")]?.file
+          if (!file) break
           const dir = vscode.Uri.joinPath(
             vscode.Uri.parse(found.resolver),
             "..",
@@ -494,9 +523,10 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
 
   /**
    * A token a group has through `$extends` has no key in the text. Its first
-   * edit writes an override in the extending group — the inherited `$value`,
-   * copied as written — so the edit lands on a token of the group's own, as
-   * typing the override by hand would (DTCG §6.4.3: local wins, whole).
+   * edit writes an override in the extending group — the inherited `$value`
+   * and its modes, copied as written — so the edit lands on a token of the
+   * group's own, as typing the override by hand would (DTCG §6.4.3: local
+   * wins, whole).
    */
   private async materialize(
     document: vscode.TextDocument,
@@ -512,6 +542,11 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
       document,
       computeSetEdits(document.getText(), nodePath, "$value", token.value),
     )
+    for (const { mode, value } of inlineModes(token))
+      await this.applyEdits(
+        document,
+        computeModeEdits(document.getText(), nodePath, mode, value),
+      )
   }
 
   /** Compute a sibling-swap for move up/down based on document order. */
@@ -649,6 +684,26 @@ async function modesFor(
   return undefined
 }
 
+/** The modes the document's own tokens write, when any does: `$value` first,
+ *  then each mode. A file a resolver lists as a mode has that instead. */
+function inlineModesOf(
+  tokens: Map<string, TokenNode>,
+  lookup: Lookup,
+): Modes | undefined {
+  const values = inlineModeValues(tokens, lookup)
+  const names = Object.keys(values)
+  return names.length
+    ? {
+        inline: true,
+        modifier: "mode",
+        contexts: [VALUE, ...names],
+        own: VALUE,
+        active: VALUE,
+        values,
+      }
+    : undefined
+}
+
 /** A pending selection is for the first render only; later updates must not
  *  re-open a panel the user has closed. */
 function takeSelection(key: string): string[] | undefined {
@@ -688,6 +743,6 @@ function editorSettings(uri: vscode.Uri): EditorSettings {
     defaultColorSpace: cfg.get<string>("defaultColorSpace") ?? "srgb",
     defaultDimensionUnit: cfg.get<"px" | "rem">("defaultDimensionUnit") ?? "px",
     contrastTarget: cfg.get<ContrastTarget>("contrastTarget") ?? "AA",
-    modeView: cfg.get<ModeView>("modeView") ?? "single",
+    modeView: cfg.get<ModeView>("modeView") ?? "sideBySide",
   }
 }

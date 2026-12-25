@@ -8,8 +8,9 @@
  * target's `$value` when it has no such mode, all the way down the chain.
  * `inMode` and `modeLookup` give the resolver and the cycle check that view.
  */
-import { aliasTarget, isPlainObject } from "./parse"
-import { collectReferences, type Lookup } from "./resolve"
+import { aliasTarget, isPlainObject, isReference } from "./parse"
+import type { ModeCell } from "./modes"
+import { collectReferences, resolveValue, type Lookup } from "./resolve"
 import type { TokenNode } from "./types"
 
 /** One value a token holds: its `$value`, or one of its modes'. */
@@ -25,12 +26,14 @@ export interface TokenValue {
 export function inlineModes(token: TokenNode): Required<TokenValue>[] {
   const modes = token.extensions?.mode
   if (!isPlainObject(modes)) return []
-  return Object.entries(modes).map(([mode, entry]) => {
-    const path = ["$extensions", "mode", mode]
-    return isPlainObject(entry) && "$value" in entry
-      ? { mode, value: entry.$value, path: [...path, "$value"] }
-      : { mode, value: entry, path }
-  })
+  return Object.entries(modes)
+    .filter(([mode]) => !mode.startsWith("$"))
+    .map(([mode, entry]) => {
+      const path = ["$extensions", "mode", mode]
+      return isPlainObject(entry) && "$value" in entry
+        ? { mode, value: entry.$value, path: [...path, "$value"] }
+        : { mode, value: entry, path }
+    })
 }
 
 /** Every value `token` holds: `$value` first, then each mode's. */
@@ -56,8 +59,54 @@ function inMode(token: TokenNode, mode: string): TokenNode {
     value: own.value,
     isAlias: reference !== undefined,
     reference,
+    valueFromRef: undefined,
     resolvedValue: undefined,
   }
+}
+
+/**
+ * `token` as `mode` has it, or as `$value` does for no mode, resolved there:
+ * no `resolvedValue` when it leads nowhere, or round to itself.
+ */
+export function tokenIn(
+  token: TokenNode,
+  mode: string | undefined,
+  lookup: Lookup,
+): TokenNode {
+  const at = mode === undefined ? token : inMode(token, mode)
+  const resolved = resolveValue(at.value, modeLookup(lookup, mode))
+  return {
+    ...at,
+    resolvedValue: isReference(resolved) ? undefined : resolved,
+  }
+}
+
+/** Every mode `tokens` write a value for, in the order first written. */
+export function modeNames(tokens: Iterable<TokenNode>): string[] {
+  return [...new Set([...tokens].flatMap(t => inlineModes(t).map(m => m.mode)))]
+}
+
+/**
+ * The cell for each of `tokens` in each mode any of them writes, for the
+ * visual editor's columns. A token without a value for the mode shows the one
+ * it falls back to.
+ */
+export function inlineModeValues(
+  tokens: Map<string, TokenNode>,
+  lookup: Lookup,
+): Record<string, Record<string, ModeCell>> {
+  return Object.fromEntries(
+    modeNames(tokens.values()).map(mode => [
+      mode,
+      Object.fromEntries(
+        [...tokens].map(([key, token]): [string, ModeCell] => {
+          const { value, resolvedValue } = tokenIn(token, mode, lookup)
+          const written = inlineModes(token).some(m => m.mode === mode)
+          return [key, { value, resolved: resolvedValue, fallback: !written }]
+        }),
+      ),
+    ]),
+  )
 }
 
 /** `lookup` with every token as `mode` sees it; no mode is `lookup` itself. */
