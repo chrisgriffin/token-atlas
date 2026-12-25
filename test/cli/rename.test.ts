@@ -18,9 +18,14 @@ import { dirname, join } from "node:path"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("vscode", () => import("../host/vscode-stub"))
-// Root may write any file, so a read-only file is refused by its mode, whoever runs the tests.
+// Root may read and write anything, so a file or folder is refused by its mode, whoever runs the tests.
 vi.mock("node:fs", async importOriginal => {
   const fs = await importOriginal<typeof import("node:fs")>()
+  const readdirSync = ((path: string, options: never) => {
+    if (!(fs.statSync(path).mode & 0o444))
+      throw Object.assign(new Error(`EACCES: ${path}`), { code: "EACCES" })
+    return fs.readdirSync(path, options)
+  }) as typeof fs.readdirSync
   const accessSync: typeof fs.accessSync = (path, mode) => {
     fs.accessSync(path, mode)
     if (mode && mode & fs.constants.W_OK && !(fs.statSync(path).mode & 0o222))
@@ -28,7 +33,12 @@ vi.mock("node:fs", async importOriginal => {
         code: "EACCES",
       })
   }
-  return { ...fs, default: { ...fs, accessSync }, accessSync }
+  return {
+    ...fs,
+    default: { ...fs, accessSync, readdirSync },
+    accessSync,
+    readdirSync,
+  }
 })
 
 import { run } from "../../src/cli/rename"
@@ -416,6 +426,21 @@ describe("the folder's settings", () => {
     expect(cli("rename", "color.hue", "tint")).toBe(0)
   })
 
+  it("never reach an install, even with an exclude that leaves it out", () => {
+    const installed = {
+      "node_modules/@acme/tokens/t.json": PRIMITIVES,
+      "node_modules/@acme/tokens/app.resolver.json": RESOLVER,
+      "node_modules/@acme/tokens/index.js": TS,
+      "app/node_modules/x/app.css": CSS,
+    }
+    put({ ...FILES, ...installed })
+    settings('{ "tokenAtlas.exclude": ["**/generated/**"] }')
+    expect(cli("rename", "color.brand", "accent")).toBe(0)
+    for (const [uri, text] of Object.entries(installed))
+      expect(contents()[uri]).toBe(text)
+    expect(contents()["src/app.css"]).not.toBe(CSS)
+  })
+
   it("stop the rename when they cannot be read", () => {
     put(FILES)
     settings("{ nope")
@@ -461,6 +486,17 @@ describe("installed packages the settings name", () => {
     expect(complained).toBe(
       `"acme.color.brand" is defined in an installed package, app/${HOME}/t.json, so it cannot be renamed here.\n`,
     )
+  })
+
+  it("are looked for only where the folder's own files are", () => {
+    put({ ...FILES, [`${HOME}/t.json`]: PACKAGE, "build/x/package.json": "{}" })
+    chmodSync(join(root, "build"), 0o000)
+    try {
+      list("@acme/tokens")
+      expect(cli("rename", "color.brand", "accent")).toBe(0)
+    } finally {
+      chmodSync(join(root, "build"), 0o755)
+    }
   })
 
   it("stop the rename when one is not installed, or is no package", () => {

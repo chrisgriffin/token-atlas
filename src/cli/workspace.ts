@@ -82,7 +82,14 @@ export interface Workspace {
 /** Every token file, resolver and code file under `root`, in path order. */
 export function readWorkspace(root: string, settings: Settings): Workspace {
   const out: Workspace = { tokens: [], resolvers: [], code: [], packages: [] }
-  for (const uri of filesUnder(root, settings.exclude)) {
+  // An install is never the folder's own, whatever tokenAtlas.exclude replaced.
+  const exclude = [...settings.exclude, INSTALLED]
+  const all = filesUnder(root, exclude, false)
+  const nested = all
+    .filter(p => p.endsWith("/package.json"))
+    .map(p => join(root, dirname(p)))
+  for (const uri of all) {
+    if (excluded(exclude, uri, false)) continue
     const isCode = matches(uri, CODE_GLOB)
     if (!isCode && !settings.include.some(glob => matches(uri, glob))) continue
     const file = readSource(root, uri)
@@ -93,7 +100,7 @@ export function readWorkspace(root: string, settings: Settings): Workspace {
     else if (kind === "resolver") out.resolvers.push(file)
   }
   for (const entry of settings.packages)
-    for (const uri of packageFiles(root, entry)) {
+    for (const uri of packageFiles(root, entry, nested)) {
       const file = readSource(root, uri)
       if (file && classify(uri, file.text) === "tokens") out.packages.push(file)
     }
@@ -104,14 +111,11 @@ export function readWorkspace(root: string, settings: Settings): Workspace {
  * A listed package's files, by the same search as the extension's: from `root`
  * up, then beside each `package.json` under it, first found wins.
  */
-function packageFiles(root: string, entry: string): string[] {
+function packageFiles(root: string, entry: string, nested: string[]): string[] {
   const wanted = packageEntry(entry)
   const bases = [resolve(root)]
   while (dirname(bases.at(-1)!) !== bases.at(-1))
     bases.push(dirname(bases.at(-1)!))
-  const nested = filesUnder(root, ["**/node_modules/**"])
-    .filter(p => p.endsWith("/package.json"))
-    .map(p => join(root, dirname(p)))
   const home =
     wanted &&
     [...bases, ...nested]
@@ -124,7 +128,7 @@ function packageFiles(root: string, entry: string): string[] {
     )
   const files = statSync(target).isFile()
     ? [target]
-    : filesUnder(target, ["**/node_modules/**", "**/package.json"])
+    : filesUnder(target, [INSTALLED, "**/package.json"])
         .filter(p => /\.(json|tokens)$/.test(p))
         .map(p => join(target, p))
   return files.map(p => relative(root, p).split(sep).join("/"))
@@ -143,22 +147,33 @@ export function writeFiles(root: string, files: Map<SourceFile, string>): void {
     writeFileSync(join(root, uri), (bom ? BOM : "") + text)
 }
 
+const INSTALLED = "**/node_modules/**"
+
 const matches = (path: string, glob: string) =>
   minimatch(path, glob, { dot: true })
 
-/** Paths under `root`, links not followed, leaving a folder `exclude` covers unread. */
-function filesUnder(root: string, exclude: string[]): string[] {
-  const excluded = (path: string, folder: boolean) =>
-    exclude.some(
-      glob =>
-        matches(path, glob) ||
-        (folder && glob.endsWith("/**") && matches(`${path}/_`, glob)),
-    )
+const excluded = (exclude: string[], path: string, folder: boolean) =>
+  exclude.some(
+    glob =>
+      matches(path, glob) ||
+      (folder && glob.endsWith("/**") && matches(`${path}/_`, glob)),
+  )
+
+/**
+ * Paths under `root`, links not followed, leaving a folder `exclude` covers
+ * unread; with `skipFiles` false, a file it covers is still listed.
+ */
+function filesUnder(
+  root: string,
+  exclude: string[],
+  skipFiles = true,
+): string[] {
   const walk = (folder: string): string[] =>
     readdirSync(join(root, folder), { withFileTypes: true }).flatMap(entry => {
       const path = folder ? `${folder}/${entry.name}` : entry.name
-      if (excluded(path, entry.isDirectory())) return []
-      if (entry.isDirectory()) return walk(path)
+      if (entry.isDirectory())
+        return excluded(exclude, path, true) ? [] : walk(path)
+      if (skipFiles && excluded(exclude, path, false)) return []
       return entry.isFile() ? [path] : []
     })
   try {
