@@ -10,8 +10,10 @@ folder, and its exported names in CSS, Sass, Less, JS and TS.
   <new name>   its new name, or its path with only the last part changed
 
 Options:
-  --file <path>       rename the token this file defines, when several do
-  --all               rename it in every file that defines it
+  --file <path>       rename the token this file defines, when several do;
+                      the path is from the folder or from where you run it
+  --all               rename it in every file that defines it, or with
+                      --file in every place that file defines it
   --keep-alias        keep the old name as a deprecated alias of the new one
   --no-keep-alias     keep no alias, whatever tokenAtlas.deprecationWorkflow says
   --dry-run           show each line that would change, and write nothing
@@ -51,8 +53,6 @@ export function readArgs(argv: string[]): "help" | "version" | RenameArgs {
     )
   if (!token || name === undefined || extra.length)
     throw new UsageError("rename takes a token and its new name.")
-  if (values.file && values.all)
-    throw new UsageError("Pass --file or --all, not both.")
   const path = token.split(".")
   const parent = path.slice(0, -1).join(".") + "."
   // No name holds a dot, so one that does is a path.

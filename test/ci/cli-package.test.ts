@@ -5,12 +5,7 @@
  */
 import { beforeAll, describe, expect, it } from "vitest"
 import { execFileSync } from "node:child_process"
-import { readFileSync } from "node:fs"
-import { fileURLToPath } from "node:url"
-import { dirname, join } from "node:path"
-
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..")
-const read = (path: string) => readFileSync(join(ROOT, path), "utf8")
+import { ROOT, read } from "./repo"
 const exec = (command: string, ...args: string[]) =>
   execFileSync(command, args, { cwd: ROOT, encoding: "utf8", timeout: 60_000 })
 const root = JSON.parse(read("package.json"))
