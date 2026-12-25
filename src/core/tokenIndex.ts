@@ -134,24 +134,19 @@ function resolveAcrossFiles<U extends FileId>(
     done.add(token)
   }
   const resolvedAs = (token: TokenNode | undefined) => {
-    if (!token || !lookupOf.has(token)) return token
+    if (!token) return undefined
     if (resolving.has(token)) return undefined // a cycle across files
     ensure(token)
     return settled(token)
   }
   for (const { model, scope, merged } of sources) {
-    if (merged) continue
     const own = indexTokens(model)
     const local = scopedLookup(own, undefined, scope)
-    const lookup: Lookup = key => local(key) ?? resolvedAs(external.get(key))
+    const lookup: Lookup = key =>
+      (merged ? undefined : local(key)) ?? resolvedAs(external.get(key))
     for (const token of own.values()) lookupOf.set(token, lookup)
   }
   for (const token of lookupOf.keys()) ensure(token)
-  for (const { model, merged } of sources)
-    if (merged)
-      resolveTokens(indexTokens(model).values(), key =>
-        resolvedAs(external.get(key)),
-      )
 }
 
 /**

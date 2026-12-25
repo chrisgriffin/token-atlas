@@ -72,7 +72,7 @@ const keep = (text: string, wanted: boolean) =>
 /** An attribute list up to its tag's `>`, which a quoted or braced value may hold. */
 const ATTRIBUTES = String.raw`(?:"[^"]*"|'[^']*'|\{[^}]*\}|[^>"'{])*`
 const COMMENT_OR_BLOCK = new RegExp(
-  String.raw`<!--[\s\S]*?(?:-->|$)|<(style|script)\b(${ATTRIBUTES})>`,
+  String.raw`<!--[\s\S]*?(?:-->|$)|<(style|script)(?=[\s/>])(${ATTRIBUTES})>`,
   "gi",
 )
 
@@ -100,7 +100,9 @@ function regionsOf(text: string, languageId: string): Region[] {
       continue
     const start = m.index + whole.length
     markup(start)
-    const close = text.slice(start).search(new RegExp(`</${tag}`, "i"))
+    const close = text
+      .slice(start)
+      .search(new RegExp(`</${tag}(?=[\\s/>])`, "i"))
     const end = close < 0 ? text.length : start + close
     out.push({ start, end, languageId: blockLanguage(tag, attributes) })
     re.lastIndex = at = end

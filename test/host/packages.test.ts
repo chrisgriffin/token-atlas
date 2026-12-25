@@ -98,6 +98,7 @@ describe("finding a package", () => {
     ["acme", { name: "acme", inside: "" }],
     ["@acme/tokens/", { name: "@acme/tokens", inside: "" }],
     ["../secrets", undefined],
+    ["@../secrets", undefined],
     ["acme/../../secrets", undefined],
     ["@acme", undefined],
     ["", undefined],
@@ -153,6 +154,25 @@ describe("finding a package", () => {
         ["loop.json", (File | link) as stub.FileType],
       ],
     )
+    list("@acme/tokens")
+    expect(await files()).toEqual([`${HOME}/dist/meta.json`, TOKENS])
+  })
+
+  it("counts one it cannot read as not there, until an install ends", async () => {
+    const read = vi
+      .spyOn(stub.workspace.fs, "readDirectory")
+      .mockRejectedValue(new Error("EACCES"))
+    list("@acme/tokens")
+    expect(await hit("link")).toBeDefined()
+    expect(await hit("acme.brand")).toBeUndefined()
+    expect(stub.shown).toEqual([WARNING("@acme/tokens")])
+    read.mockRestore()
+    stub.emit("watcher.create", stub.Uri.file(`${HOME}/../../.yarn-integrity`))
+    expect(await hit("acme.brand")).toBeDefined()
+  })
+
+  it("looks above the workspace folder when the search for others fails", async () => {
+    vi.spyOn(stub.workspace, "findFiles").mockRejectedValue(new Error("no"))
     list("@acme/tokens")
     expect(await files()).toEqual([`${HOME}/dist/meta.json`, TOKENS])
   })
@@ -217,6 +237,45 @@ describe("its tokens in the index", () => {
       return read(uri)
     })
     expect(await hit("acme.brand")).toBeUndefined()
+  })
+
+  it("follow a workspace token to what the active resolution gives it", async () => {
+    list("@acme/tokens")
+    stub.disk.set(
+      TOKENS,
+      json({
+        acme: { text: { $value: "{ink}" } },
+        base: color("#0055ff"),
+      }),
+    )
+    stub.disk.set(
+      "/repo/app/src/own.json",
+      json({ ink: { $value: "{base}" }, base: color("#00ff00") }),
+    )
+    stub.emit("onDidChangeWorkspaceFolders")
+    await buildWorkspaceIndex()
+    setActiveSet([stub.Uri.file("/repo/app/src/own.json").toString()], true)
+    expect((await hit("ink"))!.token.resolvedValue).toBe("#00ff00")
+    expect((await hit("acme.text"))!.token.resolvedValue).toBe("#00ff00")
+  })
+
+  it("are watched for wherever Node looks, before any is there", () => {
+    const watched: string[] = []
+    const create = stub.workspace.createFileSystemWatcher
+    vi.spyOn(stub.workspace, "createFileSystemWatcher").mockImplementation(((
+      at: stub.RelativePattern,
+    ) => {
+      watched.push(`${at.baseUri.path} ${at.pattern.split("{")[0]}`)
+      return create()
+    }) as never)
+    list("@acme/later")
+    expect(watched).toEqual([
+      "/repo/app **/node_modules/",
+      "/repo node_modules",
+      "/repo/node_modules ",
+      "/ node_modules",
+      "/node_modules ",
+    ])
   })
 
   it("are read again when an install ends, and only while one is listed", async () => {

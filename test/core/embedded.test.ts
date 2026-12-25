@@ -72,6 +72,14 @@ describe("the parts of a file", () => {
     expect(languageAt("a", "css", 0)).toBe("css")
   })
 
+  it("reads no code in a custom element whose name starts like a block's", () => {
+    const text =
+      "<script-editor>tokens.color.brand</script-editor><style-guide>.a{}</style-guide><script>a</script-x>b</script >c"
+    const found = parts(text, "html")
+    expect(Object.keys(found)).toEqual([MARKUP, "typescript"])
+    expect(found.typescript.trim()).toBe("a</script-x>b")
+  })
+
   it("splits styles, scripts, expressions and markup, every position kept", () => {
     for (const { text } of codeParts(VUE, "vue")) {
       expect(text).toHaveLength(VUE.length)

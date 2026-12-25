@@ -60,7 +60,8 @@ export function packageEntry(
   entry: string,
 ): { name: string; inside: string } | undefined {
   const [, name, inside = ""] =
-    /^((?:@[^/\\]+\/)?[^@./\\][^/\\]*)(?:\/(.*))?$/.exec(entry.trim()) ?? []
+    /^((?:@[^./\\][^/\\]*\/)?[^@./\\][^/\\]*)(?:\/(.*))?$/.exec(entry.trim()) ??
+    []
   return name && !inside.split(/[/\\]/).includes("..")
     ? { name, inside }
     : undefined

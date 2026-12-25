@@ -348,7 +348,7 @@ export async function findResolverFiles(): Promise<
   return (await scanned()).resolvers
 }
 
-/** The token files of the packages `tokenAtlas.packages` names, which nothing edits. */
+/** The token files of the packages `tokenAtlas.packages` names, which no edit to the workspace reaches. */
 export async function findPackageFiles(): Promise<
   Array<{ uri: vscode.Uri; text: string }>
 > {

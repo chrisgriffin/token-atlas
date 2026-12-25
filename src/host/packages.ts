@@ -1,7 +1,7 @@
 /**
  * The token files of the installed packages `tokenAtlas.packages` names. The
  * workspace index reads them after every file of the workspace's own; nothing
- * else does, because an install would undo any edit to one.
+ * that visits the workspace's files does, because an install would undo an edit.
  *
  * Folders are read through `workspace.fs` rather than searched: a search does
  * not reach above the workspace folder, where a monorepo keeps its packages,
@@ -17,10 +17,6 @@ const INSTALLED =
 /** Entries already warned about, so a window says it once. */
 const warned = new Set<string>()
 
-/** The folders `packageFiles` last found a package in, for `watchInstalls`. */
-let foundIn = new Map<string, vscode.Uri>()
-const moved = new vscode.EventEmitter<void>()
-
 function listed(folder: vscode.WorkspaceFolder): string[] {
   return (
     vscode.workspace
@@ -32,17 +28,14 @@ function listed(folder: vscode.WorkspaceFolder): string[] {
 /** Every token-file candidate of every listed package, in the order listed. */
 export async function packageFiles(): Promise<vscode.Uri[]> {
   const files = new Map<string, vscode.Uri>()
-  const found = new Map<string, vscode.Uri>()
   for (const folder of vscode.workspace.workspaceFolders ?? []) {
     const entries = listed(folder)
     if (!entries.length) continue
     const places = await modulesFolders(folder)
     for (const entry of entries) {
       const hit = await locate(entry, places)
-      if (hit) {
-        found.set(hit.modules.toString(), hit.modules)
-        for (const uri of hit.files) files.set(uri.toString(), uri)
-      } else if (!warned.has(entry)) {
+      if (hit) for (const uri of hit) files.set(uri.toString(), uri)
+      else if (!warned.has(entry)) {
         warned.add(entry)
         void vscode.window.showWarningMessage(
           `Token Atlas did not find "${entry}" from tokenAtlas.packages in node_modules, so its tokens are missing.`,
@@ -50,11 +43,17 @@ export async function packageFiles(): Promise<vscode.Uri[]> {
       }
     }
   }
-  const changed = [...found.keys()].join() !== [...foundIn.keys()].join()
-  foundIn = found
-  if (changed) moved.fire()
   return [...files.values()]
 }
+
+/** `folder` and each folder above it. */
+function upFrom(folder: vscode.Uri): vscode.Uri[] {
+  const up = vscode.Uri.joinPath(folder, "..")
+  return up.path === folder.path ? [folder] : [folder, ...upFrom(up)]
+}
+
+const modulesIn = (folder: vscode.Uri) =>
+  vscode.Uri.joinPath(folder, "node_modules")
 
 /**
  * Where Node would look: `node_modules` of the workspace folder and of each
@@ -63,27 +62,26 @@ export async function packageFiles(): Promise<vscode.Uri[]> {
 async function modulesFolders(
   folder: vscode.WorkspaceFolder,
 ): Promise<vscode.Uri[]> {
-  const bases = [folder.uri]
-  for (;;) {
-    const up = vscode.Uri.joinPath(bases.at(-1)!, "..")
-    if (up.path === bases.at(-1)!.path) break
-    bases.push(up)
+  let manifests: vscode.Uri[] = []
+  try {
+    manifests = await vscode.workspace.findFiles(
+      new vscode.RelativePattern(folder, "**/package.json"),
+      "**/node_modules/**",
+    )
+  } catch {
+    /* the search failed: the folders above it are still there to look in */
   }
-  const manifests = await vscode.workspace.findFiles(
-    new vscode.RelativePattern(folder, "**/package.json"),
-    "**/node_modules/**",
-  )
   const nested = manifests
     .map(uri => vscode.Uri.joinPath(uri, ".."))
     .sort((a, b) => (a.path < b.path ? -1 : 1))
-  return [...bases, ...nested].map(b => vscode.Uri.joinPath(b, "node_modules"))
+  return [...upFrom(folder.uri), ...nested].map(modulesIn)
 }
 
-/** The first place that has the entry, and its files there. */
+/** The entry's files in the first place that has it; undefined when none does, or it cannot be read. */
 async function locate(
   entry: string,
   places: vscode.Uri[],
-): Promise<{ modules: vscode.Uri; files: vscode.Uri[] } | undefined> {
+): Promise<vscode.Uri[] | undefined> {
   const wanted = packageEntry(entry)
   if (!wanted) return undefined
   for (const modules of places) {
@@ -92,9 +90,11 @@ async function locate(
     const target = vscode.Uri.joinPath(home, wanted.inside)
     const type = await typeOf(target)
     if (!type) return undefined
-    return {
-      modules,
-      files: type & vscode.FileType.File ? [target] : await filesIn(target),
+    if (type & vscode.FileType.File) return [target]
+    try {
+      return await filesIn(target)
+    } catch {
+      return undefined // an install is replacing it, or it is not ours to read
     }
   }
   return undefined
@@ -122,7 +122,7 @@ async function filesIn(folder: vscode.Uri): Promise<vscode.Uri[]> {
   return out
 }
 
-/** Calls `read` when an install ends, wherever a listed package was found, or when the list changes. */
+/** Calls `read` when an install ends, wherever a listed package may be, or when the list changes. */
 export function watchInstalls(read: () => void): vscode.Disposable {
   let watchers: vscode.Disposable[] = []
   const watch = () => {
@@ -130,13 +130,21 @@ export function watchInstalls(read: () => void): vscode.Disposable {
     const folders = (vscode.workspace.workspaceFolders ?? []).filter(
       f => listed(f).length,
     )
+    const above = new Map(
+      folders
+        .flatMap(f => upFrom(f.uri).slice(1))
+        .map(up => [up.path, up] as const),
+    )
     const patterns = [
       ...folders.map(
         f => new vscode.RelativePattern(f, `**/node_modules/${INSTALLED}`),
       ),
-      ...[...foundIn.values()].map(
-        uri => new vscode.RelativePattern(uri, INSTALLED),
-      ),
+      // Outside the workspace only a folder's own entries are watched, and one
+      // that is not there yet has none: hence `node_modules` as an entry too.
+      ...[...above.values()].flatMap(up => [
+        new vscode.RelativePattern(up, "node_modules"),
+        new vscode.RelativePattern(modulesIn(up), INSTALLED),
+      ]),
     ]
     watchers = patterns.flatMap(pattern => {
       const w = vscode.workspace.createFileSystemWatcher(pattern)
@@ -145,7 +153,6 @@ export function watchInstalls(read: () => void): vscode.Disposable {
   }
   watch()
   const subscriptions = [
-    moved.event(watch),
     vscode.workspace.onDidChangeWorkspaceFolders(watch),
     vscode.workspace.onDidChangeConfiguration(e => {
       if (!e.affectsConfiguration("tokenAtlas.packages")) return

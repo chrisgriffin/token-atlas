@@ -119,7 +119,7 @@
             "type": "string"
           },
           "default": [],
-          "markdownDescription": "Installed npm packages whose tokens your files and code use, such as `[\"@acme/tokens\"]`. References to their tokens resolve, and completion, hovers, hints and go to definition work on them. Add a path to read one folder or file: `@acme/tokens/dist/web`. A token of your own at the same path wins, and nothing here ever edits a package."
+          "markdownDescription": "Installed npm packages whose tokens your files and code use, such as `[\"@acme/tokens\"]`. References to their tokens resolve, and completion, hovers, hints and go to definition work on them. Add a path to read one folder or file: `@acme/tokens/dist/web`. A token of your own at the same path wins, and work in your own files never changes a package."
         },
         "tokenAtlas.defaultEditor": {
           "type": "string",

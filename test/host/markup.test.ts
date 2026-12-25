@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("vscode", () => import("./vscode-stub"))
 
+import { live, provider, type Fn } from "./provider"
 import * as stub from "./vscode-stub"
 import {
   codeSwatches,
@@ -44,11 +45,6 @@ import { colorBrand } from "./tokens"
 .b { color: #0055ff; }
 </style>
 `
-
-const live = { isCancellationRequested: false }
-type Fn = (...args: unknown[]) => Promise<unknown>
-const provider = (kind: string) =>
-  stub.providers.find(p => p.kind === kind)!.provider as Record<string, Fn>
 
 let context: { subscriptions: Array<{ dispose(): unknown }> }
 beforeEach(() => {
