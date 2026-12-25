@@ -117,6 +117,11 @@ describe("column widths", () => {
     renderTable({ name: 200, value: 250 })
     expect(screen.getAllByRole("separator")).toHaveLength(1)
     expect(colWidths()).toEqual(["200px", "", "110px", "40px"])
+    cleanup()
+    // Names take more of a table with one value and no Description.
+    renderTable()
+    expect(colWidths()[0]).toBe("36%")
+    expect(handle("Name").getAttribute("aria-valuenow")).toBe("216")
   })
 
   it("widens and narrows a column by 16px per arrow key, and saves each step", () => {

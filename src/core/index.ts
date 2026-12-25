@@ -8,7 +8,14 @@ export {
   referenceTarget,
   tokenReferenceAtOffset,
 } from "./parse"
-export { modeLookup, referencesOf, tokenValues } from "./inlineModes"
+export {
+  inlineModeValues,
+  inlineModes,
+  modeLookup,
+  modeNames,
+  referencesOf,
+  tokenValues,
+} from "./inlineModes"
 export { expandExtends, hasExtends } from "./extends"
 export { createParseCache } from "./parseCache"
 export { tokenFileName } from "./fileName"
@@ -24,8 +31,16 @@ export {
   resolutionSources,
   type Fragment,
   type Resolver,
+  type ResolverModifier,
 } from "./resolver"
-export { modeOf, modifierFiles, contextValues } from "./modes"
+export {
+  modeOf,
+  modifierFiles,
+  contextTokens,
+  contextValues,
+  resolverFiles,
+} from "./modes"
+export { modeGroup, themeGroup, type ThemeGroup } from "./themes"
 export {
   resolveAliases,
   resolveTokens,
@@ -93,6 +108,7 @@ export {
 } from "./legacy"
 export {
   computeSetEdits,
+  computeModeEdits,
   setTokenProperty,
   computeAddEdits,
   computeDeleteEdits,

@@ -46,7 +46,8 @@ export type WebviewToHost =
   | { type: "setColumnWidths"; widths: ColumnWidths }
   /** Make this context of the file's modifier the active resolution. */
   | { type: "setMode"; context: string }
-  /** Write `$value` at `path` in `context`'s own file. */
+  /** Write the value `path` has in `context`: `$value` in the context's own
+   *  file, or the token's entry for a mode written inside it. */
   | { type: "setModeValue"; context: string; path: string[]; value: unknown }
   /** The toolbar's view toggle; saved as `tokenAtlas.modeView`. */
   | { type: "setModeView"; view: ModeView }
@@ -71,8 +72,14 @@ export interface TokenReference {
 
 export type ModeView = "single" | "sideBySide"
 
-/** The modes of a file a resolver modifier lists as one (`core/modes.ts`). */
+/**
+ * The modes of a file a resolver modifier lists as one (`core/modes.ts`), or
+ * those its own tokens write (`core/inlineModes.ts`, `inline`).
+ */
 export interface Modes {
+  /** The modes are inside the tokens: `own` is their `$value`, and which one
+   *  shows is the editor's own state, not an active resolution. */
+  inline?: boolean
   modifier: string
   /** Every context, in the resolver's order. */
   contexts: string[]
@@ -115,7 +122,7 @@ interface State {
   selected?: string[]
   /** Saved table column widths, shared by every token file. */
   columnWidths: ColumnWidths
-  /** Set when this file is a mode of a resolver modifier. */
+  /** Set when this file is a mode of a resolver modifier, or its tokens write modes. */
   modes?: Modes
 }
 

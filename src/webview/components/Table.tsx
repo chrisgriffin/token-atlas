@@ -17,6 +17,7 @@ import { InlineCell } from "./InlineCell"
 import { DeprecatedPill, InheritedPill } from "./shared"
 import { AliasPicker } from "./AliasPicker"
 import { wouldCycle } from "../../core/aliases"
+import { tokenIn } from "../../core/inlineModes"
 import { isReference, referenceTarget } from "../../core/parse"
 import { deprecation } from "../../core/validate"
 import {
@@ -29,8 +30,10 @@ import {
 } from "../icons"
 
 /** Below these table widths the Description, then the Type, column drops out
- *  so names and values keep their room when the editor group is narrow. */
+ *  so names and values keep their room when the editor group is narrow; each
+ *  value column past the first needs `MODE_ROOM` more. */
 const SHOW_DESCRIPTION_MIN = 720
+const MODE_ROOM = 240
 const SHOW_TYPE_MIN = 480
 
 type Column = keyof ColumnWidths
@@ -50,12 +53,8 @@ const KEY_STEP = 16
 
 /** A column's default width in px at table width `w`, mirroring the
  *  percentages the colgroup falls back to. */
-function defaultWidth(
-  col: Column,
-  w: number,
-  showDescription: boolean,
-): number {
-  if (col === "name") return w * (showDescription ? 0.24 : 0.36)
+function defaultWidth(col: Column, w: number, narrowName: boolean): number {
+  if (col === "name") return w * (narrowName ? 0.24 : 0.36)
   return col === "value" ? w * 0.34 : 110
 }
 
@@ -99,7 +98,7 @@ interface TableProps {
 
 /** The contexts to show, of a mode file's modes (`Modes`), and where an edit
  *  to another context's cell goes. */
-export interface TableModes extends Pick<Modes, "own" | "values"> {
+export interface TableModes extends Pick<Modes, "own" | "values" | "inline"> {
   shown: string[]
   setValue: (context: string, path: string[], value: unknown) => void
 }
@@ -109,7 +108,30 @@ export interface TableModes extends Pick<Modes, "own" | "values"> {
 interface Cell {
   token: TokenNode
   setValue?: (value: unknown) => void
+  /** The mode this token writes no value for, so the cell shows its `$value`. */
+  fallbackIn?: string
+  /** What an alias here may point at, as this column's mode has each one. */
+  aliases: Aliases
 }
+
+interface Aliases {
+  list: TokenNode[]
+  byKey: Map<string, TokenNode>
+}
+
+/** `list` has this file's tokens first, and the first at a path is the one a
+ *  reference means (local-first resolution). */
+const aliasesFrom = (list: TokenNode[]): Aliases => ({
+  list,
+  byKey: new Map([...list].reverse().map(t => [t.path.join("."), t])),
+})
+
+/** A mode column's heading: a mode's own name, or Value for the `$value` that
+ *  modes inside the tokens sit beside. */
+export const modeLabel = (
+  modes: Pick<Modes, "own" | "inline">,
+  context: string,
+) => (modes.inline && context === modes.own ? LABELS.value : context)
 
 /** `node` as `context` defines it, for a cell outside this file. */
 function modeToken(
@@ -124,6 +146,8 @@ function modeToken(
     value: cell?.value,
     isAlias: reference !== undefined,
     reference,
+    // A `$ref` value is this token's `$value` only, not another mode's.
+    valueFromRef: cell?.fallback === false ? undefined : node.valueFromRef,
     resolvedValue: cell?.resolved,
   }
 }
@@ -169,20 +193,25 @@ export function Table({
   const [drag, setDrag] = useState<Drag | null>(null)
   const wrapRef = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(Infinity)
-  // Side by side, the mode columns take Description's room.
-  const sideBySide = (modes?.shown.length ?? 1) > 1
-  const showDescription = width >= SHOW_DESCRIPTION_MIN && !sideBySide
+  const valueColumns = modes?.shown.length ?? 1
+  const sideBySide = valueColumns > 1
+  const showDescription =
+    width >= SHOW_DESCRIPTION_MIN + MODE_ROOM * (valueColumns - 1)
   const showType = width >= SHOW_TYPE_MIN
+  // Names give up room to whatever else needs it: Description, or more values.
+  const narrowName = showDescription || sideBySide
   // Name always resizes; Value and Type only while Description is there to
-  // take up the slack. The rest keep their defaults.
-  const resizable: Column[] = showDescription
-    ? ["name", "value", "type"]
-    : ["name"]
+  // take up the slack, and Value only while it is one column. The rest keep
+  // their defaults.
+  const resizable: Column[] = !showDescription
+    ? ["name"]
+    : sideBySide
+      ? ["name", "type"]
+      : ["name", "value", "type"]
   /** A column being dragged: its live width, saved on release. */
   const [live, setLive] = useState<ColumnWidths>({})
   const saved = { ...columnWidths, ...live }
-  const px = (col: Column) =>
-    saved[col] ?? defaultWidth(col, width, showDescription)
+  const px = (col: Column) => saved[col] ?? defaultWidth(col, width, narrowName)
   const maxWidth = (col: Column) => {
     const others = (["name", "value", "type"] as Column[])
       .filter(
@@ -219,11 +248,24 @@ export function Table({
     max: maxWidth(col),
   })
   const q = query.trim().toLowerCase()
-  const candidateMap = useMemo(() => {
-    const m = new Map<string, TokenNode>()
-    for (const t of aliasCandidates) m.set(t.path.join("."), t)
-    return m
-  }, [aliasCandidates])
+  const aliases = useMemo(() => aliasesFrom(aliasCandidates), [aliasCandidates])
+  // In a mode's column each token counts, and shows, as that mode has it.
+  const aliasesIn = useMemo(
+    () =>
+      new Map(
+        (modes?.inline ? modes.shown : [])
+          .filter(mode => mode !== modes!.own)
+          .map(mode => [
+            mode,
+            aliasesFrom(
+              aliases.list.map(t =>
+                tokenIn(t, mode, key => aliases.byKey.get(key)),
+              ),
+            ),
+          ]),
+      ),
+    [aliases, modes],
+  )
 
   // A scoped group that has since been renamed or deleted falls back to the document.
   const scopeRoot = useMemo(
@@ -408,7 +450,7 @@ export function Table({
       <table className="tokens">
         <colgroup>
           <col
-            style={{ width: colWidth("name", showDescription ? "24%" : "36%") }}
+            style={{ width: colWidth("name", narrowName ? "24%" : "36%") }}
           />
           {sideBySide ? (
             modes!.shown.map(c => <col key={c} />)
@@ -429,13 +471,18 @@ export function Table({
               .filter(col => col !== "type" || showType)
               .flatMap(col =>
                 col === "value" && modes
-                  ? modes.shown.map(c => ({ col, label: c }))
+                  ? modes.shown.map(c => ({ col, label: modeLabel(modes, c) }))
                   : [{ col, label: LABELS[col] }],
               )
-              .map(({ col, label }) => (
+              .map(({ col, label }, i) => (
                 <th
-                  key={`${col}:${label}`}
-                  className={col === "value" && modes ? "mode-head" : undefined}
+                  // Not the label: a mode may be named "Value" too.
+                  key={i}
+                  className={
+                    col === "value" && label !== LABELS.value
+                      ? "mode-head"
+                      : undefined
+                  }
                 >
                   {label}
                   {resizable.includes(col) &&
@@ -462,7 +509,7 @@ export function Table({
                   ])}
                   colSpan={
                     2 +
-                    (modes?.shown.length ?? 1) +
+                    valueColumns +
                     Number(showType) +
                     Number(showDescription)
                   }
@@ -520,24 +567,27 @@ export function Table({
                           return {
                             token: node,
                             setValue: v => edits.setValue(node.path, v),
+                            aliases,
                           }
                         const cell = modes.values[c]?.[key]
                         return {
                           token: modeToken(node, cell),
-                          setValue: cell?.file
-                            ? v => modes.setValue(c, node.path, v)
-                            : undefined,
+                          setValue:
+                            modes.inline || cell?.file
+                              ? v => modes.setValue(c, node.path, v)
+                              : undefined,
+                          fallbackIn: cell?.fallback ? c : undefined,
+                          aliases: aliasesIn.get(c) ?? aliases,
                         }
                       })
                     : [
                         {
                           token: node,
                           setValue: v => edits.setValue(node.path, v),
+                          aliases,
                         },
                       ]
                 }
-                candidates={aliasCandidates}
-                candidateMap={candidateMap}
                 rowProps={dragProps(node, key)}
                 gripProps={handleProps(node, key)}
                 extraClass={dropClass(key) + dragClass(key)}
@@ -592,8 +642,6 @@ function TokenRow({
   onOpen,
   edits,
   cells,
-  candidates,
-  candidateMap,
   rowProps,
   gripProps,
   extraClass,
@@ -609,8 +657,6 @@ function TokenRow({
   edits: TableEdits
   /** The value columns: this file's, or one per shown mode. */
   cells: Cell[]
-  candidates: TokenNode[]
-  candidateMap: Map<string, TokenNode>
   rowProps: React.HTMLAttributes<HTMLTableRowElement>
   gripProps: React.HTMLAttributes<HTMLSpanElement>
   extraClass: string
@@ -661,13 +707,7 @@ function TokenRow({
       </td>
       {cells.map((cell, i) => (
         <td key={i}>
-          <ValueCell
-            {...cell}
-            compact={cells.length > 1}
-            candidates={candidates}
-            candidateMap={candidateMap}
-            tabbable={active}
-          />
+          <ValueCell {...cell} compact={cells.length > 1} tabbable={active} />
         </td>
       ))}
       {showType && (
@@ -748,14 +788,12 @@ function rowContext(token: TokenNode): string {
 function ValueCell({
   token,
   setValue,
+  fallbackIn,
+  aliases,
   compact,
-  candidates,
-  candidateMap,
   tabbable,
 }: Cell & {
   compact: boolean
-  candidates: TokenNode[]
-  candidateMap: Map<string, TokenNode>
   tabbable: boolean
 }) {
   const type = token.resolvedType ?? token.type
@@ -783,11 +821,17 @@ function ValueCell({
       {text}
     </>
   )
-  const title = token.isAlias
+  const target = token.isAlias
     ? `${token.reference}${compact ? ` → ${resolvedText || "unresolved"}` : ""}`
     : undefined
+  const title =
+    fallbackIn === undefined
+      ? target
+      : [target, `Not set for ${fallbackIn}, so it follows Value`]
+          .filter(Boolean)
+          .join("\n")
   return (
-    <div className="value-cell">
+    <div className={`value-cell${fallbackIn === undefined ? "" : " fallback"}`}>
       {setValue ? (
         <InlineCell
           mono
@@ -826,8 +870,7 @@ function ValueCell({
       {setValue && (
         <AliasSelect
           token={token}
-          candidates={candidates}
-          candidateMap={candidateMap}
+          aliases={aliases}
           tabbable={tabbable}
           onPick={ref => setValue(`{${ref}}`)}
         />
@@ -841,14 +884,12 @@ function ValueCell({
  *  show a swatch and the monospace path, with a search box. */
 function AliasSelect({
   token,
-  candidates,
-  candidateMap,
+  aliases,
   tabbable,
   onPick,
 }: {
   token: TokenNode
-  candidates: TokenNode[]
-  candidateMap: Map<string, TokenNode>
+  aliases: Aliases
   /** In the Tab order: true for the selected row only. */
   tabbable: boolean
   onPick: (reference: string) => void
@@ -863,13 +904,13 @@ function AliasSelect({
   const self = token.path.join(".")
   const options = useMemo(
     () =>
-      candidates.filter(t => {
+      aliases.list.filter(t => {
         const key = t.path.join(".")
         if (key === self) return false
         if (type && (t.resolvedType ?? t.type) !== type) return false
-        return !wouldCycle(candidateMap, self, key)
+        return !wouldCycle(aliases.byKey, self, key)
       }),
-    [candidates, candidateMap, self, type],
+    [aliases, self, type],
   )
 
   // The table cell clips overflow, so the popover is fixed to the viewport

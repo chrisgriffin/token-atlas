@@ -120,6 +120,8 @@ export const css = `
   .seg button:hover { color: var(--vscode-foreground); background: var(--vscode-toolbar-hoverBackground); }
   .seg button.on { background: var(--vscode-button-secondaryBackground); color: var(--vscode-foreground); }
   table.tokens .cell.readonly { cursor: default; }
+  /* A mode the token writes no value for: what it follows instead. */
+  .value-cell.fallback > .cell { opacity: 0.6; }
   /* A mode's name as the resolver writes it: uppercase would garble darkHighContrast. */
   table.tokens th.mode-head { text-transform: none; letter-spacing: normal; }
 

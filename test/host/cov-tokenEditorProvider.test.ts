@@ -159,7 +159,7 @@ describe("opening", () => {
         defaultColorSpace: "srgb",
         defaultDimensionUnit: "px",
         contrastTarget: "AA",
-        modeView: "single",
+        modeView: "sideBySide",
       },
     })
   })
@@ -170,7 +170,7 @@ describe("opening", () => {
       defaultColorSpace: "oklch",
       defaultDimensionUnit: "rem",
       contrastTarget: "AAA",
-      modeView: "sideBySide",
+      modeView: "single",
     }
     const { send, posted } = await openEditor()
     await send({ type: "ready" })
@@ -180,7 +180,7 @@ describe("opening", () => {
         defaultColorSpace: "oklch",
         defaultDimensionUnit: "rem",
         contrastTarget: "AAA",
-        modeView: "sideBySide",
+        modeView: "single",
       },
     })
   })
@@ -789,6 +789,67 @@ describe("modes", () => {
       value: "#222222",
     })
     expect(dark.getText()).toBe(before)
+  })
+
+  describe("inside tokens (#155)", () => {
+    const INLINE = `{
+  "white": { "$value": "#ffffff" },
+  "bg": {
+    "$value": "{white}",
+    "$extensions": { "mode": { "dark": { "$value": "#000000" } } }
+  },
+  "line": { "$value": "{bg}" },
+  "base": {
+    "x": { "$value": 1, "$extensions": { "mode": { "dark": 2 }, "tool": 9 } }
+  },
+  "copy": { "$extends": "{base}" }
+}
+`
+    const openInline = () => openEditor("/ws/inline.tokens.json", INLINE)
+
+    it("gives the file its own modes, after Value", async () => {
+      const { send, posted } = await openInline()
+      expect(await modesOf(send, posted)).toMatchObject({
+        inline: true,
+        modifier: "mode",
+        contexts: ["$value", "dark"],
+        own: "$value",
+        active: "$value",
+        values: {
+          dark: {
+            bg: { value: "#000000", resolved: "#000000", fallback: false },
+            line: { value: "{bg}", resolved: "#000000", fallback: true },
+          },
+        },
+      })
+    })
+
+    it("setModeValue changes that mode's value and nothing else", async () => {
+      const { send, doc } = await openInline()
+      const set = (context: string, path: string[], value: unknown) =>
+        send({ type: "setModeValue", context, path, value })
+      await set("dark", ["bg"], "#111111")
+      expect(doc.getText()).toBe(INLINE.replace("#000000", "#111111"))
+      await set("dark", ["line"], "{white}")
+      expect(doc.getText()).toBe(
+        INLINE.replace("#000000", "#111111").replace(
+          '"{bg}" }',
+          '"{bg}", "$extensions": { "mode": { "dark": "{white}" } } }',
+        ),
+      )
+      const before = doc.getText()
+      await set("gone", ["line"], "{white}")
+      expect(doc.getText()).toBe(before)
+    })
+
+    it("an inherited token's first edit keeps the modes it had", async () => {
+      const { send, doc } = await openInline()
+      await send({ type: "setValue", path: ["copy", "x"], value: 5 })
+      expect(json(doc).copy.x).toEqual({
+        $value: 5,
+        $extensions: { mode: { dark: 2 } },
+      })
+    })
   })
 
   it("setModeValue into a file that will not open posts the error", async () => {

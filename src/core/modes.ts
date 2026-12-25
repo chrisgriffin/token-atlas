@@ -34,6 +34,9 @@ export interface ModeCell {
   resolved?: unknown
   /** The file an edit writes, relative to the resolver; undefined is read-only. */
   file?: string
+  /** For modes inside tokens (`inlineModes.ts`): the token writes no value for
+   *  this mode, so it takes its `$value`. */
+  fallback?: boolean
 }
 
 const clean = (file: string) => file.replace(/^(\.\/)+/, "")
@@ -75,19 +78,32 @@ export function modifierFiles(resolver: Resolver): string[][] {
   )
 }
 
+/** Every file `resolver` draws on, whole or in part, by any context; `""` is
+ *  the resolver itself, when it holds tokens inline. */
+export function resolverFiles(resolver: Resolver): string[] {
+  return [
+    ...new Set(
+      [
+        ...resolver.steps.map(s => ("files" in s ? s.files : [])),
+        ...resolver.modifiers.flatMap(m => [...m.contexts.values()]),
+      ]
+        .flat()
+        .map(s => clean(s.file)),
+    ),
+  ]
+}
+
 /**
- * The cell for each of `keys` in `context` of `modifier`. `input` holds the
+ * Every token in `context` of `modifier`, resolved there. `input` holds the
  * other modifiers' contexts; a modifier it leaves out takes its default.
  */
-export function contextValues(
+export function contextTokens(
   resolver: Resolver,
   modifier: ResolverModifier,
   context: string,
   read: (file: string) => string | undefined,
-  keys: readonly string[],
   input: Record<string, string> = {},
-): Record<string, ModeCell> {
-  const own = ownFiles(modifier.contexts.get(context) ?? [])
+): Map<string, TokenNode> {
   const merged = new Map<string, TokenNode>()
   for (const ref of resolutionSources(resolver, {
     ...input,
@@ -112,10 +128,22 @@ export function contextValues(
     inheritedFrom: undefined,
     inheritedVia: undefined,
   }))
-  const resolved = resolveAliases({
+  return resolveAliases({
     root: { kind: "group", name: "", path: [], children },
   })
-  const file = own.at(-1)
+}
+
+/** The cell for each of `keys` in `context` of `modifier` (`contextTokens`). */
+export function contextValues(
+  resolver: Resolver,
+  modifier: ResolverModifier,
+  context: string,
+  read: (file: string) => string | undefined,
+  keys: readonly string[],
+  input: Record<string, string> = {},
+): Record<string, ModeCell> {
+  const resolved = contextTokens(resolver, modifier, context, read, input)
+  const file = ownFiles(modifier.contexts.get(context) ?? []).at(-1)
   return Object.fromEntries(
     keys.map(key => {
       const token = resolved.get(key)

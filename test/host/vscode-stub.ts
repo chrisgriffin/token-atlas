@@ -290,6 +290,36 @@ export function openDocument(path: string, text: string, languageId = "json") {
   }
 }
 
+/** A one-line code document, as much of `TextDocument` as the providers read. */
+export function codeDocument(
+  text: string,
+  languageId: string,
+  path = "/ws/app.css",
+) {
+  const pos = (offset: number) => new Position(0, offset)
+  return {
+    uri: Uri.file(path),
+    languageId,
+    getText: (range?: Range) =>
+      range
+        ? text.slice(
+            (range.start as Position).character,
+            (range.end as Position).character,
+          )
+        : text,
+    lineAt: (line: number) => ({ text: text.split("\n")[line] }),
+    positionAt: pos,
+    getWordRangeAtPosition(position: Position, regex: RegExp) {
+      for (const m of text.matchAll(new RegExp(regex.source, "g"))) {
+        const end = m.index + m[0].length
+        if (m.index <= position.character && position.character <= end)
+          return new Range(pos(m.index), pos(end))
+      }
+      return undefined
+    },
+  }
+}
+
 /** How `applyEdit` changes each open document's text, by URI. */
 const editors = new Map<string, (next: string) => void>()
 

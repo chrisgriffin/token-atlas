@@ -55,6 +55,7 @@ import {
   type IndexedToken,
 } from "./workspaceIndex"
 import { codeUsages } from "./codeUsages"
+import { themesOf } from "./themes"
 import {
   aliasCandidates,
   aliasCompletionContext,
@@ -236,21 +237,22 @@ class TokenHoverProvider implements vscode.HoverProvider {
  * settings apply; `definedIn` adds a "Defined in" link when the token lives in
  * another file.
  */
-export function buildTokenHover(
+export async function buildTokenHover(
   token: TokenNode,
   local: Map<string, TokenNode>,
   ws: Map<string, IndexedToken>,
   currentUri: vscode.Uri | undefined,
   range: vscode.Range | undefined,
   definedIn?: vscode.Uri,
-): vscode.Hover {
+): Promise<vscode.Hover> {
+  const lookup = (key: string) => local.get(key) ?? ws.get(key)?.token
   let chain: ReturnType<typeof resolveChainWithSources> | undefined
   if (token.isAlias && token.reference) {
     chain = resolveChainWithSources(token.reference, local, ws, currentUri)
   }
   const resolvedComposite =
     !token.isAlias && collectReferences(token.value).length > 0
-      ? resolveValue(token.value, key => local.get(key) ?? ws.get(key)?.token)
+      ? resolveValue(token.value, lookup)
       : undefined
 
   // Resource-scoped: in a multi-root workspace each folder may set its own.
@@ -277,6 +279,7 @@ export function buildTokenHover(
             href: definedIn.toString(),
           }
         : undefined,
+    themes: await themesOf(token, lookup, ws, definedIn ?? currentUri),
   })
 
   const md = new vscode.MarkdownString(markdown, true)
@@ -538,7 +541,7 @@ class TokenInlayHintsProvider implements vscode.InlayHintsProvider {
   readonly onDidChangeInlayHints = this.changed.event
   private readonly tooltips = new WeakMap<
     vscode.InlayHint,
-    () => vscode.MarkdownString
+    () => Promise<vscode.Hover>
   >()
 
   refresh(): void {
@@ -611,17 +614,15 @@ class TokenInlayHintsProvider implements vscode.InlayHintsProvider {
           )
           hint.paddingLeft = true
           const definedIn = live.has(key) ? undefined : ws.get(key)?.uri
-          this.tooltips.set(
-            hint,
-            () =>
-              buildTokenHover(
-                target,
-                live,
-                ws,
-                document.uri,
-                undefined,
-                definedIn,
-              ).contents[0] as vscode.MarkdownString,
+          this.tooltips.set(hint, () =>
+            buildTokenHover(
+              target,
+              live,
+              ws,
+              document.uri,
+              undefined,
+              definedIn,
+            ),
           )
           hints.push(hint)
         }
@@ -630,9 +631,9 @@ class TokenInlayHintsProvider implements vscode.InlayHintsProvider {
     return hints
   }
 
-  resolveInlayHint(hint: vscode.InlayHint): vscode.InlayHint {
-    const tooltip = this.tooltips.get(hint)
-    if (tooltip) hint.tooltip = tooltip()
+  async resolveInlayHint(hint: vscode.InlayHint): Promise<vscode.InlayHint> {
+    const hover = await this.tooltips.get(hint)?.()
+    if (hover) hint.tooltip = hover.contents[0] as vscode.MarkdownString
     return hint
   }
 }

@@ -641,6 +641,23 @@ interface IndexSource {
   scope?: (key: string) => boolean
 }
 
+/** The files each index was built from, whichever of them won a path. */
+const sourcesOf = new WeakMap<Map<string, IndexedToken>, IndexSource[]>()
+
+/** Every token at `key` in the files `index` was built from, resolved as its
+ *  own file resolves it. The index itself holds the first only. */
+export function definitionsOf(
+  index: Map<string, IndexedToken>,
+  key: string,
+): IndexedToken[] {
+  return (sourcesOf.get(index) ?? []).flatMap(({ model, uri, groups }) => {
+    const token = indexTokens(model).get(key)
+    return token && (!groups || groups.includes(token.path[0]))
+      ? [{ token, uri }]
+      : []
+  })
+}
+
 /**
  * Give every indexed token its value, once every file is in: an alias into
  * another file is followed there. A file's own tokens come first (invariant
@@ -651,6 +668,7 @@ function resolveAcrossFiles(
   map: Map<string, IndexedToken>,
   sources: IndexSource[],
 ): void {
+  sourcesOf.set(map, sources)
   extendAcrossFiles(
     map,
     sources.filter(s => hasExtends(s.model.root)),
