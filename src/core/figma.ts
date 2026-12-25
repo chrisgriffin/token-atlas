@@ -66,7 +66,7 @@ export interface FigmaExport {
 
 /** The files that bring `sets` into Figma, with `rootPx` pixels to 1rem. */
 export function figmaExport(sets: ThemeSet[], rootPx: number): FigmaExport {
-  const themes = sets.flatMap(set => modesOf(set, sets.length > 1, rootPx))
+  const themes = themesOf(sets, rootPx)
   const names = themes.map(t => t.name.toLowerCase())
   const twice = themes.find((t, i) => names.indexOf(names[i]) !== i)
   if (twice)
@@ -139,21 +139,56 @@ interface Theme {
   held: Map<string, Held>
 }
 
+/**
+ * `sets`, each once for every mode inside its tokens. Modes named like the
+ * sets are the same themes written a second way, as when a package has its
+ * own light and dark: there each set has the mode it shares a name with.
+ */
+function themesOf(sets: ThemeSet[], rootPx: number): Theme[] {
+  const several = sets.length > 1
+  const modes = modeNames(sets.flatMap(s => [...s.tokens.values()]))
+  const paired =
+    several && modes.every(m => sets.some(s => s.contexts.includes(m)))
+  return sets.flatMap(set =>
+    paired
+      ? themeOf(
+          set,
+          set.name,
+          set.contexts.find(c => modes.includes(c)),
+          rootPx,
+        )
+      : modesOf(set, several, rootPx),
+  )
+}
+
+/** `set` as `mode` has it, or as `$value` does for no mode. */
+const themeOf = (
+  set: ThemeSet,
+  name: string,
+  mode: string | undefined,
+  rootPx: number,
+): Theme => ({
+  // Figma takes the name from the file, so it is one a file can have.
+  name: name.replace(/[/\\:*?"<>|]/g, "-"),
+  held: new Map(
+    [...set.tokens].map(([key, token]) => [
+      key,
+      hold(token, mode, set.lookup, rootPx),
+    ]),
+  ),
+})
+
 /** `set` once for each mode its tokens write a value for, and once for `$value`, unless a mode has the same. */
 function modesOf(set: ThemeSet, several: boolean, rootPx: number): Theme[] {
-  const theme = (mode?: string): Theme => ({
-    // Figma takes the name from the file, so it is one a file can have.
-    name: [several || mode === undefined ? set.name : "", mode ?? ""]
-      .filter(Boolean)
-      .join(" ")
-      .replace(/[/\\:*?"<>|]/g, "-"),
-    held: new Map(
-      [...set.tokens].map(([key, token]) => [
-        key,
-        hold(token, mode, set.lookup, rootPx),
-      ]),
-    ),
-  })
+  const theme = (mode?: string) =>
+    themeOf(
+      set,
+      [several || mode === undefined ? set.name : "", mode ?? ""]
+        .filter(Boolean)
+        .join(" "),
+      mode,
+      rootPx,
+    )
   const base = theme()
   const modes = modeNames(set.tokens.values()).map(theme)
   const values = ({ held }: Theme) =>

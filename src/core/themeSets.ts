@@ -20,6 +20,8 @@ export interface ThemeFile {
 
 export interface ThemeSet {
   name: string
+  /** What the name is made of: the context each modifier of a resolver has in it. */
+  contexts: string[]
   /** Its tokens by path, in the files' order. */
   tokens: Map<string, TokenNode>
   /** What a reference in one of them finds. */
@@ -154,6 +156,7 @@ export function fileSets(
     const sources = [...own, ...layers, ...shared]
     return {
       name,
+      contexts: [name],
       ...tokensOf(files, sources, others),
       ...(layers.length ? { filled: { from: base, count: missing } } : {}),
     }
@@ -303,6 +306,7 @@ export function resolverSets(
   return bringReached(
     resolutions(resolver).map(({ input }) => ({
       name: Object.values(input).join(" ") || DEFAULT_THEME,
+      contexts: Object.values(input),
       tokens: resolutionTokens(
         resolver,
         input,
