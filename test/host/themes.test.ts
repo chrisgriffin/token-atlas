@@ -184,6 +184,32 @@ describe("themes in the hover (#155)", () => {
     expect(await themesAt("app/other.json", '"bg"')).not.toContain("theme")
   })
 
+  it("shows in completion the value the hover and the hint give the same reference", async () => {
+    const link = (to: string) => ({ $type: "color", $value: `{${to}}` })
+    workspace({
+      "a.json": { base: color("#aa0000"), link: link("base") },
+      "b.json": { base: color("#0000bb"), mine: link("link") },
+    })
+    const { doc } = stub.openDocument(
+      "/ws/b.json",
+      stub.disk.get("/ws/b.json")!,
+    )
+    const { provider } = stub.providers.find(p => p.kind === "completion")!
+    const items = await (
+      provider as {
+        provideCompletionItems(...a: unknown[]): Promise<stub.CompletionItem[]>
+      }
+    ).provideCompletionItems(
+      doc,
+      doc.positionAt(doc.getText().indexOf("{link") + 2),
+      live,
+    )
+    expect(items.map(i => [i.insertText, i.detail])).toEqual([
+      ["{base}", "#0000bb"],
+      ["{link}", "#0000bb"],
+    ])
+  })
+
   it("lists each file that defines the path when no resolver lists it", async () => {
     fixture(
       "04-theming",
