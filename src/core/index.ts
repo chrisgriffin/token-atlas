@@ -33,6 +33,7 @@ export {
   resolveValue,
   indexTokens,
   collectReferences,
+  type Lookup,
 } from "./resolve"
 export {
   canNameToken,

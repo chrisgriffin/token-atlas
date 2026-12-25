@@ -88,6 +88,57 @@ describe("the index over split files (#150)", () => {
     expect(await resolved("use2")).toBe(2)
   })
 
+  it("resolves a later hop in the file of the token it reached", async () => {
+    stub.disk.set("/ws/brand-a.json", '{"base":{"$type":"number","$value":1}}')
+    stub.disk.set(
+      "/ws/brand-b.json",
+      '{"base":{"$type":"number","$value":2},"use2":{"$value":"{base}"}}',
+    )
+    stub.disk.set(
+      "/ws/c.json",
+      '{"link":{"$value":"{use2}"},"deep":{"$type":"shadow","$value":{"blur":"{use2}"}}}',
+    )
+    invalidateWorkspaceIndex()
+    expect(await resolved("use2")).toBe(2)
+    expect(await resolved("link")).toBe(2)
+    expect(await resolved("deep")).toEqual({ blur: 2 })
+  })
+
+  it("leaves a cycle across files unresolved", async () => {
+    stub.disk.set("/ws/x.json", '{"k":{"$value":"{j}"}}')
+    stub.disk.set("/ws/y.json", '{"j":{"$value":"{k}"}}')
+    invalidateWorkspaceIndex()
+    expect(await resolved("k")).toBeUndefined()
+    expect(await resolved("j")).toBeUndefined()
+  })
+
+  it("resolves tokens a group inherits through $extends", async () => {
+    stub.disk.set(
+      "/ws/tokens.json",
+      JSON.stringify({
+        base: {
+          c: { $type: "number", $value: 7 },
+          d: { $value: "{base.c}" },
+        },
+        alt: { $extends: "{base}" },
+      }),
+    )
+    stub.disk.set(
+      "/ws/other.json",
+      '{"far":{"$extends":"{base}"},"alt":{"$extends":"{base}"},"own":{"$type":"number","$value":0}}',
+    )
+    invalidateWorkspaceIndex()
+    const ws = await buildWorkspaceIndex()
+    expect(
+      Object.fromEntries(
+        ["alt.c", "alt.d", "far.c", "far.d"].map(k => [
+          k,
+          ws.get(k)?.token.resolvedValue,
+        ]),
+      ),
+    ).toEqual({ "alt.c": 7, "alt.d": 7, "far.c": 7, "far.d": 7 })
+  })
+
   it("follows the active resolver, whose later source overrides an earlier one", async () => {
     const base = "/ws/base.json"
     const dark = "/ws/dark.json"
@@ -181,6 +232,23 @@ describe("hardcoded values over split files (#150)", () => {
         "6px matches token radius.control",
       ]),
     )
+  })
+
+  it("refreshes another open stylesheet when a usage changes elsewhere", async () => {
+    stub.disk.set(CSS, USE)
+    check()
+    await vi.waitFor(() => expect(messages("/ws/x.css")).toHaveLength(2))
+    const { edit } = stub.openDocument(CSS, USE, "css")
+    edit(`${USE} :root { --ads-color-white: #fff; }`)
+    await vi.waitFor(() =>
+      expect(messages("/ws/x.css")).toEqual([
+        "#171717 matches 2 tokens: color.fg.default, color.neutral.900",
+        "#0a0a0a matches token color.neutral.950",
+        "6px matches token radius.control",
+      ]),
+    )
+    edit(USE)
+    await vi.waitFor(() => expect(messages("/ws/x.css")).toHaveLength(2))
   })
 
   it("offers every match while no stylesheet names a token", async () => {

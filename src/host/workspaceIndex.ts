@@ -24,6 +24,7 @@ import {
   resolutionSources,
   resolveTokens,
   scopedLookup,
+  type Lookup,
   type Resolver,
   type TokenDocumentModel,
   type TokenNode,
@@ -655,13 +656,43 @@ function resolveAcrossFiles(
     sources.filter(s => hasExtends(s.model.root)),
   )
   const external = new Map([...map].map(([key, hit]) => [key, hit.token]))
+  if (ordered) {
+    for (const { model } of sources)
+      resolveTokens(indexTokens(model).values(), key => external.get(key))
+    return
+  }
+  // Each token resolves in its own file's scope, so a hop into another file
+  // takes that token's own value rather than re-reading the chain from here.
+  const lookupOf = new Map<TokenNode, Lookup>()
+  const resolving = new Set<TokenNode>()
+  const done = new Set<TokenNode>()
+  const ensure = (token: TokenNode) => {
+    if (done.has(token) || resolving.has(token)) return
+    resolving.add(token)
+    resolveTokens([token], lookupOf.get(token)!)
+    resolving.delete(token)
+    done.add(token)
+  }
+  const resolvedAs = (token: TokenNode | undefined) => {
+    if (!token || !lookupOf.has(token)) return token
+    if (resolving.has(token)) return undefined // a cycle across files
+    ensure(token)
+    if (token.resolvedValue === undefined) return undefined
+    return {
+      ...token,
+      value: token.resolvedValue,
+      type: token.resolvedType,
+      isAlias: false,
+      reference: undefined,
+    }
+  }
   for (const { model, scope } of sources) {
     const own = indexTokens(model)
-    resolveTokens(
-      own.values(),
-      ordered ? key => external.get(key) : scopedLookup(own, external, scope),
-    )
+    const local = scopedLookup(own, undefined, scope)
+    const lookup: Lookup = key => local(key) ?? resolvedAs(external.get(key))
+    for (const token of own.values()) lookupOf.set(token, lookup)
   }
+  for (const token of lookupOf.keys()) ensure(token)
 }
 
 /**
@@ -683,7 +714,15 @@ function extendAcrossFiles(
           external.set(key, hit.token)
       expandExtends(f.model.root, external)
       for (const [key, token] of indexTokens(f.model)) {
-        if (!token.inheritedFrom || map.has(key)) continue
+        if (!token.inheritedFrom) continue
+        // Expanding again replaced this file's earlier copies: index the new one.
+        const hit = map.get(key)
+        if (hit?.token.inheritedFrom && hit.token.sourceFile === f.label) {
+          token.sourceFile = f.label
+          hit.token = token
+          continue
+        }
+        if (hit) continue
         if (f.groups && !f.groups.includes(token.path[0])) continue
         token.sourceFile = f.label
         map.set(key, { token, uri: f.uri, base: f.base })
