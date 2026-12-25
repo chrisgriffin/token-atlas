@@ -1,6 +1,6 @@
 /** `token-atlas rename`: read the folder, work out every edit, then write or show them. */
 import { applyEdits, type Edit } from "jsonc-parser"
-import { resolve } from "node:path"
+import { relative, resolve } from "node:path"
 import {
   buildTokenIndex,
   codeRenameEdits,
@@ -62,18 +62,19 @@ export function run(
   }
   if (args === "help") print(USAGE)
   else if (args === "version") print(`${process.env.TOKEN_ATLAS_VERSION}\n`)
-  else return rename(args, resolve(cwd, args.cwd ?? "."), print, complain)
+  else return rename(args, resolve(cwd, args.cwd ?? "."), cwd, print, complain)
   return 0
 }
 
 function rename(
   args: RenameArgs,
   root: string,
+  here: string,
   print: (text: string) => void,
   complain: (text: string) => void,
 ): number {
   try {
-    const { result, edits } = plan(args, root)
+    const { result, edits } = plan(args, root, here)
     if (!args.dryRun)
       writeFiles(
         root,
@@ -108,10 +109,11 @@ function rename(
 function plan(
   args: RenameArgs,
   root: string,
+  here: string,
 ): { result: Result; edits: Map<SourceFile, Edit[]> } {
   const settings = readSettings(root)
   const workspace = readWorkspace(root, settings)
-  const targets = targetsOf(args, workspace)
+  const targets = targetsOf(args, workspace, root, here)
   const { path, newName } = args
   const index = buildTokenIndex(
     [...workspace.tokens, ...workspace.packages].map(({ uri, text }) => ({
@@ -162,10 +164,15 @@ function plan(
   }
 }
 
-/** The places that define the token and are renamed in: one, or each with `--all`. */
+/**
+ * The places that define the token and are renamed in: one, or each with `--all`.
+ * `--file` is read from the folder or from where the command runs (`here`).
+ */
 function targetsOf(
   { path, file: chosen, all }: RenameArgs,
   { tokens, resolvers, packages }: Workspace,
+  root: string,
+  here: string,
 ): RenameTarget<SourceFile>[] {
   const key = path.join(".")
   const whole = ({ text }: SourceFile): Fragment[] => [
@@ -189,16 +196,24 @@ function targetsOf(
     throw new Refusal(
       `No token or group is named "${key}" in the ${count(tokens.length + resolvers.length, "token file")} found.`,
     )
-  const wanted = chosen?.replace(/\\/g, "/").replace(/^\.\//, "")
-  const targets = wanted ? defined.filter(t => t.file.uri === wanted) : defined
+  const wanted =
+    chosen === undefined
+      ? undefined
+      : new Set(
+          [root, here].map(from =>
+            relative(root, resolve(from, chosen)).replace(/\\/g, "/"),
+          ),
+        )
+  const targets = wanted ? defined.filter(t => wanted.has(t.file.uri)) : defined
   if (!targets.length)
     throw new Refusal(`${chosen} does not define "${key}". These do:`, names)
+  const inTargets = [...new Set(targets.map(t => t.file.uri))]
   if (targets.length > 1 && !all)
     throw new Refusal(
-      names.length > 1
-        ? `"${key}" is defined in ${names.length} files. Pass --file with one of them, or --all to rename it in each:`
+      inTargets.length > 1
+        ? `"${key}" is defined in ${inTargets.length} files. Pass --file with one of them, or --all to rename it in each:`
         : `"${key}" is defined more than once in one file. Pass --all to rename it in each place:`,
-      names,
+      inTargets,
     )
   return targets
 }

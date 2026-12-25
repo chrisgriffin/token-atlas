@@ -23,15 +23,15 @@ To rename a group, give its path. The new name can also be the full path with on
 
 ## Options
 
-| Option            | What it does                                                                       |
-| ----------------- | ---------------------------------------------------------------------------------- |
-| `--file <path>`   | Renames the token this file defines, when several define the same path             |
-| `--all`           | Renames it in every file that defines it, such as a light and a dark theme         |
-| `--keep-alias`    | Keeps the old name as a deprecated alias, for code outside the folder              |
-| `--no-keep-alias` | Keeps no alias, when the folder's settings would                                   |
-| `--dry-run`       | Shows each line that would change, and writes nothing                              |
-| `--json`          | Prints the result as JSON: `from`, `to`, `dryRun`, `changes`, `files`, `generated` |
-| `--cwd <folder>`  | Works in this folder instead of the current one                                    |
+| Option            | What it does                                                                                                                    |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `--file <path>`   | Renames the token this file defines, when several define the same path; the path is from the folder or from where you run it    |
+| `--all`           | Renames it in every file that defines it, such as a light and a dark theme, or with `--file` in each place that file defines it |
+| `--keep-alias`    | Keeps the old name as a deprecated alias, for code outside the folder                                                           |
+| `--no-keep-alias` | Keeps no alias, when the folder's settings would                                                                                |
+| `--dry-run`       | Shows each line that would change, and writes nothing                                                                           |
+| `--json`          | Prints the result as JSON: `from`, `to`, `dryRun`, `changes`, `files`, `generated`                                              |
+| `--cwd <folder>`  | Works in this folder instead of the current one                                                                                 |
 
 ## Which files it reads
 
