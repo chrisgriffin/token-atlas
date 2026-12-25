@@ -117,7 +117,7 @@ Everything lives under `tokenAtlas.*`. The defaults work for most repos.
 
 The defaults come from `package.json`, and a test fails if this table drifts from it.
 
-Two settings are off by default because they scan every code file in the workspace: `tokenAtlas.hardcodedValues` flags a literal `#3b82f6` in your CSS that matches a token and offers to swap it, and `tokenAtlas.unusedTokens` flags tokens nothing references. Turn them on when you want a cleanup pass.
+Two settings are off by default because they scan every code file in the workspace: `tokenAtlas.hardcodedValues` flags a literal `#3b82f6` in your CSS that matches a token and offers to swap it (never for a primitive in a tier your stylesheets never name, since your build may not ship it as a variable), and `tokenAtlas.unusedTokens` flags tokens nothing references. Turn them on when you want a cleanup pass.
 
 ## Lint
 
