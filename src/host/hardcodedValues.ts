@@ -172,7 +172,12 @@ export function registerHardcodedValues(
       if (e.affectsConfiguration("tokenAtlas")) refreshAll()
     }),
     onDidInvalidateWorkspaceIndex(() => refreshAll()),
-    onDidChangeCodeUsages(() => codeVersion++),
+    // What ships depends on every stylesheet, so a usage change anywhere
+    // refreshes each open one, debounced like an edit.
+    onDidChangeCodeUsages(() => {
+      codeVersion++
+      for (const doc of vscode.workspace.textDocuments) schedule(doc)
+    }),
     vscode.languages.registerCodeActionsProvider(
       SELECTOR,
       new ReplaceWithToken(),
