@@ -1,6 +1,20 @@
 /** `npm run test:integration` names a VS Code startup hang instead of failing silently (#2). */
 import { describe, it, expect } from "vitest"
-import { EXIT, classify, runIntegration } from "../integration-run.mjs"
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import {
+  EXIT,
+  classify,
+  runIntegration,
+  writeProfile,
+} from "../integration-run.mjs"
 
 const HANG = [
   "[main 2026-10-21T14:02:11.004Z] update#setState idle",
@@ -116,5 +130,22 @@ describe("runIntegration", () => {
 
   it("keeps the three failure kinds on distinct exit codes", () => {
     expect(new Set([1, EXIT.startupHang, EXIT.noTestsReported]).size).toBe(3)
+  })
+})
+
+describe("writeProfile", () => {
+  it("#186 starts the profile without Chat, over what an earlier run left", () => {
+    const dir = mkdtempSync(join(tmpdir(), "profile-"))
+    try {
+      const settings = join(dir, "User", "settings.json")
+      mkdirSync(join(dir, "User"))
+      writeFileSync(settings, '{ "tokenAtlas.exclude": ["left over"] }')
+      writeProfile(["--disable-extensions", `--user-data-dir=${dir}`])
+      expect(JSON.parse(readFileSync(settings, "utf8"))).toEqual({
+        "chat.disableAIFeatures": true,
+      })
+    } finally {
+      rmSync(dir, { recursive: true })
+    }
   })
 })

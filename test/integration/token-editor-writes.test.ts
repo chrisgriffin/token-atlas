@@ -343,7 +343,8 @@ describe("Visual editor writes", () => {
         const { before, after } = await apply(intent)
         assert.equal(after, expected(before))
         // From a text editor on the same file, which shares its undo steps: the
-        // command finds that one even while the window is not in front.
+        // command finds that one even while the window is not in front, since
+        // the run's profile has no Chat input to take it (next test).
         const doc = await vscode.workspace.openTextDocument(uri)
         await vscode.window.showTextDocument(doc)
         await vscode.commands.executeCommand("undo")
@@ -357,6 +358,15 @@ describe("Visual editor writes", () => {
       restore()
     }
     assert.deepEqual(asked, ["Delete 3 tokens?"])
+  })
+
+  // Checked on its own because the test above needs it only in a window that is
+  // not in front, and CI passes without it.
+  it("#186 runs in a window with no Chat input to take its undo", () => {
+    assert.equal(
+      vscode.workspace.getConfiguration("chat").get("disableAIFeatures"),
+      true,
+    )
   })
 
   it("leaves the file alone when the path names nothing", async () => {
