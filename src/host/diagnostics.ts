@@ -57,7 +57,6 @@ import {
   keyRange,
   localScopeFor,
   onDidInvalidateWorkspaceIndex,
-  otherCaseOf,
 } from "./workspaceIndex"
 import { codeUsages, onDidChangeCodeUsages } from "./codeUsages"
 import { codeLanguage } from "./exportFeatures"
@@ -533,6 +532,29 @@ async function deprecatedCodeDiagnostics(
   )
 }
 
+/**
+ * `file`, which the disk opens from `dir`, with each part in the letter case
+ * the disk has it in. A disk that ignores case opens the file by any other,
+ * but the index knows it by this one only. A folder that cannot be listed is
+ * taken as written.
+ */
+async function nameOnDisk(dir: vscode.Uri, file: string): Promise<string> {
+  const out: string[] = []
+  for (const part of file.split("/")) {
+    let names: string[] = []
+    try {
+      const folder = vscode.Uri.joinPath(dir, ...out)
+      const entries = await vscode.workspace.fs.readDirectory(folder)
+      names = entries.map(([name]) => name)
+    } catch {
+      /* no names to compare with */
+    }
+    const other = names.find(n => n.toLowerCase() === part.toLowerCase())
+    out.push(names.includes(part) || !other ? part : other)
+  }
+  return out.join("/")
+}
+
 /** A resolver document's problems, and a warning on every source that is not there. */
 async function resolverDiagnostics(
   document: vscode.TextDocument,
@@ -594,9 +616,9 @@ async function resolverDiagnostics(
       const uri = vscode.Uri.joinPath(dir, source.file)
       try {
         target = decode(await vscode.workspace.fs.readFile(uri))
-        const other = await otherCaseOf(uri)
-        if (other)
-          problem = `File not found: ${source.file}. The file is named ${vscode.workspace.asRelativePath(other)}, in different letter case.`
+        const named = await nameOnDisk(dir, source.file)
+        if (named !== source.file)
+          problem = `File not found: ${source.file}. The file is named ${named}, in different letter case.`
       } catch {
         problem = `File not found: ${source.file}`
       }

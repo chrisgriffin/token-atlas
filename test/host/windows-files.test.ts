@@ -99,22 +99,42 @@ describe("a closed file saved with a byte order mark", () => {
 })
 
 describe("a resolver that names a file in another letter case", () => {
+  const reported = async (ref: string) => {
+    stub.openDocument("/ws/app.resolver.json", RESOLVER(ref))
+    return shown("token-atlas-resolver", "/ws/app.resolver.json")
+  }
+
   it("says so where the disk opens the file anyway", async () => {
-    stub.disk.set("/ws/theme/dark.json", TOKENS)
-    stub.disk.set("/ws/theme/light.json", TOKENS)
+    stub.disk.set("/ws/Thème/école.json", TOKENS)
     const read = stub.workspace.fs.readFile
     vi.spyOn(stub.workspace.fs, "readFile").mockImplementation(uri =>
-      read(stub.Uri.file(uri.path.toLowerCase())),
+      read(
+        [...stub.disk.keys()]
+          .filter(p => p.toLowerCase() === uri.path.toLowerCase())
+          .map(p => stub.Uri.file(p))[0] ?? uri,
+      ),
     )
-    stub.openDocument("/ws/app.resolver.json", RESOLVER("Theme/Dark.json"))
-    stub.openDocument("/ws/ok.resolver.json", RESOLVER("theme/light.json"))
-    expect(
-      await shown("token-atlas-resolver", "/ws/app.resolver.json"),
-    ).toEqual([
-      "File not found: Theme/Dark.json. The file is named theme/dark.json, in different letter case.",
+    expect(await reported("thème/École.json")).toEqual([
+      "File not found: thème/École.json. The file is named Thème/école.json, in different letter case.",
     ])
-    expect(await shown("token-atlas-resolver", "/ws/ok.resolver.json")).toEqual(
-      [],
+  })
+
+  it("leaves the exact name alone, beside another that differs only in case", async () => {
+    stub.disk.set("/ws/theme/Dark.json", "{}") // no tokens: not in the index
+    stub.disk.set("/ws/theme/dark.json", TOKENS)
+    expect(await reported("theme/Dark.json")).toEqual([])
+  })
+
+  it("takes the name as written when the folder cannot be listed", async () => {
+    stub.disk.set("/ws/theme/dark.json", TOKENS)
+    vi.spyOn(stub.workspace.fs, "readDirectory").mockRejectedValue(
+      new Error("EACCES"),
     )
+    expect(await reported("theme/dark.json")).toEqual([])
+  })
+
+  it("leaves a path through the folder above alone", async () => {
+    stub.disk.set("/shared/dark.json", TOKENS)
+    expect(await reported("../shared/dark.json")).toEqual([])
   })
 })

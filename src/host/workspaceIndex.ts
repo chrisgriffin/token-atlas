@@ -361,20 +361,6 @@ export async function findPackageFiles(): Promise<
   return (await scanned()).packages
 }
 
-/**
- * The discovered file whose name differs from `uri` in letter case only. Where
- * the disk ignores case `uri` opens it too, but it is found here by its own name.
- */
-export async function otherCaseOf(
-  uri: vscode.Uri,
-): Promise<vscode.Uri | undefined> {
-  const { files, resolvers, packages } = await scanned()
-  const known = [...files, ...resolvers, ...packages].map(f => f.uri)
-  const wanted = uri.toString()
-  if (known.some(k => k.toString() === wanted)) return undefined
-  return known.find(k => k.toString().toLowerCase() === wanted.toLowerCase())
-}
-
 /** Kept with the files it came from, which a scan replaces. */
 const packageTokens = new WeakMap<ScannedFile[], Map<string, TokenNode>>()
 
