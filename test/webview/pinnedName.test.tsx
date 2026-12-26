@@ -120,6 +120,17 @@ describe("a table with more mode columns than fit (#171)", () => {
     expect(asked()).toEqual(["670px", "160px"])
   })
 
+  it("resizes Name from the width it is drawn at when the view holds less than 160px", () => {
+    // 300 - 40 edit - 120 leaves Name 140px, under the 160px floor.
+    view = 300
+    const saved = renderTable(["light", "dark"])
+    expect(asked()[1]).toBe("140px")
+    const handle = screen.getByRole("separator", { name: "Resize Name column" })
+    expect(handle.getAttribute("aria-valuenow")).toBe("140")
+    fireEvent.keyDown(handle, { key: "ArrowLeft" })
+    expect(saved).toHaveBeenCalledExactlyOnceWith({ name: 124 })
+  })
+
   it("leaves room beside a wide saved Name in a narrow view", () => {
     view = 400
     renderTable(SEVEN, { name: 900 })

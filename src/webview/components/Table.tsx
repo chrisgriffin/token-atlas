@@ -278,7 +278,7 @@ export function Table({
       const { [col]: _, ...rest } = columnWidths
       onColumnWidths(rest)
     },
-    current: px(col),
+    current: clamp(col, px(col)),
     min: MIN[col],
     max: maxWidth(col),
   })
