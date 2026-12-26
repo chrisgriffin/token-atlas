@@ -344,6 +344,18 @@ export async function findResolverFiles(): Promise<ScannedFile[]> {
   return (await scanned()).resolvers
 }
 
+/** The path of the extension's own storage, set at registration. */
+let ownStorage: string | undefined
+
+/**
+ * A file in the extension's own storage, as the guide's example is: never
+ * the workspace's, even when a workspace folder (the home directory, say)
+ * holds that storage, so it is neither scanned nor reaches the workspace.
+ */
+function isOwnStorage(uri: vscode.Uri): boolean {
+  return ownStorage !== undefined && uri.path.startsWith(`${ownStorage}/`)
+}
+
 /** What an edit or a search covers: token files, resolvers, and code when `code`. */
 export interface Reach {
   files: Array<{ uri: vscode.Uri }>
@@ -361,9 +373,10 @@ export interface Reach {
 export async function reachOf(document: vscode.TextDocument): Promise<Reach> {
   const { uri } = document
   const known =
-    vscode.workspace.getWorkspaceFolder(uri) ??
-    vscode.workspace.getWorkspaceFolder(vscode.Uri.file(uri.path)) ??
-    (await findPackageFiles()).find(f => f.uri.toString() === uri.toString())
+    !isOwnStorage(uri) &&
+    (vscode.workspace.getWorkspaceFolder(uri) ??
+      vscode.workspace.getWorkspaceFolder(vscode.Uri.file(uri.path)) ??
+      (await findPackageFiles()).find(f => f.uri.toString() === uri.toString()))
   if (known)
     return {
       files: await findTokenFiles(),
@@ -467,7 +480,12 @@ async function discover(): Promise<vscode.Uri[] | undefined> {
         ),
       ),
     )
-    const unique = new Map(found.flat().map(u => [u.toString(), u]))
+    const unique = new Map(
+      found
+        .flat()
+        .filter(u => !isOwnStorage(u))
+        .map(u => [u.toString(), u]),
+    )
     // findFiles has no stable order, and the index is first-file-wins: without
     // a sort, a rescan can hand a shared path to a different file.
     // Code-point order, not localeCompare: collation differs by locale and the
@@ -731,6 +749,9 @@ export function memberRange(
 export function registerIndexInvalidation(
   context: vscode.ExtensionContext,
 ): void {
+  ownStorage = (
+    context.globalStorageUri as vscode.Uri | undefined
+  )?.path.replace(/\/+$/, "")
   // The watchers are built from each folder's include globs, so they are
   // rebuilt whenever those or the folders change — otherwise a new glob's
   // files would never be seen. Those globs match every JSON file, so a write
@@ -746,6 +767,7 @@ export function registerIndexInvalidation(
   let watchers: vscode.FileSystemWatcher[] = []
   const created = new Set<string>()
   const written = async (uri: vscode.Uri, isNew = false) => {
+    if (isOwnStorage(uri)) return // never scanned, so never a reason to rescan
     if (candidates?.has(uri.toString())) {
       if (openText(uri) !== undefined) return // the open buffer speaks for it
       if (updateFile(uri, await readCapped(uri))) indexChanged(false)

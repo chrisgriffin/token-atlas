@@ -140,7 +140,8 @@ icons, kept free of `vscode` imports so vitest can check it),
 and `workspaceIndex.ts` (the workspace-wide token index behind cross-file
 completion, go-to-def, references and rename, and the scan that finds resolver
 documents, `reachOf`, how far a rename or a search that starts in a file goes:
-only that file when it is outside every workspace folder; and `rowTarget`, the
+only that file when it is outside every workspace folder or in the extension's
+own storage, which the scan skips too; and `rowTarget`, the
 row a right-click menu command acts on).
 
 ---

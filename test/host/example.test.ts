@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs"
 
 vi.mock("vscode", () => import("./vscode-stub"))
 
+import { recordOpenWith } from "./open-with"
 import * as stub from "./vscode-stub"
 import { registerCodeUsageInvalidation } from "../../src/host/codeUsages"
 import {
@@ -22,6 +23,7 @@ import { registerLanguageFeatures } from "../../src/host/languageFeatures"
 import { applyRename } from "../../src/host/rename"
 import { TokenEditorProvider } from "../../src/host/tokenEditorProvider"
 import {
+  findTokenFiles,
   invalidateWorkspaceIndex,
   registerIndexInvalidation,
 } from "../../src/host/workspaceIndex"
@@ -35,17 +37,7 @@ beforeEach(() => {
   stub.reset()
   stub.textEditorsShown.length = 0
   stub.disk.set(SHIPPED, EXAMPLE)
-  openWith = []
-  const execute = stub.commands.executeCommand
-  vi.spyOn(stub.commands, "executeCommand").mockImplementation(
-    async (id: string, ...args: unknown[]) => {
-      if (id === "vscode.openWith") {
-        openWith.push(args)
-        return undefined
-      }
-      return execute(id, ...args)
-    },
-  )
+  openWith = recordOpenWith()
   const context = {
     subscriptions: [],
     extensionUri: stub.Uri.file("/ext"),
@@ -221,6 +213,38 @@ describe("a file outside the workspace", () => {
     expect(doc.getText()).not.toContain("{semantic.color.action}")
   })
 
+  it("stays out of the workspace when a workspace folder holds the storage (#174)", async () => {
+    stub.workspace.workspaceFolders = [
+      { uri: stub.Uri.file("/ws"), name: "ws", index: 0 },
+      { uri: stub.Uri.file("/storage"), name: "home", index: 1 },
+    ]
+    stub.disk.set(COPY, EXAMPLE)
+    invalidateWorkspaceIndex()
+    registerLanguageFeatures({ subscriptions: [] } as never)
+    const { doc } = stub.openDocument(COPY, EXAMPLE)
+    expect(await references(doc)).toEqual([COPY])
+    const mine = stub.openDocument("/ws/mine.tokens.json", USER).doc
+    expect(await references(mine, '"{semantic')).not.toContain(COPY)
+    const apply = vi.spyOn(stub.workspace, "applyEdit")
+    await applyRename(doc as never, KEY, "cta", undefined, false)
+    const { replacements } = apply.mock.calls[0][0]
+    expect(new Set(replacements.map(r => r.uri.path))).toEqual(new Set([COPY]))
+    expect(stub.disk.get("/ws/mine.tokens.json")).toBe(USER)
+  })
+
+  it("never rescans the workspace for a save to the example", async () => {
+    stub.workspace.workspaceFolders = [
+      { uri: stub.Uri.file("/storage"), name: "home", index: 0 },
+    ]
+    await findTokenFiles()
+    const scans = stub.stats.findFiles
+    stub.emit("watcher.change", stub.Uri.file(COPY))
+    stub.emit("watcher.create", stub.Uri.file(COPY))
+    await new Promise(r => setImmediate(r))
+    await findTokenFiles()
+    expect(stub.stats.findFiles).toBe(scans)
+  })
+
   it("lists only its own references", async () => {
     registerLanguageFeatures({ subscriptions: [] } as never)
     const { doc } = stub.openDocument(COPY, EXAMPLE)
@@ -290,13 +314,16 @@ describe("a file outside the workspace", () => {
   })
 })
 
-/** The files Find References lists for `semantic.color.action` in `doc`. */
-async function references(doc: stub.StubDocument): Promise<string[]> {
+/** The files Find References lists for `semantic.color.action` at `needle` in `doc`. */
+async function references(
+  doc: stub.StubDocument,
+  needle = '"action"',
+): Promise<string[]> {
   const { provider } = stub.providers.find(p => p.kind === "references")!
   const { provideReferences } = provider as {
     provideReferences(...args: unknown[]): Promise<Array<{ uri: stub.Uri }>>
   }
-  const at = doc.getText().indexOf('"action"') + 1
+  const at = doc.getText().indexOf(needle) + 1
   const found = await provideReferences(
     doc,
     new stub.Position(0, at),
