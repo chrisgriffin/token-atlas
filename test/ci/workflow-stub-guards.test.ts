@@ -42,7 +42,7 @@ describe("stub permissions — a called workflow cannot elevate past its caller"
     expect(job("create-github-release")).toMatch(/^ {6}contents: write$/m)
   })
 
-  it("#87 create-github-release grants id-token: write so Open VSX publishes by trusted publishing, and nothing more", () => {
+  it("#87 create-github-release grants id-token: write so the Marketplace and Open VSX publish by trusted publishing, and nothing more", () => {
     expect(job("create-github-release")).toMatch(
       /^ {4}permissions:\n {6}contents: write\n {6}id-token: write\n {4}uses:/m,
     )
