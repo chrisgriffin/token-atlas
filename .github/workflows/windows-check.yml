@@ -1,0 +1,38 @@
+# A one-off check on a throwaway branch. Never merged.
+name: Windows check
+on:
+  push:
+    branches: [windows-check]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - run: |
+          git config --global url."https://github.com/".insteadOf "ssh://git@github.com/"
+          npm ci
+      - run: npm run build
+      - name: The command
+        if: always()
+        run: node cli-probe.mjs
+      - name: The command, installed
+        if: always()
+        shell: pwsh
+        run: |
+          $t = npm pack ./dist/cli --silent
+          npm install -g "./$t"
+          token-atlas --version
+          token-atlas rename nope.x y --cwd examples/02-tiered
+          exit 0
+      - name: Unit tests
+        if: always()
+        run: npx vitest run --coverage.enabled=false
+      - name: In VS Code
+        if: always()
+        run: npm run test:integration
