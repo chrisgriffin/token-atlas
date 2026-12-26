@@ -165,7 +165,7 @@ Token Atlas can check your own naming and tiering conventions. Put a `token-atla
 
 Each rule is `"off"`, `"warn"` (the default), or `"error"`. Findings show up in Problems on save.
 
-The contrast and color ramp rules check every theme, whether it is a mode written inside the tokens or a context of a resolver, and the message names the ones that fail.
+The contrast and color ramp rules check every theme, whether it is a mode written inside the tokens or a context of a resolver, and the message names the ones that fail. A resolver's modifiers are checked one at a time, with the others at their default or at the active set's choice.
 
 ## DTCG support
 

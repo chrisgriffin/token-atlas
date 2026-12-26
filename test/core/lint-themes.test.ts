@@ -182,6 +182,37 @@ describe("contrast in every theme (#170)", () => {
     ])
   })
 
+  it("judges a resolver whose contexts agree, when they read the pair unlike the rest", () => {
+    const fine = { text: token(BLACK), page: token(WHITE) }
+    const faint = { text: token(MID), page: token(WHITE) }
+    const themed = contexts("theme, a", {
+      light: fine,
+      dark: { text: token(WHITE), page: token(BLACK) },
+    })
+    const sized = contexts("size, b", { small: faint, large: faint })
+    const found =
+      'text: "text" on "page" has contrast 2.84:1 in small (size, b) and large (size, b), below WCAG AA (4.5:1).'
+    expect(lint(fine, PAIR, [themed, sized])).toEqual([found])
+    expect(
+      lint(fine, PAIR, [contexts("size, a", { small: fine }), sized]),
+    ).toEqual([found])
+    expect(lint(fine, PAIR, [contexts("size, c", { small: {} })])).toEqual([])
+  })
+
+  it("says the one theme that has both sides, not every theme", () => {
+    const page = token(WHITE)
+    expect(
+      lint({ text: token(MID), page }, PAIR, [
+        contexts("theme", {
+          light: { text: token(MID), page },
+          dark: { page },
+        }),
+      ]),
+    ).toEqual([
+      'text: "text" on "page" has contrast 2.84:1 in light, below WCAG AA (4.5:1).',
+    ])
+  })
+
   it("skips a context without one of the sides, and judges a pair no context has whole as the file has it", () => {
     const doc = { text: token(MID), page: token(WHITE) }
     const only = (name: "text" | "page", value: unknown) => ({

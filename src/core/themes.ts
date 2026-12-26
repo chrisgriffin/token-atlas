@@ -103,23 +103,39 @@ export function modeGroup(
 }
 
 /**
- * The themes to compare `tokens` in: the modes they reach and each of
- * `contexts` (a resolver's), less any set that changes none of them. When
- * nothing does, one theme with no name: the tokens as `lookup` has them.
+ * The themes to compare `tokens` in: the modes they reach, and each of
+ * `contexts` (a resolver's) that changes one of them or has them unlike any
+ * other. A theme with none of the tokens is left out. When every theme reads
+ * the same, there is one with no name: the tokens as `lookup` has them.
  */
 export function themesAcross(
   tokens: readonly TokenNode[],
   lookup: Lookup,
   contexts: readonly ThemeSet[],
 ): Theme[] {
-  const sets = [modeThemes(tokens, lookup), ...contexts].filter(set =>
-    tokens.some(t => themeGroup(set.title, themeRows(set, t))),
+  const read = ({ title, themes }: ThemeSet) => {
+    const having = themes.filter(({ at }) => tokens.some(t => at(t)))
+    const readings = new Set(
+      having.map(({ at }) =>
+        JSON.stringify(tokens.map(t => at(t)?.resolvedValue)),
+      ),
+    )
+    return { title, themes: having, readings }
+  }
+  const sets = contexts.map(read)
+  const kept = [read(modeThemes(tokens, lookup)), ...sets].filter(
+    s => s.readings.size > 1,
   )
-  if (!sets.length)
+  for (const set of sets) {
+    const [reading, ...more] = set.readings
+    if (reading === undefined || more.length) continue
+    if (!kept.some(s => s.readings.has(reading))) kept.push(set)
+  }
+  if (!kept.some(s => s.readings.size > 1) && kept.length < 2)
     return [{ name: "", at: token => tokenIn(token, undefined, lookup) }]
-  return sets.flatMap(({ title, themes }) =>
+  return kept.flatMap(({ title, themes }) =>
     themes.map(({ name, at }) => ({
-      name: sets.length > 1 ? `${name} (${title})` : name,
+      name: kept.length > 1 ? `${name} (${title})` : name,
       at,
     })),
   )

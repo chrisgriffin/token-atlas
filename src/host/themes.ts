@@ -64,12 +64,12 @@ async function readResolvers(): Promise<ResolverThemes[]> {
   const texts = new Map(
     [...(await findTokenFiles()), ...(await findPackageFiles())].map(f => [
       f.uri.toString(),
-      f.text,
+      f.good,
     ]),
   )
   const packages = await findPackageTokens()
   const active = activeResolution()
-  return (await findResolverFiles()).flatMap(({ uri, text }) => {
+  return (await findResolverFiles()).flatMap(({ uri, good: text }) => {
     const { resolver } = parseResolver(text)
     if (!resolver) return []
     const at = (file: string) =>
@@ -112,8 +112,10 @@ interface Home {
 }
 
 /**
- * Each modifier of `resolvers` as a set of themes. A token in a file its
- * resolver does not list is the same in all of them: what `lookup` makes of it.
+ * Each modifier of `resolvers` as a set of themes. A token in a file only
+ * another resolver lists is in none of them. One in a file no resolver lists,
+ * such as a component tier, is in all of them, and what it references is what
+ * the theme has, or else what `lookup` finds.
  */
 function contextSets(
   resolvers: readonly ResolverThemes[],
@@ -130,7 +132,9 @@ function contextSets(
         name: context,
         at: (token: TokenNode) => {
           const { file, path } = homeOf(token)
-          if (!files.has(file)) return tokenIn(token, undefined, lookup)
+          if (!resolvers.some(r => r.files.has(file)))
+            return tokenIn(token, undefined, k => tokens().get(k) ?? lookup(k))
+          if (!files.has(file)) return undefined
           // A file a source lists by pointer has its keys there less the pointer.
           return keys(file, path)
             .map(k => tokens().get(k))

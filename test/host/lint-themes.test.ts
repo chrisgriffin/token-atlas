@@ -20,6 +20,7 @@ beforeEach(() => {
   stub.reset()
   context = { subscriptions: [] }
   setActiveSet([])
+  stub.settings.global.pathCollisions = "off" // reads the disk on its own time
   registerIndexInvalidation(context as never)
   registerDiagnostics(context as never)
 })
@@ -85,6 +86,64 @@ describe("contrast in a resolver's contexts (#170)", () => {
     expect(await lint("app.json", files, { label: "bg" })).toEqual([
       below('"label" on "bg"', "dark"),
     ])
+  })
+
+  it("reads what an unlisted file references as each context has it", async () => {
+    // The index takes `text` from dark.json, the first by name, so read once it
+    // would be dark's white on light's white.
+    const files = {
+      ...THEMED,
+      "dark.json": { bg: BLACK, text: WHITE },
+      "app.json": { label: color("{text}") },
+    }
+    expect(await lint("app.json", files, { label: "bg" })).toEqual([])
+  })
+
+  it("checks a pair no resolver lists either side of, through its references", async () => {
+    const files = {
+      ...THEMED,
+      "app.json": { label: color("{tint}"), panel: color("{bg}") },
+      "tint.json": { tint: color("{text}") },
+    }
+    expect(await lint("app.json", files, { label: "panel" })).toEqual([
+      below('"label" on "panel"', "dark"),
+    ])
+  })
+
+  it("never mixes two resolvers' files into a theme neither has", async () => {
+    const brand = (name: string) =>
+      JSON.parse(
+        JSON.stringify(themeResolver()).replace(
+          /(light|dark)\.json/g,
+          `${name}-$1.json`,
+        ),
+      )
+    const files = {
+      "base.json": { bg: color("{paper}") },
+      "a-light.json": { text: BLACK, paper: WHITE },
+      "a-dark.json": { text: WHITE, paper: BLACK },
+      "a.resolver.json": brand("a"),
+      "b-light.json": { paper: WHITE },
+      "b-dark.json": { paper: BLACK },
+      "b.resolver.json": brand("b"),
+    }
+    expect(await lint("a-light.json", files, { text: "bg" })).toEqual([])
+  })
+
+  it("keeps a theme's last whole JSON while its file is half typed", async () => {
+    const pair = { ink: "bg" }
+    const message = below('"ink" on "bg"', "dark")
+    expect(await lint("base.json", THEMED, pair)).toEqual([message])
+    const dark = stub.openDocument(
+      "/ws/dark.json",
+      stub.disk.get("/ws/dark.json")!,
+    )
+    dark.edit('{ "b')
+    const key = stub.Uri.file("/ws/base.json").toString()
+    const shown = stub.collections.get("token-atlas")!
+    shown.delete(stub.Uri.file("/ws/base.json") as never)
+    await vi.waitFor(() => expect(shown.get(key)).toBeDefined(), 5000)
+    expect(shown.get(key)!.map(d => d.message)).toContain(message)
   })
 
   it("leaves a pair the contexts agree on as it was", async () => {

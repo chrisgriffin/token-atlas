@@ -16,7 +16,7 @@ import {
 } from "../color"
 import { referencesOf } from "../inlineModes"
 import { indexTokens, scopedLookup, type Lookup } from "../resolve"
-import { themesAcross, type ThemeSet } from "../themes"
+import { themesAcross, type Theme, type ThemeSet } from "../themes"
 import type {
   GroupNode,
   TokenDocumentModel,
@@ -84,11 +84,11 @@ type Emit = (path: string[], message: string) => void
 const list = new Intl.ListFormat("en")
 
 /** Where a finding holds, to follow it: ` in dark`, or nothing when the one
- *  theme judged has no name. */
-const inThemes = (found: readonly string[], judged: number): string =>
+ *  theme there is, of `all`, has no name. */
+const inThemes = (found: readonly string[], all: readonly Theme[]): string =>
   found[0] === ""
     ? ""
-    : ` in ${found.length === judged ? "every theme" : list.format(found)}`
+    : ` in ${found.length === all.length ? "every theme" : list.format(found)}`
 
 /** `items` under the key `of` gives each, in the order first met. */
 function groupBy<T>(items: readonly T[], of: (item: T) => string) {
@@ -168,7 +168,7 @@ function lightness(value: unknown): number | undefined {
  * Within a ramp, ordered by numeric step, lightness moves one way. The
  * direction is the one most steps take (ties go to the first change), so a
  * single bad first step is one finding, not a flag on every step after it.
- * Equal neighbours are a plateau, never a reversal. Each theme is judged on
+ * Equal neighbors are a plateau, never a reversal. Each theme is judged on
  * its own, since a dark theme often runs its ramps the other way.
  */
 function rampRule(
@@ -199,7 +199,7 @@ function rampRule(
       const [{ token, message }] = same
       const where = inThemes(
         same.map(r => r.theme),
-        themes.length,
+        themes,
       )
       emit(token.path, `${message}, reversing the ramp${where}.`)
     }
@@ -285,11 +285,18 @@ function contrastRule(
     const bg = lookup(background)
     const token = own(foreground) ?? (fg ? undefined : own(background))
     if (!token) continue
-    const verdicts = verdictsOf(fg, bg, lookup, contexts)
+    const both = fg && bg ? [fg, bg] : []
+    let themes = themesAcross(both, lookup, contexts)
+    let verdicts = verdictsOf(fg, bg, themes)
+    if (!verdicts.length) {
+      // No theme has the two together: judge them as the workspace has them.
+      themes = themesAcross(both, lookup, [])
+      verdicts = verdictsOf(fg, bg, themes)
+    }
     const where = (some: Verdict[]) =>
       inThemes(
         some.map(v => v.theme),
-        verdicts.length,
+        themes,
       )
 
     const unchecked = verdicts.filter(v => v.ratio === null)
@@ -315,7 +322,7 @@ function contrastRule(
     const ordered = low.map(v => v.ratio!).sort((a, b) => a - b)
     // Every theme fails: the range says it, where a list would name them all.
     const has =
-      ratios.size > 1 && low.length === verdicts.length
+      ratios.size > 1 && low.length === themes.length
         ? `${ordered[0]}:1 to ${ordered.at(-1)}:1${where(low)}`
         : [...ratios].map(([ratio, some]) => ratio + where(some)).join(", ")
     emit(
@@ -333,23 +340,18 @@ interface Verdict {
   missing?: "fg" | "bg"
 }
 
-/** The contrast of `fg` on `bg` in each theme that has both. */
+/** The contrast of `fg` on `bg` in each of `themes` that has both. */
 function verdictsOf(
   fg: TokenNode | undefined,
   bg: TokenNode | undefined,
-  lookup: Lookup,
-  contexts: readonly ThemeSet[],
+  themes: readonly Theme[],
 ): Verdict[] {
   if (!fg || !bg) return [{ theme: "", ratio: null, missing: fg ? "bg" : "fg" }]
-  const judge = (themes: ReturnType<typeof themesAcross>) =>
-    themes.flatMap(({ name: theme, at }): Verdict[] => {
-      const [on, under] = [at(fg), at(bg)]
-      if (!on || !under) return []
-      const [a, b] = [on.resolvedValue, under.resolvedValue]
-      const missing = !toColor(a) ? "fg" : !toColor(b) ? "bg" : undefined
-      return [{ theme, missing, ratio: missing ? null : wcagContrast(a, b) }]
-    })
-  const verdicts = judge(themesAcross([fg, bg], lookup, contexts))
-  // Two tokens no theme has together are judged as the workspace has them.
-  return verdicts.length ? verdicts : judge(themesAcross([], lookup, []))
+  return themes.flatMap(({ name: theme, at }): Verdict[] => {
+    const [on, under] = [at(fg), at(bg)]
+    if (!on || !under) return []
+    const [a, b] = [on.resolvedValue, under.resolvedValue]
+    const missing = !toColor(a) ? "fg" : !toColor(b) ? "bg" : undefined
+    return [{ theme, missing, ratio: missing ? null : wcagContrast(a, b) }]
+  })
 }
