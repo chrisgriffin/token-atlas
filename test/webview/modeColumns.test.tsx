@@ -12,7 +12,9 @@ vi.mock("../../src/webview/vscodeApi", () => ({
 import { post } from "../../src/webview/vscodeApi"
 import { App } from "../../src/webview/App"
 import { Table, type TableModes } from "../../src/webview/components/Table"
+import { inlineModeValues } from "../../src/core/inlineModes"
 import { parseTokens } from "../../src/core/parse"
+import { resolveAliases } from "../../src/core/resolve"
 import { DEFAULT_SETTINGS } from "../../src/webview/lib/settings"
 import type { Modes } from "../../src/shared/protocol"
 import { group, token } from "./fixtures"
@@ -22,15 +24,21 @@ import "../../src/webview/styles"
 /** Spec 063: a mode file's value columns, one per shown mode, and the
  *  toolbar's mode dropdown and view toggle. */
 
+/** The width the table reports when it mounts. */
+let tableWidth = 1000
 beforeAll(() => {
   globalThis.ResizeObserver = class {
-    observe() {}
+    constructor(private readonly report: (e: unknown[]) => void) {}
+    observe() {
+      this.report([{ contentRect: { width: tableWidth } }])
+    }
     disconnect() {}
     unobserve() {}
   } as unknown as typeof ResizeObserver
 })
 
 afterEach(() => {
+  tableWidth = 1000
   cleanup()
   vi.clearAllMocks()
 })
@@ -84,7 +92,16 @@ const cells = () => [
 ]
 
 describe("mode columns", () => {
-  it("side by side, gives every mode a column and drops Description", () => {
+  it("side by side, gives every mode a column, and Description one when there is room", () => {
+    tableWidth = 1200
+    renderTable(["light", "dark", "remote"])
+    expect(headers()).toContain("Description")
+    // Name and Type still resize; the mode columns share what is left.
+    expect(
+      screen.getAllByRole("separator").map(s => s.getAttribute("aria-label")),
+    ).toEqual(["Resize Name column", "Resize Type column"])
+    cleanup()
+    tableWidth = 1199
     renderTable(["light", "dark", "remote"])
     expect(headers()).toEqual(["Name", "light", "dark", "remote", "Type", ""])
     expect(cells().map(c => c.textContent)).toEqual([
@@ -215,7 +232,7 @@ describe("mode column alias chip", () => {
 })
 
 describe("mode toolbar", () => {
-  const init = (modes?: Modes) =>
+  const init = (modes?: Modes, modeView = DEFAULT_SETTINGS.modeView) =>
     act(() => {
       window.dispatchEvent(
         new MessageEvent("message", {
@@ -226,7 +243,7 @@ describe("mode toolbar", () => {
             ),
             validation: { issues: [] },
             externalTokens: [],
-            settings: DEFAULT_SETTINGS,
+            settings: { ...DEFAULT_SETTINGS, modeView },
             scope: [],
             columnWidths: {},
             modes,
@@ -244,7 +261,7 @@ describe("mode toolbar", () => {
 
   it("offers every mode in a dropdown that makes the pick the active one", () => {
     render(<App />)
-    init(modes)
+    init(modes, "single")
     const select = screen.getByRole("combobox") as HTMLSelectElement
     expect([...select.options].map(o => o.value)).toEqual([
       "light",
@@ -258,7 +275,7 @@ describe("mode toolbar", () => {
 
   it("saves the view toggle as the setting, and hides the dropdown side by side", () => {
     render(<App />)
-    init(modes)
+    init(modes, "single")
     fireEvent.click(
       screen.getByRole("radio", { name: "Every mode side by side" }),
     )
@@ -270,10 +287,155 @@ describe("mode toolbar", () => {
     expect(headers()).toEqual(["Name", "light", "dark", "remote", "Type", ""])
   })
 
+  it("opens side by side by default", () => {
+    render(<App />)
+    init(modes)
+    expect(headers()).toEqual(["Name", "light", "dark", "remote", "Type", ""])
+  })
+
   it("shows none of it on a file that is not a mode file", () => {
     render(<App />)
     init(undefined)
     expect(screen.queryByRole("combobox")).toBeNull()
     expect(screen.queryByRole("radiogroup")).toBeNull()
+  })
+})
+
+/** Modes written inside the tokens (#155): the same columns, from the file's
+ *  own `$extensions.mode`. */
+describe("modes inside tokens (#155)", () => {
+  const doc = JSON.stringify({
+    white: { $type: "color", $value: "#ffffff" },
+    black: { $type: "color", $value: "#000000" },
+    bg: {
+      $type: "color",
+      $value: "{white}",
+      $extensions: { mode: { dark: "{black}" } },
+    },
+    page: { $type: "color", $value: "{bg}" },
+  })
+  const open = (
+    view: "single" | "sideBySide",
+    type = "init",
+    externalTokens: unknown[] = [],
+  ) => {
+    const model = parseTokens(doc)
+    const tokens = resolveAliases(model)
+    const modes: Modes = {
+      inline: true,
+      modifier: "mode",
+      contexts: ["$value", "dark"],
+      own: "$value",
+      active: "$value",
+      values: inlineModeValues(tokens, key => tokens.get(key)),
+    }
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          data: {
+            type,
+            model,
+            validation: { issues: [] },
+            externalTokens,
+            settings: { ...DEFAULT_SETTINGS, modeView: view },
+            scope: [],
+            columnWidths: {},
+            modes,
+          },
+        }),
+      )
+    })
+  }
+  const row = (name: string) =>
+    [...document.querySelectorAll<HTMLElement>("tr.token")].find(tr =>
+      tr.textContent!.startsWith(name),
+    )!
+  const cellsOf = (name: string) => [
+    ...row(name).querySelectorAll<HTMLElement>(".value-cell"),
+  ]
+
+  it("has a Value column and one per mode, a mode the token leaves out dimmed", () => {
+    render(<App />)
+    open("sideBySide")
+    expect(headers().slice(0, 3)).toEqual(["Name", "Value", "dark"])
+    // Only a mode's name keeps the case it is written in.
+    expect(
+      [...document.querySelectorAll("th.mode-head")].map(h => h.textContent),
+    ).toEqual(["dark"])
+    expect(document.querySelector("col")!.style.width).toBe("24%")
+    expect(cellsOf("bg").map(c => c.textContent)).toEqual([
+      "{white}",
+      "{black}",
+    ])
+    expect(cellsOf("bg")[1].classList).not.toContain("fallback")
+    // An alias it does not override still shows what it comes to in dark.
+    const [, dark] = cellsOf("page")
+    expect(dark.classList).toContain("fallback")
+    expect(dark.querySelector(".cell")!.getAttribute("title")).toBe(
+      "bg → #000000\nNot set for dark, so it follows Value",
+    )
+    expect(
+      cellsOf("white")[1].querySelector(".cell")!.getAttribute("title"),
+    ).toBe("Not set for dark, so it follows Value")
+    expect(
+      getComputedStyle(dark.querySelector<HTMLElement>(".cell")!).opacity,
+    ).toBe("0.6")
+  })
+
+  it("sends an edit with the mode it is for", () => {
+    render(<App />)
+    open("sideBySide")
+    fireEvent.focus(cellsOf("page")[1].querySelector(".cell")!)
+    const input = screen.getByDisplayValue("{bg}")
+    fireEvent.change(input, { target: { value: "{black}" } })
+    fireEvent.keyDown(input, { key: "Enter" })
+    expect(post).toHaveBeenCalledWith({
+      type: "setModeValue",
+      context: "dark",
+      path: ["page"],
+      value: "{black}",
+    })
+  })
+
+  it("offers aliases as the column's mode has them", () => {
+    render(<App />)
+    open("sideBySide")
+    fireEvent.click(cellsOf("white")[1].querySelector(".alias-trigger")!)
+    // `bg` is black in dark, so white may point at it there and not in light.
+    const options = screen.getAllByRole("option").map(o => o.textContent)
+    expect(options.some(o => o!.includes("bg"))).toBe(true)
+    fireEvent.mouseDown(document.body)
+    fireEvent.click(cellsOf("white")[0].querySelector(".alias-trigger")!)
+    expect(
+      screen.getAllByRole("option").some(o => o.textContent!.includes("bg")),
+    ).toBe(false)
+  })
+
+  it("follows this file's token when another file has one at the same path", () => {
+    render(<App />)
+    // Another file's `bg` leads back to white in dark; this file's does not.
+    const other = parseTokens(
+      '{ "bg": { "$type": "color", "$value": "{white}" } }',
+    )
+    open("sideBySide", "init", other.root.children)
+    fireEvent.click(cellsOf("white")[1].querySelector(".alias-trigger")!)
+    expect(
+      screen.getAllByRole("option").some(o => o.textContent!.includes("page")),
+    ).toBe(true)
+  })
+
+  it("shows the picked mode alone, keeps it over an update, and sets no active set", () => {
+    render(<App />)
+    open("single")
+    const select = screen.getByRole("combobox") as HTMLSelectElement
+    expect([...select.options].map(o => o.text)).toEqual(["Value", "dark"])
+    fireEvent.change(select, { target: { value: "dark" } })
+    expect(headers()).toContain("dark")
+    open("single", "update")
+    expect(headers()).toContain("dark")
+    expect(headers()).not.toContain("Value")
+    expect(post).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: "setMode" }),
+    )
   })
 })

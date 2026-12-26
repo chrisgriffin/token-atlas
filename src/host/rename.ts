@@ -16,32 +16,31 @@
 import * as vscode from "vscode"
 import { getLocation } from "jsonc-parser"
 import {
-  InvalidNameError,
-  NameTakenError,
-  computeAliasRenameEdits,
-  computeReferenceRenameEdits,
+  isInstalled,
+  PackageTokenError,
+  RefusedEditError,
+  codeRenameEdits,
   computeRemoveAliasEdits,
-  computeRenameEdits,
-  computeReplacementRenameEdits,
   indexTokens,
   inlineSources,
   isGeneratedCode,
+  keysAt,
   parseTokens,
-  renameInIdentifier,
+  renameEdits,
+  tokenMatcher,
   type Edit,
   type Fragment,
 } from "../core"
-import { codeUsages } from "./codeUsages"
-import { deprecationWorkflow, externalFor } from "./deprecate"
+import { codeScans } from "./codeUsages"
+import { deprecationWorkflow } from "./deprecate"
 import { TokenEditorProvider } from "./tokenEditorProvider"
 import {
   TOKEN_SELECTOR,
   buildWorkspaceIndex,
-  findResolverFiles,
-  findTokenFiles,
   isResolverDocument,
   isTokenDocument,
   keyRange,
+  reachOf,
   rowTarget,
   tokenScopeAt,
 } from "./workspaceIndex"
@@ -49,7 +48,8 @@ import {
 /**
  * Rename the node at `nodePath` in `document` (inside `scope` when it is an
  * inline resolver source), rewriting references in every token file and every
- * inline resolver source.
+ * inline resolver source, and its usages in code, as far as `reachOf` says.
+ * Throws a RefusedEditError before anything is edited.
  */
 async function buildRenameEdit(
   document: vscode.TextDocument,
@@ -58,66 +58,49 @@ async function buildRenameEdit(
   scope: Fragment = { text: document.getText(), path: [], offset: 0 },
   keepAlias = deprecationWorkflow(),
 ): Promise<vscode.WorkspaceEdit> {
-  // Both rename paths come through here, F2 and the visual editor's:
-  // computeRenameEdits throws InvalidNameError for an illegal name before
-  // anything is edited.
-  const edit = new vscode.WorkspaceEdit()
-  const ws = keepAlias ? await buildWorkspaceIndex() : undefined
-  // A replacement is looked up in the file first, then the rest of the index.
-  const outside = (uri: vscode.Uri) => {
-    const external = ws && externalFor(ws, uri)
-    return (key: string) => external?.get(key)
-  }
-  add(
-    edit,
-    document,
-    keepAlias
-      ? computeAliasRenameEdits(
-          scope.text,
-          nodePath,
-          newName,
-          outside(document.uri),
-        )
-      : computeRenameEdits(scope.text, nodePath, newName),
-    scope.offset,
-  )
-
-  const oldKey = nodePath.join(".")
-  const newKey = [...nodePath.slice(0, -1), newName].join(".")
-  const uses = (text: string, uri: vscode.Uri) => [
-    ...computeReferenceRenameEdits(text, oldKey, newKey),
-    ...(keepAlias
-      ? computeReplacementRenameEdits(text, oldKey, newKey, outside(uri))
-      : []),
-  ]
+  refuseInstalled(document, nodePath)
+  const self = { document, uri: document.uri, text: document.getText() }
   // Every token file, not just index winners (the index is first-file-wins
   // per key). Open each as a TextDocument so offsets match what VS Code edits,
-  // unsaved changes included. computeReferenceRenameEdits skips a file that
-  // defines the path itself (local-first, invariant 4).
-  for (const { uri } of await findTokenFiles()) {
-    if (uri.toString() === document.uri.toString()) continue
-    try {
-      const doc = await vscode.workspace.openTextDocument(uri)
-      add(edit, doc, uses(doc.getText(), uri))
-    } catch {
-      /* unreadable file — skip */
-    }
-  }
-  // Each inline source is its own scope, local-first like a file.
-  for (const { uri } of await findResolverFiles()) {
-    try {
-      const doc = await vscode.workspace.openTextDocument(uri)
-      const self = doc.uri.toString() === document.uri.toString()
-      for (const s of inlineSources(doc.getText())) {
-        if (self && s.offset === scope.offset) continue
-        add(edit, doc, uses(s.text, uri), s.offset)
+  // unsaved changes included.
+  const open = async (found: Array<{ uri: vscode.Uri }>) => {
+    const out: Array<typeof self> = []
+    for (const { uri } of found) {
+      if (uri.toString() === document.uri.toString()) {
+        out.push(self)
+        continue
       }
-    } catch {
-      /* unreadable file — skip */
+      try {
+        const doc = await vscode.workspace.openTextDocument(uri)
+        out.push({ document: doc, uri, text: doc.getText() })
+      } catch {
+        /* unreadable file — skip */
+      }
     }
+    return out
   }
-  await addCodeUsages(edit, scope.text, oldKey, nodePath.length - 1, newName)
+  const reach = await reachOf(document)
+  const edits = renameEdits(
+    [{ file: self, scope }],
+    nodePath,
+    newName,
+    await open(reach.files),
+    await open(reach.resolvers),
+    keepAlias ? await buildWorkspaceIndex() : undefined,
+  )
+  const edit = new vscode.WorkspaceEdit()
+  for (const [file, list] of edits) add(edit, file.document, list)
+  if (reach.code) await addCodeUsages(edit, scope.text, nodePath, newName)
   return edit
+}
+
+/** Refuse a token of an installed package: F2 can only be on its key in the package's own file. */
+function refuseInstalled(document: vscode.TextDocument, path: string[]): void {
+  if (isInstalled(document.uri.path))
+    throw new PackageTokenError(
+      path.join("."),
+      vscode.workspace.asRelativePath(document.uri),
+    )
 }
 
 /**
@@ -300,55 +283,47 @@ const CODE_USAGE: vscode.WorkspaceEditEntryMetadata = {
 }
 
 /**
- * Rewrite the code usages of `oldKey`, or of every token under it when it is
- * a group, renaming its segment at `depth`. Identifiers are matched against
- * the same keys Find References uses, so rename moves exactly what it lists.
- * Declarations move too, keeping a hand-written file consistent; a generated
- * file is skipped whole (isGeneratedCode).
+ * Rewrite the code usages of the node at `nodePath` in `text`, or of every
+ * token under it when it is a group. Identifiers are matched against the same
+ * keys Find References uses; a generated file is skipped whole
+ * (isGeneratedCode).
  */
 async function addCodeUsages(
   edit: vscode.WorkspaceEdit,
   text: string,
-  oldKey: string,
-  depth: number,
+  nodePath: string[],
   newName: string,
 ): Promise<void> {
-  const local = indexTokens(parseTokens(text))
-  const renamed = [...local.keys()].filter(
-    k => k === oldKey || k.startsWith(oldKey + "."),
+  const renamed = new Set(keysAt(text, nodePath.join(".")))
+  if (!renamed.size) return
+  const match = tokenMatcher(
+    new Set([
+      ...(await buildWorkspaceIndex()).keys(),
+      ...indexTokens(parseTokens(text)).keys(),
+    ]),
   )
-  if (!renamed.length) return
-  const keys = new Set([
-    ...(await buildWorkspaceIndex()).keys(),
-    ...local.keys(),
-  ])
-  const usages = await codeUsages(keys)
-  const docs = new Map<string, vscode.TextDocument | undefined>()
-  for (const key of renamed) {
-    for (const { location } of usages.get(key) ?? []) {
-      const uri = location.uri.toString()
-      if (!docs.has(uri)) {
-        try {
-          const doc = await vscode.workspace.openTextDocument(location.uri)
-          docs.set(uri, isGeneratedCode(doc.getText()) ? undefined : doc)
-        } catch {
-          docs.set(uri, undefined) // unreadable file — skip
-        }
-      }
-      const doc = docs.get(uri)
-      if (!doc) continue
-      const r = renameInIdentifier(
-        doc.getText(location.range),
-        key,
-        depth,
-        newName,
+  const depth = nodePath.length - 1
+  for await (const [uri, scan] of codeScans()) {
+    const edits = codeRenameEdits(scan, match, renamed, depth, newName)
+    if (!edits.length) continue
+    let doc: vscode.TextDocument
+    try {
+      doc = await vscode.workspace.openTextDocument(uri)
+    } catch {
+      continue // unreadable file — skip
+    }
+    if (isGeneratedCode(doc.getText())) continue
+    for (const { identifier, start, line, character, ...e } of edits) {
+      const from = new vscode.Position(line, character)
+      const whole = new vscode.Range(
+        from.translate(0, -start),
+        from.translate(0, identifier.length - start),
       )
-      if (!r) continue
-      const at = location.range.start
+      if (doc.getText(whole) !== identifier) continue // changed since its scan
       edit.replace(
         doc.uri,
-        new vscode.Range(at.translate(0, r.start), at.translate(0, r.end)),
-        r.text,
+        new vscode.Range(from, from.translate(0, e.length)),
+        e.content,
         CODE_USAGE,
       )
     }
@@ -392,10 +367,7 @@ function renameTargetAt(
   )
     return
   const key = path.join(".")
-  const local = indexTokens(parseTokens(scope.text))
-  const known =
-    local.has(key) || [...local.keys()].some(k => k.startsWith(key + "."))
-  if (!known) return
+  if (!keysAt(scope.text, key).length) return
   const range = keyRange(document, [...scope.path, ...path])
   return range ? { path, range, scope } : undefined
 }
@@ -409,6 +381,7 @@ class TokenRenameProvider implements vscode.RenameProvider {
     const target = renameTargetAt(document, position)
     if (!target)
       throw new Error("Put the cursor on a token or group name to rename it.")
+    refuseInstalled(document, target.path)
     return {
       range: target.range,
       placeholder: target.path[target.path.length - 1],
@@ -466,10 +439,7 @@ async function renameWithoutAlias(
     const scope = [
       { text: document.getText(), path: [], offset: 0 },
       ...inlineSources(document.getText()),
-    ].find(f => {
-      const keys = [...indexTokens(parseTokens(f.text)).keys()]
-      return keys.some(k => k === key || k.startsWith(key + "."))
-    })
+    ].find(f => keysAt(f.text, key).length)
     if (!scope) return false
     target = { document, path: nodePath, scope }
   } else {
@@ -511,7 +481,7 @@ async function renameWithoutAlias(
       })
     return renamed
   } catch (err) {
-    if (err instanceof NameTakenError || err instanceof InvalidNameError) {
+    if (err instanceof RefusedEditError) {
       void vscode.window.showErrorMessage(err.message)
       return false
     }

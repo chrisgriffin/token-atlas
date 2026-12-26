@@ -1,0 +1,32 @@
+{
+  "color": {
+    "bg": {
+      "canvas": {
+        "$type": "color",
+        "$value": "{color.white}",
+        "$extensions": {
+          "mode": {
+            "light": "{color.white}",
+            "dark": "{color.neutral.950}"
+          }
+        }
+      },
+      "page": {
+        "$type": "color",
+        "$value": "{color.bg.canvas}"
+      }
+    },
+    "fg": {
+      "default": {
+        "$type": "color",
+        "$value": "{color.neutral.900}",
+        "$extensions": {
+          "mode": {
+            "light": "{color.neutral.900}",
+            "dark": { "$value": "{color.neutral.50}" }
+          }
+        }
+      }
+    }
+  }
+}

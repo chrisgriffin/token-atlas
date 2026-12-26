@@ -17,7 +17,7 @@ import {
   Section,
   TypeSelect,
 } from "./shared"
-import { defaultValueFor, isPlaceholderValue } from "../lib/defaults"
+import { starterFor } from "../lib/defaults"
 
 interface DetailProps {
   token: TokenNode
@@ -166,18 +166,7 @@ export function Detail({
             value={token.typeIsInherited ? undefined : token.type}
             inherited={token.typeIsInherited ? token.type : typeViaReference}
             from={typeViaReference ? "reference" : "group"}
-            onChange={next => {
-              // A fresh token has no type at all and still holds the bare 0
-              // it was created with; give it a value the new type's editor
-              // can work with. Typed tokens keep their value even when it
-              // is 0. Both edits go in one intent so the host sequences them.
-              const fill =
-                next &&
-                !token.type &&
-                !token.isAlias &&
-                isPlaceholderValue(token.value)
-              onChangeType(next, fill ? defaultValueFor(next) : undefined)
-            }}
+            onChange={next => onChangeType(next, starterFor(token, next))}
           />
         }
         summary={resolvedText && <span className="mono">{resolvedText}</span>}

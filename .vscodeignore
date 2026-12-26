@@ -7,11 +7,16 @@ src/**
 test/**
 fixtures/**
 examples/**
+# The first-run guide opens a copy of this one (src/host/example.ts).
+!examples/02-tiered/tokens.json
 node_modules/**
 **/*.ts
 **/*.tsx
 **/*.map
 esbuild.mjs
+# The rename command, packed on its own (docs/rename-command.md).
+dist/cli/**
+*.tgz
 tsconfig.json
 vitest.config.ts
 .gitignore

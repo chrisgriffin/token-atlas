@@ -34,9 +34,9 @@ beforeEach(() => {
 })
 
 describe("resource-scoped settings", () => {
-  it("converts a hover's rem against the hovered file's folder", () => {
+  it("converts a hover's rem against the hovered file's folder", async () => {
     const token = indexTokens(parseTokens(SPACE)).get("space")!
-    const hover = buildTokenHover(
+    const hover = await buildTokenHover(
       token,
       new Map(),
       new Map(),

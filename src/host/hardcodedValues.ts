@@ -1,36 +1,39 @@
 /**
- * `tokenAtlas.hardcodedValues`: in CSS, SCSS, Sass and Less, a colour or
- * px/rem literal equal to a token in the active set is reported, and the
- * lightbulb replaces it with the token's exported name (core/hardcoded.ts).
- * Off by default, and silent in a workspace without token files, so ordinary
- * stylesheets are never touched unless asked (CLAUDE.md invariant 3).
+ * `tokenAtlas.hardcodedValues`: in CSS, SCSS, Sass and Less, and the style
+ * blocks of a markup file, a colour or px/rem literal equal to a token in the
+ * active set is reported, and the lightbulb replaces it with the token's
+ * exported name (core/hardcoded.ts). A primitive tier no stylesheet names is
+ * not offered: the project inlines it, so it has no variable
+ * (`shippedTokens`). Off by default, and silent in a workspace without token
+ * files, so ordinary stylesheets are never touched unless asked (CLAUDE.md
+ * invariant 3).
  */
 import * as vscode from "vscode"
 import {
   findLiterals,
   indexTokenValues,
+  languageAt,
   matchingTokens,
   learnPrefix,
   replacementFor,
+  shippedTokens,
   sigilFor,
   type TokenValueIndex,
 } from "../core"
+import { codeUsages, onDidChangeCodeUsages } from "./codeUsages"
 import { diagnosable } from "./diagnostics"
-import { STYLESHEET_LANGUAGES as LANGUAGES } from "./exportFeatures"
+import { styleLanguage, STYLE_SELECTOR } from "./exportFeatures"
 import {
   buildWorkspaceIndex,
   onDidInvalidateWorkspaceIndex,
 } from "./workspaceIndex"
 
-const SELECTOR: vscode.DocumentSelector = LANGUAGES.map(language => ({
-  language,
-}))
 const CODE = "hardcoded-value"
 
-/** What each reported range matched at the last refresh, and the file's export prefix, for the quick fix. */
+/** Each reported range at the last refresh, with what each token it matched is written as there, for the quick fix. */
 const found = new Map<
   string,
-  { prefix: string; entries: Array<{ range: vscode.Range; keys: string[] }> }
+  Array<{ range: vscode.Range; replacements: string[] }>
 >()
 
 function severity(): vscode.DiagnosticSeverity | undefined {
@@ -43,12 +46,23 @@ function severity(): vscode.DiagnosticSeverity | undefined {
 }
 
 let cached:
-  | { from: unknown; rootPx: number; index: TokenValueIndex }
+  | { from: unknown; code: number; rootPx: number; index: TokenValueIndex }
   | undefined
+/** Counts code-file changes, any of which can change what ships. */
+let codeVersion = 0
+
+/** Every token some stylesheet names; a token path in a script proves no variable exists. */
+async function namedInStylesheets(keys: Iterable<string>) {
+  return new Set(
+    [...(await codeUsages(keys))]
+      .filter(([, usages]) => usages.some(u => u.variable))
+      .map(([key]) => key),
+  )
+}
 
 /**
- * The active set's values, rebuilt only when the workspace index or root size
- * changes. The root size is `uri`'s folder's: each root of a multi-root
+ * The active set's shipped values, rebuilt only when the workspace index, the
+ * code files or the root size change. The root size is `uri`'s folder's: each root of a multi-root
  * workspace may set its own.
  */
 async function valueIndex(
@@ -60,11 +74,15 @@ async function valueIndex(
     vscode.workspace
       .getConfiguration("tokenAtlas", uri)
       .get<number>("rootFontSize") ?? 16
-  if (cached?.from !== ws || cached.rootPx !== rootPx) {
-    const tokens = [...ws].map(
-      ([key, hit]) => [key, hit.token] as [string, typeof hit.token],
+  const code = codeVersion
+  if (cached?.from !== ws || cached.code !== code || cached.rootPx !== rootPx) {
+    const tokens = shippedTokens(
+      [...ws].map(([key, hit]) => [key, hit.token, hit.uri.toString()]),
+      await namedInStylesheets(ws.keys()),
     )
-    cached = { from: ws, rootPx, index: indexTokenValues(tokens, rootPx) }
+    const index = indexTokenValues(tokens, rootPx)
+    cached = { from: ws, code, rootPx, index }
+    return index
   }
   return cached.index
 }
@@ -83,17 +101,21 @@ export function registerHardcodedValues(
   }
 
   const refresh = async (document: vscode.TextDocument) => {
-    if (!LANGUAGES.includes(document.languageId) || !diagnosable(document))
-      return
+    const language = styleLanguage(document)
+    if (!language || !diagnosable(document)) return
     const level = severity()
     const index =
       level === undefined ? undefined : await valueIndex(document.uri)
     if (document.isClosed) return // closed while the index was read
     if (level === undefined || !index) return clear(document.uri)
     const text = document.getText()
-    const entries: Array<{ range: vscode.Range; keys: string[] }> = []
+    const matched: Array<{
+      range: vscode.Range
+      keys: string[]
+      language: string
+    }> = []
     const diagnostics: vscode.Diagnostic[] = []
-    for (const literal of findLiterals(text, document.languageId)) {
+    for (const literal of findLiterals(text, language)) {
       const keys = matchingTokens(literal, index)
       if (!keys.length) continue
       const range = new vscode.Range(
@@ -110,19 +132,36 @@ export function registerHardcodedValues(
       d.source = "Token Atlas"
       d.code = CODE
       diagnostics.push(d)
-      entries.push({ range, keys })
+      matched.push({
+        range,
+        keys,
+        // A literal is only ever found in a stylesheet or a style block.
+        language: languageAt(text, language, literal.start)!,
+      })
     }
-    const prefix = entries.length
-      ? learnPrefix(
-          text,
-          sigilFor(document.languageId),
-          (await buildWorkspaceIndex()).keys(),
+    const prefixes = new Map<string, string>()
+    for (const { language: own } of matched)
+      if (!prefixes.has(own))
+        prefixes.set(
+          own,
+          learnPrefix(
+            text,
+            sigilFor(own),
+            (await buildWorkspaceIndex()).keys(),
+          ),
         )
-      : ""
     if (document.isClosed) return
     // Fixes before diagnostics: a lightbulb asked for between the two would
     // otherwise find the diagnostic but no fix for it.
-    found.set(document.uri.toString(), { prefix, entries })
+    found.set(
+      document.uri.toString(),
+      matched.map(({ range, keys, language: own }) => ({
+        range,
+        replacements: keys.map(key =>
+          replacementFor(key, own, prefixes.get(own)),
+        ),
+      })),
+    )
     collection.set(document.uri, diagnostics)
   }
 
@@ -145,15 +184,21 @@ export function registerHardcodedValues(
     { dispose: () => timers.forEach(clearTimeout) },
     vscode.workspace.onDidOpenTextDocument(doc => void refresh(doc)),
     vscode.workspace.onDidChangeTextDocument(e => {
-      if (LANGUAGES.includes(e.document.languageId)) schedule(e.document)
+      if (styleLanguage(e.document)) schedule(e.document)
     }),
     vscode.workspace.onDidCloseTextDocument(doc => clear(doc.uri)),
     vscode.workspace.onDidChangeConfiguration(e => {
       if (e.affectsConfiguration("tokenAtlas")) refreshAll()
     }),
     onDidInvalidateWorkspaceIndex(() => refreshAll()),
+    // What ships depends on every stylesheet, so a usage change anywhere
+    // refreshes each open one, debounced like an edit.
+    onDidChangeCodeUsages(() => {
+      codeVersion++
+      for (const doc of vscode.workspace.textDocuments) schedule(doc)
+    }),
     vscode.languages.registerCodeActionsProvider(
-      SELECTOR,
+      STYLE_SELECTOR,
       new ReplaceWithToken(),
       {
         providedCodeActionKinds: [vscode.CodeActionKind.QuickFix],
@@ -168,14 +213,12 @@ class ReplaceWithToken implements vscode.CodeActionProvider {
     _range: vscode.Range,
     context: vscode.CodeActionContext,
   ): vscode.CodeAction[] {
-    const { prefix = "", entries = [] } =
-      found.get(document.uri.toString()) ?? {}
+    const entries = found.get(document.uri.toString()) ?? []
     const actions: vscode.CodeAction[] = []
     for (const diagnostic of context.diagnostics) {
       if (diagnostic.code !== CODE) continue
       const entry = entries.find(e => e.range.isEqual(diagnostic.range))
-      for (const key of entry?.keys ?? []) {
-        const name = replacementFor(key, document.languageId, prefix)
+      for (const name of entry?.replacements ?? []) {
         const action = new vscode.CodeAction(
           `Replace with ${name}`,
           vscode.CodeActionKind.QuickFix,

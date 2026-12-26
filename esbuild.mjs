@@ -1,9 +1,10 @@
 import esbuild from "esbuild"
-import { readFileSync } from "node:fs"
+import { copyFileSync, readFileSync, writeFileSync } from "node:fs"
 
 const production = process.argv.includes("--production")
 const watch = process.argv.includes("--watch")
 const integration = process.argv.includes("--integration")
+const manifest = JSON.parse(readFileSync("package.json", "utf8"))
 
 /** @type {import('esbuild').BuildOptions} */
 const common = {
@@ -44,6 +45,21 @@ const integrationConfig = {
   external: ["vscode"],
 }
 
+/** The `token-atlas` command: one file, run by Node outside the editor. */
+const cliConfig = {
+  ...common,
+  entryPoints: ["src/cli/main.ts"],
+  outfile: "dist/cli/token-atlas.js",
+  platform: "node",
+  format: "cjs",
+  target: "node20",
+  mainFields: ["module", "main"],
+  banner: { js: "#!/usr/bin/env node" },
+  define: {
+    "process.env.TOKEN_ATLAS_VERSION": JSON.stringify(manifest.version),
+  },
+}
+
 /** Webview bundle (runs in a browser sandbox inside the editor). */
 const webviewConfig = {
   ...common,
@@ -62,17 +78,54 @@ async function run() {
   if (watch) {
     const ctxExt = await esbuild.context(extensionConfig)
     const ctxWeb = await esbuild.context(webviewConfig)
-    await Promise.all([ctxExt.watch(), ctxWeb.watch()])
+    const ctxCli = await esbuild.context(cliConfig)
+    await Promise.all([ctxExt.watch(), ctxWeb.watch(), ctxCli.watch()])
     console.log("[token-atlas] watching for changes…")
   } else {
     await Promise.all([
       esbuild.build(extensionConfig),
       esbuild.build(webviewConfig),
+      esbuild.build(cliConfig),
       ...(integration ? [esbuild.build(integrationConfig)] : []),
     ])
     assertSelfContained("dist/extension.js")
+    assertSelfContained("dist/cli/token-atlas.js")
+    writeCliPackage()
     console.log("[token-atlas] build complete.")
   }
+}
+
+/**
+ * The rest of the npm package the command is packed as, beside its bundle.
+ * Written from the extension's manifest, so there is one version to bump.
+ */
+function writeCliPackage() {
+  const { version, license, author, repository, bugs, homepage } = manifest
+  const bin = { "token-atlas": "token-atlas.js" }
+  writeFileSync(
+    "dist/cli/package.json",
+    JSON.stringify(
+      {
+        name: "token-atlas",
+        version,
+        description:
+          "Rename a design token across DTCG token files, resolvers and code.",
+        keywords: ["design tokens", "dtcg", "w3c", "rename", "cli"],
+        license,
+        author,
+        repository,
+        bugs,
+        homepage,
+        bin,
+        files: Object.values(bin),
+        engines: { node: ">=20.17" },
+      },
+      null,
+      2,
+    ) + "\n",
+  )
+  copyFileSync("docs/rename-command.md", "dist/cli/README.md")
+  copyFileSync("LICENSE", "dist/cli/LICENSE")
 }
 
 /**

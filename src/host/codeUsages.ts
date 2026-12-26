@@ -1,5 +1,5 @@
 /**
- * Where tokens are used in exported code — CSS, Sass, Less, JS, TS — the
+ * Where tokens are used in code — stylesheets, scripts, HTML and components — the
  * reverse of exportFeatures.ts. Find References on a token adds these
  * locations, and the opt-in unused-token hint reads them.
  *
@@ -10,18 +10,19 @@
  */
 import * as vscode from "vscode"
 import {
+  CODE_GLOB,
   scanIdentifiers,
   tokenMatcher,
   type IdentifierOccurrence,
 } from "../core"
-import { LANGUAGES } from "./exportFeatures"
+import { codeLanguage } from "./exportFeatures"
 import { excludeGlobs, readCapped } from "./workspaceIndex"
-
-const CODE_GLOB = "**/*.{css,scss,sass,less,js,jsx,mjs,cjs,ts,tsx,mts,cts}"
 
 export interface CodeUsage {
   location: vscode.Location
   declaration: boolean
+  /** The use is of a stylesheet variable. */
+  variable?: boolean
 }
 
 let files: vscode.Uri[] | undefined
@@ -53,9 +54,10 @@ async function scanOf(
     const open = vscode.workspace.textDocuments.find(
       d => d.uri.toString() === key,
     )
-    // A stylesheet's extension is its language id (css, scss, sass, less).
+    // A closed file's extension names its language to the scanner.
     const languageId =
-      open?.languageId ?? uri.path.slice(uri.path.lastIndexOf(".") + 1)
+      (open && codeLanguage(open)) ??
+      uri.path.slice(uri.path.lastIndexOf(".") + 1)
     scan = scanIdentifiers(
       (open ? open.getText() : await readCapped(uri)) ?? "",
       languageId,
@@ -63,6 +65,13 @@ async function scanOf(
     scans.set(key, scan)
   }
   return scan
+}
+
+/** Every code file with its scan, one at a time: a caller may stop early. */
+export async function* codeScans(): AsyncGenerator<
+  [vscode.Uri, Map<string, IdentifierOccurrence[]>]
+> {
+  for (const uri of await codeFiles()) yield [uri, await scanOf(uri)]
 }
 
 /**
@@ -76,9 +85,9 @@ export async function codeUsages(
 ): Promise<Map<string, CodeUsage[]>> {
   const match = tokenMatcher(keys)
   const out = new Map<string, CodeUsage[]>()
-  for (const uri of await codeFiles()) {
+  for await (const [uri, scan] of codeScans()) {
     if (cancel?.isCancellationRequested) break
-    for (const [name, occurrences] of await scanOf(uri)) {
+    for (const [name, occurrences] of scan) {
       const key = match(name)
       if (!key) continue
       const list = out.get(key) ?? []
@@ -92,6 +101,7 @@ export async function codeUsages(
         list.push({
           location: new vscode.Location(uri, range),
           declaration: o.declaration,
+          variable: o.variable,
         })
       }
       out.set(key, list)
@@ -120,7 +130,7 @@ export function registerCodeUsageInvalidation(
     watcher,
     changed,
     vscode.workspace.onDidChangeTextDocument(e => {
-      if (LANGUAGES.includes(e.document.languageId)) drop(e.document.uri)
+      if (codeLanguage(e.document)) drop(e.document.uri)
     }),
     vscode.workspace.onDidChangeWorkspaceFolders(reset),
     vscode.workspace.onDidChangeConfiguration(e => {

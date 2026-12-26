@@ -10,6 +10,7 @@
  */
 import type { TokenType } from "./types"
 import type { ContrastTarget } from "./color"
+import type { ThemeGroup } from "./themes"
 import {
   CONTRAST_TARGETS,
   cssColorStrings,
@@ -50,6 +51,8 @@ export interface HoverInput {
   definedIn?: { label: string; href: string }
   /** The token an `$extends` copy came from (`TokenNode.inheritedFrom`). */
   inheritedFrom?: string
+  /** Its value in every theme, where themes differ (`themes.ts`). */
+  themes?: ThemeGroup[]
 }
 
 const span = (style: string, s: string) => `<span style="${style}">${s}</span>`
@@ -196,7 +199,28 @@ function swatch(hex: string, w: number, h: number): string {
   return `![swatch](data:image/svg+xml;base64,${btoa(svg)})`
 }
 
-const isScalar = (v: unknown) => v === null || typeof v !== "object"
+/** True for a value one cell holds, rather than a table of its parts. */
+const isPlain = (v: unknown, type: TokenType | undefined) =>
+  v === null ||
+  typeof v !== "object" ||
+  (type !== undefined && PRIMITIVE_TYPES.includes(type))
+
+/** Table cell for a token as one theme has it; a composite's parts go on
+ *  lines of their own, under the reference they came through. */
+function themeCell(
+  type: TokenType | undefined,
+  raw: unknown,
+  res: unknown,
+): string {
+  if (res === undefined) return `${cell(raw)}&nbsp;${warn("unresolved")}`
+  if (isPlain(res, type)) return cell(raw, res)
+  return [
+    ...(isRef(raw) ? [code(raw)] : []),
+    ...compositeRows(type, raw, res).map(
+      ([part, value]) => `${muted(escapeHover(part))}&nbsp;${value}`,
+    ),
+  ].join("<br>")
+}
 
 export function hoverMarkdown(i: HoverInput): string {
   const out: string[] = []
@@ -279,14 +303,21 @@ export function hoverMarkdown(i: HoverInput): string {
         `&nbsp;&nbsp;${muted(`rem at ${i.rootPx}px root`)}`,
     )
   } else if (!unresolved && value !== undefined) {
-    const primitive = i.type !== undefined && PRIMITIVE_TYPES.includes(i.type)
-    if (isScalar(value) || primitive)
+    if (isPlain(value, i.type))
       out.push(cell(value, i.resolvedComposite ?? value))
     else
       out.push(
         table(compositeRows(i.type, value, i.resolvedComposite ?? value)),
       )
   }
+
+  // One group's names speak for themselves; a card shows about ten lines
+  // before it scrolls, so only several groups are worth a heading each.
+  for (const { title, rows } of i.themes ?? [])
+    out.push(
+      ...(i.themes!.length > 1 ? [muted(escapeHover(title))] : []),
+      table(rows.map(r => [r.name, themeCell(i.type, r.value, r.resolved)])),
+    )
 
   return out.join("\n\n")
 }

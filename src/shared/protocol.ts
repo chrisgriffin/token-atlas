@@ -25,13 +25,11 @@ export type WebviewToHost =
       /** A replacement token to name in the reason (`""` takes it out); the host writes it. */
       replacement?: string
     }
-  | {
-      type: "setType"
-      path: string[]
-      tokenType: TokenType | undefined
-      /** Written as `$value` after the type, in the same handler. */
-      starterValue?: unknown
-    }
+  | ({ type: "setType" } & TypeChange)
+  /** The three bulk edits (spec 177), each one undo step. */
+  | { type: "setTypes"; changes: TypeChange[] }
+  | { type: "deprecateNodes"; paths: string[][] }
+  | { type: "deleteNodes"; paths: string[][] }
   | { type: "addToken"; parentPath: string[]; name: string }
   | { type: "addGroup"; parentPath: string[]; name: string }
   | { type: "deleteNode"; path: string[] }
@@ -46,12 +44,21 @@ export type WebviewToHost =
   | { type: "setColumnWidths"; widths: ColumnWidths }
   /** Make this context of the file's modifier the active resolution. */
   | { type: "setMode"; context: string }
-  /** Write `$value` at `path` in `context`'s own file. */
+  /** Write the value `path` has in `context`: `$value` in the context's own
+   *  file, or the token's entry for a mode written inside it. */
   | { type: "setModeValue"; context: string; path: string[]; value: unknown }
   /** The toolbar's view toggle; saved as `tokenAtlas.modeView`. */
   | { type: "setModeView"; view: ModeView }
   /** Open a Referenced by entry in another file (spec 83). */
   | { type: "openReference"; reference: TokenReference }
+
+/** A new `$type` for one node; `undefined` takes its own out. */
+export interface TypeChange {
+  path: string[]
+  tokenType: TokenType | undefined
+  /** Written as `$value` with the type, in the same undo step. */
+  starterValue?: unknown
+}
 
 /** One place Find All References found a token used (spec 83). */
 export interface TokenReference {
@@ -71,8 +78,14 @@ export interface TokenReference {
 
 export type ModeView = "single" | "sideBySide"
 
-/** The modes of a file a resolver modifier lists as one (`core/modes.ts`). */
+/**
+ * The modes of a file a resolver modifier lists as one (`core/modes.ts`), or
+ * those its own tokens write (`core/inlineModes.ts`, `inline`).
+ */
 export interface Modes {
+  /** The modes are inside the tokens: `own` is their `$value`, and which one
+   *  shows is the editor's own state, not an active resolution. */
+  inline?: boolean
   modifier: string
   /** Every context, in the resolver's order. */
   contexts: string[]
@@ -99,6 +112,8 @@ export interface EditorSettings {
   contrastTarget: ContrastTarget
   /** One mode at a time, or every mode side by side. */
   modeView: ModeView
+  /** Whether the table offers to deprecate; unset is off. */
+  deprecationWorkflow?: boolean
 }
 
 interface State {
@@ -115,7 +130,7 @@ interface State {
   selected?: string[]
   /** Saved table column widths, shared by every token file. */
   columnWidths: ColumnWidths
-  /** Set when this file is a mode of a resolver modifier. */
+  /** Set when this file is a mode of a resolver modifier, or its tokens write modes. */
   modes?: Modes
 }
 

@@ -24,7 +24,6 @@ import {
   type Node,
 } from "jsonc-parser"
 import {
-  collectReferences,
   deprecatedReferences,
   deprecation,
   deprecationMessage,
@@ -36,8 +35,10 @@ import {
   parseLintConfig,
   parseResolver,
   pointerTarget,
+  referencesOf,
   parseTokens,
   resolveAliases,
+  scopedLookup,
   tokenUsages,
   validate,
   type DeprecatedReference,
@@ -47,6 +48,7 @@ import {
 } from "../core"
 import {
   buildWorkspaceIndex,
+  decode,
   externalIndexFor,
   findResolverFiles,
   findTokenFiles,
@@ -54,11 +56,13 @@ import {
   isResolverDocument,
   isTokenDocument,
   keyRange,
+  reachOf,
   localScopeFor,
   onDidInvalidateWorkspaceIndex,
 } from "./workspaceIndex"
 import { codeUsages, onDidChangeCodeUsages } from "./codeUsages"
-import { LANGUAGES } from "./exportFeatures"
+import { codeLanguage } from "./exportFeatures"
+import { resolverThemes } from "./themes"
 
 export function registerDiagnostics(context: vscode.ExtensionContext): void {
   const collection = vscode.languages.createDiagnosticCollection("token-atlas")
@@ -101,7 +105,7 @@ export function registerDiagnostics(context: vscode.ExtensionContext): void {
     ) => {
       if (!document.isClosed) into.set(document.uri, found)
     }
-    if (LANGUAGES.includes(document.languageId)) {
+    if (codeLanguage(document)) {
       if (off) deprecatedCode.delete(document.uri)
       else publish(deprecatedCode, await deprecatedCodeDiagnostics(document))
       return
@@ -172,8 +176,7 @@ export function registerDiagnostics(context: vscode.ExtensionContext): void {
     vscode.workspace.onDidChangeTextDocument(e => {
       if (isTokenDocument(e.document) || isResolverDocument(e.document))
         scheduleRefreshAll()
-      else if (LANGUAGES.includes(e.document.languageId))
-        scheduleRefresh(e.document)
+      else if (codeLanguage(e.document)) scheduleRefresh(e.document)
     }),
     vscode.workspace.onDidCloseTextDocument(doc => {
       clearTimeout(codeTimers.get(doc.uri.toString()))
@@ -256,7 +259,7 @@ function lintConfigIn(
     const uri = vscode.Uri.joinPath(folder.uri, LINT_CONFIG)
     hit = Promise.resolve(vscode.workspace.fs.readFile(uri)).then(
       bytes => {
-        const text = Buffer.from(bytes).toString("utf8")
+        const text = decode(bytes)
         return { uri, text, ...parseLintConfig(text) }
       },
       () => undefined, // no config file: lint is silent
@@ -390,6 +393,19 @@ function unusedTokensMode(): string {
   )
 }
 
+/** Every token defined in `texts`, and every token one of them references. */
+function referencedIn(texts: string[]) {
+  const keys = new Set<string>()
+  const used = new Set<string>()
+  for (const text of texts) {
+    for (const [key, token] of indexTokens(parseTokens(text))) {
+      keys.add(key)
+      for (const ref of referencesOf(token)) used.add(ref)
+    }
+  }
+  return { keys, used }
+}
+
 async function refreshUnused(
   unused: vscode.DiagnosticCollection,
 ): Promise<void> {
@@ -401,25 +417,20 @@ async function refreshUnused(
     unused.clear()
     return
   }
-  const files = await findTokenFiles()
-  const referenced = new Set<string>()
-  const keys = new Set<string>()
+  // A file the index cannot hold neither uses the workspace's tokens nor has
+  // its own used there (`reachOf`): such files count only for each other.
+  const known = new Set<vscode.TextDocument>()
+  for (const d of open) if ((await reachOf(d)).code) known.add(d)
+  const texts = (of: vscode.TextDocument[]) => of.map(d => d.getText())
   const inline = (await findResolverFiles()).flatMap(f => inlineSources(f.text))
-  for (const text of [
-    ...files.map(f => f.text),
-    ...open.map(d => d.getText()),
+  const { keys, used } = referencedIn([
+    ...(await findTokenFiles()).map(f => f.text),
+    ...texts([...known]),
     ...inline.map(s => s.text),
-  ]) {
-    for (const [key, token] of indexTokens(parseTokens(text))) {
-      keys.add(key)
-      for (const ref of collectReferences(token.value)) referenced.add(ref)
-    }
-  }
-  const used = new Set(
-    [...(await codeUsages(keys))]
-      .filter(([, usages]) => usages.some(u => !u.declaration))
-      .map(([key]) => key),
-  )
+  ])
+  for (const [key, usages] of await codeUsages(keys))
+    if (usages.some(u => !u.declaration)) used.add(key)
+  const outside = referencedIn(texts(open.filter(d => !known.has(d))))
   const severity =
     mode === "information"
       ? vscode.DiagnosticSeverity.Information
@@ -427,13 +438,14 @@ async function refreshUnused(
   unused.clear()
   for (const document of open) {
     const diags: vscode.Diagnostic[] = []
+    const inUse = known.has(document) ? used : outside.used
     for (const [key, token] of indexTokens(parseTokens(document.getText()))) {
-      if (referenced.has(key) || used.has(key)) continue
+      if (inUse.has(key)) continue
       const range =
         keyRange(document, token.path) ?? new vscode.Range(0, 0, 0, 0)
       const d = new vscode.Diagnostic(
         range,
-        `"${key}" is not referenced by any token or used in any CSS, Sass, Less, JS or TS file.`,
+        `"${key}" is not referenced by any token or used in any code file.`,
         severity,
       )
       d.source = "Token Atlas"
@@ -450,9 +462,10 @@ async function computeDiagnostics(
 ): Promise<vscode.Diagnostic[]> {
   const text = document.getText()
   const external = await externalIndexFor(document.uri)
+  const scope = localScopeFor(document.uri)
   const model = parseTokens(text)
-  const index = resolveAliases(model, external, localScopeFor(document.uri))
-  const { issues } = validate(model, external, localScopeFor(document.uri))
+  const index = resolveAliases(model, external, scope)
+  const { issues } = validate(model, external, scope)
   const lint = await lintConfigFor(document.uri)
   if (lint) {
     // A token a group has through `$extends` has no key here; its origin
@@ -464,7 +477,12 @@ async function computeDiagnostics(
         model,
         lint.config,
         external,
-        localScopeFor(document.uri),
+        scope,
+        await resolverThemes(
+          document.uri,
+          scopedLookup(index, external, scope),
+          await buildWorkspaceIndex(),
+        ),
       ).filter(i => !inherited(i.path)),
     )
   }
@@ -472,8 +490,8 @@ async function computeDiagnostics(
   const root = parseTree(text)
   return [
     ...issues.map(issue => toDiagnostic(document, root, issue)),
-    ...deprecatedReferences(model, external, localScopeFor(document.uri)).map(
-      ref => deprecatedDiagnostic(document, root, ref),
+    ...deprecatedReferences(model, external, scope).map(ref =>
+      deprecatedDiagnostic(document, root, ref),
     ),
   ]
 }
@@ -523,13 +541,36 @@ async function deprecatedCodeDiagnostics(
     document.getText(),
     ws.keys(),
     why,
-    document.languageId,
+    codeLanguage(document),
   ).map(u =>
     deprecatedHint(
       new vscode.Range(u.line, u.character, u.line, u.character + u.length),
       u.value,
     ),
   )
+}
+
+/**
+ * `file`, which the disk opens from `dir`, with each part in the letter case
+ * the disk has it in. A disk that ignores case opens the file by any other,
+ * but the index knows it by this one only. A folder that cannot be listed is
+ * taken as written.
+ */
+async function nameOnDisk(dir: vscode.Uri, file: string): Promise<string> {
+  const out: string[] = []
+  for (const part of file.split("/")) {
+    let names: string[] = []
+    try {
+      const folder = vscode.Uri.joinPath(dir, ...out)
+      const entries = await vscode.workspace.fs.readDirectory(folder)
+      names = entries.map(([name]) => name)
+    } catch {
+      /* no names to compare with */
+    }
+    const other = names.find(n => n.toLowerCase() === part.toLowerCase())
+    out.push(names.includes(part) || !other ? part : other)
+  }
+  return out.join("/")
 }
 
 /** A resolver document's problems, and a warning on every source that is not there. */
@@ -590,12 +631,12 @@ async function resolverDiagnostics(
     let problem: string | undefined
     let target = text
     if (source.file) {
+      const uri = vscode.Uri.joinPath(dir, source.file)
       try {
-        target = new TextDecoder().decode(
-          await vscode.workspace.fs.readFile(
-            vscode.Uri.joinPath(dir, source.file),
-          ),
-        )
+        target = decode(await vscode.workspace.fs.readFile(uri))
+        const named = await nameOnDisk(dir, source.file)
+        if (named !== source.file)
+          problem = `File not found: ${source.file}. The file is named ${named}, in different letter case.`
       } catch {
         problem = `File not found: ${source.file}`
       }

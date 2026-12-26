@@ -6,6 +6,7 @@ import {
   indexTokenValues,
   matchingTokens,
   replacementFor,
+  shippedTokens,
   sigilFor,
 } from "../../src/core/hardcoded"
 import { learnPrefix } from "../../src/core/exportNames"
@@ -174,5 +175,91 @@ describe("hard-coded values", () => {
       ),
     ).toBe("$acme-space-sm")
     expect(learnPrefix(".a { color: red; }", sigilFor("css"), keys)).toBe("")
+  })
+})
+
+describe("shippedTokens", () => {
+  /** The keys `shippedTokens` keeps from `files` while stylesheets name `named`. */
+  const kept = (files: Record<string, object>, named: string[]) =>
+    shippedTokens(
+      Object.entries(files).flatMap(([source, json]) =>
+        [...indexTokens(parseTokens(JSON.stringify(json)))].map(
+          ([key, token]) =>
+            [key, token, source] as [string, typeof token, string],
+        ),
+      ),
+      new Set(named),
+    )
+      .map(([key]) => key)
+      .sort()
+
+  const blue = { $type: "color", $value: srgb(59, 130, 246) }
+  const px = (value: number) => ({
+    $type: "dimension",
+    $value: { value, unit: "px" },
+  })
+
+  it("keeps a category another unnamed category builds on, in one file", () => {
+    const tokens = {
+      color: { blue: { 500: blue } },
+      shadow: {
+        card: { color: { $type: "color", $value: "{color.blue.500}" } },
+      },
+      spacing: { 4: px(16) },
+    }
+    expect(kept({ "tokens.json": tokens }, ["spacing.4"])).toEqual([
+      "color.blue.500",
+      "shadow.card.color",
+      "spacing.4",
+    ])
+  })
+
+  it("drops a primitive tier the shipped tier builds on, in one file or across files", () => {
+    const primitive = { blue: blue }
+    const semantic = { fg: { $type: "color", $value: "{primitive.blue}" } }
+    expect(
+      kept({ "tokens.json": { primitive, semantic } }, ["semantic.fg"]),
+    ).toEqual(["semantic.fg"])
+    expect(
+      kept(
+        {
+          "primitives.json": { primitive },
+          "semantics.json": { semantic },
+        },
+        ["semantic.fg"],
+      ),
+    ).toEqual(["semantic.fg"])
+  })
+
+  it("drops every tier under the shipped one, through unshipped tiers", () => {
+    const tokens = {
+      primitive: { blue },
+      semantic: { fg: { $type: "color", $value: "{primitive.blue}" } },
+      component: { button: { $type: "color", $value: "{semantic.fg}" } },
+      other: { gap: px(4) },
+    }
+    expect(kept({ "tokens.json": tokens }, ["component.button"])).toEqual([
+      "component.button",
+      "other.gap",
+    ])
+  })
+
+  it("keeps a built-on tier a stylesheet also names, and everything while nothing is named", () => {
+    const tokens = {
+      primitive: { blue, red: blue },
+      semantic: { fg: { $type: "color", $value: "{primitive.blue}" } },
+    }
+    expect(
+      kept({ "tokens.json": tokens }, ["semantic.fg", "primitive.red"]),
+    ).toEqual(["primitive.blue", "primitive.red", "semantic.fg"])
+    // A name that is no token in the set says nothing about what ships.
+    expect(kept({ "tokens.json": tokens }, ["semantic.fg", "gone"])).toEqual([
+      "semantic.fg",
+    ])
+    expect(kept({ "tokens.json": tokens }, [])).toEqual([
+      "primitive.blue",
+      "primitive.red",
+      "semantic.fg",
+    ])
   })
 })

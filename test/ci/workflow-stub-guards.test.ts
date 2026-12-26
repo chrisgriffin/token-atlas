@@ -53,12 +53,6 @@ describe("stub permissions — a called workflow cannot elevate past its caller"
     expect(text).toMatch(/^ {6}contents: read\n {6}packages: read$/m)
     expect(text).not.toContain("write")
   })
-
-  it("evaluator-gate grants what the gate writes, and actions write for its fan-out's dispatches", () => {
-    expect(wf("evaluator-gate")).toMatch(
-      /^permissions:\n {2}actions: write\n {2}checks: read\n {2}contents: read\n {2}issues: write\n {2}pull-requests: write\n {2}statuses: write\n\n/m,
-    )
-  })
 })
 
 describe("stub guards — the `if:` has to fire before the call, not inside it", () => {
@@ -85,50 +79,18 @@ describe("stub guards — the `if:` has to fire before the call, not inside it",
       "types: [opened, synchronize, reopened, ready_for_review]",
     )
   })
+})
 
-  it("evaluator-gate carries no logic — the guard lives in the called workflow", () => {
-    const text = job("evaluator-gate")
-    expect(text).not.toContain("github.event.comment.user.login")
-    expect(text).not.toMatch(/^\s*if:/m)
-  })
-
-  it("#124 evaluator-gate hears only a created comment: a Routine answers with a dispatch, never an edit", () => {
-    expect(wf("evaluator-gate")).toMatch(
-      /^ {2}issue_comment:\n {4}types: \[created\]$/m,
-    )
-  })
-
-  it("#124 evaluator-gate fires on the gate's five events, a finished Build Check among them", () => {
-    const text = wf("evaluator-gate")
-    expect(text).toContain(
-      [
-        "on:",
-        "  pull_request:",
-        "    types:",
-        "      [",
-        "        opened,",
-        "        reopened,",
-        "        ready_for_review,",
-        "        converted_to_draft,",
-        "        synchronize,",
-        "        edited,",
-        "      ]",
-      ].join("\n"),
-    )
-    expect(text).toMatch(/^ {2}workflow_dispatch:\n {4}inputs:\n {6}pr:$/m)
-    expect(text).toMatch(
-      /^ {2}workflow_run:\n {4}workflows: \[Build Check\]\n {4}types: \[completed\]$/m,
-    )
-    expect(text).toMatch(/^ {2}push:\n {4}branches: \[develop\]$/m)
-    expect(text).not.toContain("pull_request_review")
-  })
-
-  it("#124 evaluator-gate passes no TARGET_TOKEN: RELEASE_PR_TOKEN here holds the owner's token", () => {
-    expect(wf("evaluator-gate")).not.toMatch(/^ {6}TARGET_TOKEN:/m)
-  })
-
-  it("evaluator-gate's job is named evaluator — the check-run reads `evaluator / gate`", () => {
-    expect(job("evaluator-gate")).toMatch(/^ {2}evaluator:$/m)
+describe("the stubs this repo carries", () => {
+  // #145: the loop App's webhook starts the Evaluator gate, so no stub here does.
+  it("are exactly these five", () => {
+    expect([...FILES].sort()).toEqual([
+      "build-check.yml",
+      "claude-mention.yml",
+      "create-github-release.yml",
+      "release-pr.yml",
+      "sync-main-to-develop.yml",
+    ])
   })
 })
 

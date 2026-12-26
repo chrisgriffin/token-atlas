@@ -8,7 +8,6 @@
 import { describe, expect, it } from "vitest"
 import { applyEdits } from "jsonc-parser"
 import {
-  NameTakenError,
   computeAliasRenameEdits,
   computeReferenceRenameEdits,
   computeRemoveAliasEdits,
@@ -17,6 +16,7 @@ import {
   parseTokens,
   type TokenNode,
 } from "../../src/core"
+import { NameTakenError } from "../../src/core/serialize"
 
 const rename = (
   text: string,

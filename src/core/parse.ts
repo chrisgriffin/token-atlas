@@ -85,6 +85,64 @@ export function refPointer(value: unknown): string | undefined {
     : undefined
 }
 
+/**
+ * The token a whole value aliases: `{a.b}`, or a pointer to the whole token
+ * or its `$value`. A pointer reaching into the value is a property reference,
+ * resolved in place, and any other value aliases nothing.
+ */
+export function aliasTarget(value: unknown): string | undefined {
+  if (isReference(value)) return referenceTarget(value)
+  const pointer = refPointer(value)
+  const target = pointer === undefined ? undefined : parsePointer(pointer)
+  return target &&
+    (!target.sub.length ||
+      (target.sub.length === 1 && target.sub[0] === "$value"))
+    ? target.key
+    : undefined
+}
+
+/**
+ * The token or group a JSON path is inside: its names, up to the first `$`
+ * property (`$root` is a name) or array index.
+ */
+export function nodePath(path: ReadonlyArray<string | number>): string[] {
+  const at = path.findIndex(
+    s => typeof s !== "string" || (s.startsWith("$") && s !== "$root"),
+  )
+  return (at === -1 ? path : path.slice(0, at)) as string[]
+}
+
+/** Where in a token's values a JSON path lies. */
+export interface ValueSpot {
+  tokenPath: string[]
+  /** The mode whose value it is (inlineModes.ts); undefined for `$value`. */
+  mode?: string
+  /** The path inside that value; empty for the whole value. */
+  subPath: Array<string | number>
+}
+
+/**
+ * The value a JSON path lies in: a `$value`'s, or an entry of
+ * `$extensions.mode`, written bare or as `{ $value }`. Undefined in neither.
+ */
+export function valueSpot(
+  path: ReadonlyArray<string | number>,
+): ValueSpot | undefined {
+  const tokenPath = nodePath(path)
+  const [property, extension, name] = path.slice(tokenPath.length)
+  const mode =
+    property === "$extensions" &&
+    extension === "mode" &&
+    typeof name === "string"
+      ? name
+      : undefined
+  const at = path.indexOf("$value")
+  if (at >= 0) return { tokenPath, mode, subPath: path.slice(at + 1) }
+  return mode === undefined
+    ? undefined
+    : { tokenPath, mode, subPath: path.slice(tokenPath.length + 3) }
+}
+
 /** The path a curly reference or a `#/…` pointer names. */
 function referenceKey(value: string): string | undefined {
   return referenceTarget(value) ?? parsePointer(value)?.key
@@ -92,8 +150,8 @@ function referenceKey(value: string): string | undefined {
 
 /**
  * If the cursor `offset` in `text` lands inside a reference string, returns
- * the path it names: a curly reference within a `$value` — whole-value
- * (`"$value": "{group.token}"`) or embedded in a composite value
+ * the path it names: a curly reference within a value, a mode's included —
+ * whole-value (`"$value": "{group.token}"`) or embedded in a composite value
  * (`"$value": { "color": "{group.token}" }`) — or any `$ref` pointer or
  * `$extends` value (which names a group). Otherwise returns `undefined`.
  */
@@ -108,9 +166,7 @@ export function tokenReferenceAtOffset(
   const path = loc.path as ReadonlyArray<string | number>
   const last = path[path.length - 1]
   if (last === "$ref" || last === "$extends") return referenceKey(node.value)
-  if (!path.includes("$value")) return undefined
-  const m = node.value.trim().match(REFERENCE_RE)
-  return m ? m[1] : undefined
+  return valueSpot(path) && referenceTarget(node.value)
 }
 
 /**
@@ -268,17 +324,7 @@ function buildToken(
 ): TokenNode {
   const rawValue = "$value" in obj ? obj["$value"] : { $ref: obj["$ref"] }
   const ownType = obj["$type"] as TokenType | undefined
-  // A pointer to the whole token or its `$value` is an alias like `{a.b}`;
-  // one reaching into the value is a property reference, resolved in place.
-  const pointer = refPointer(rawValue)
-  const target = pointer === undefined ? undefined : parsePointer(pointer)
-  const ref = isReference(rawValue)
-    ? referenceTarget(rawValue as string)
-    : target &&
-        (!target.sub.length ||
-          (target.sub.length === 1 && target.sub[0] === "$value"))
-      ? target.key
-      : undefined
+  const ref = aliasTarget(rawValue)
 
   return {
     kind: "token",
@@ -297,6 +343,6 @@ function buildToken(
   }
 }
 
-function isPlainObject(v: unknown): v is Record<string, unknown> {
+export function isPlainObject(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v)
 }

@@ -2,9 +2,8 @@ import { describe, it, expect } from "vitest"
 import "../../src/webview/styles"
 
 /**
- * The column header and group headings stick while the rows scroll. In a
- * collapsed-border table a sticky cell's border stays behind with the rows,
- * leaving a 1px gap the rows show through, so the line is a shadow.
+ * The column header and group headings stick while the rows scroll, and their
+ * lines stick with them: each is a shadow drawn inside its cell.
  */
 describe("sticky table header line", () => {
   it("draws the column header and group heading lines as inset shadows", () => {
@@ -16,5 +15,11 @@ describe("sticky table header line", () => {
       expect(style.borderBottomStyle || "none").toBe("none")
       expect(style.boxShadow).toContain("inset")
     }
+  })
+
+  it("keeps row borders separate, so every row is the same height", () => {
+    document.body.innerHTML = `<table class="tokens"></table>`
+    const table = getComputedStyle(document.querySelector("table")!)
+    expect(table.borderCollapse).toBe("separate")
   })
 })

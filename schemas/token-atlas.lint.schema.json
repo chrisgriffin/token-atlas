@@ -37,7 +37,7 @@
       }
     },
     "rampPaths": {
-      "description": "Color ramp groups, e.g. \"color.neutral\" or \"color.*.ramp\" (`*` is one segment). Ordered by numeric step, each ramp's lightness must move one way.",
+      "description": "Color ramp groups, e.g. \"color.neutral\" or \"color.*.ramp\" (`*` is one segment). Ordered by numeric step, each ramp's lightness must move one way in every theme.",
       "type": "array",
       "items": { "type": "string", "minLength": 1 }
     },
@@ -53,7 +53,7 @@
       }
     },
     "contrastPairs": {
-      "description": "Foreground/background token pairs and the WCAG contrast each must reach. A pair is checked on resolved values, in the file that defines its foreground, under the active token set.",
+      "description": "Foreground/background token pairs and the WCAG contrast each must reach. A pair is checked on resolved values, in the file that defines its foreground, in every theme: each mode the tokens write and each context of a resolver.",
       "type": "array",
       "items": {
         "type": "object",

@@ -23,10 +23,14 @@ export function defaultsToVisual(uri?: vscode.Uri): boolean {
  * Open `uri` in the visual editor, replacing the text tab it came from rather
  * than leaving two tabs for one file side by side. When a Token Atlas editor for
  * the file is already open, `openWith` reveals that one — so a second text tab
- * for an already-open file collapses back into it.
+ * for an already-open file collapses back into it. In `group`, or the active one.
  */
-export async function openInVisualEditor(uri: vscode.Uri): Promise<void> {
-  const replaced = vscode.window.tabGroups.activeTabGroup.tabs.filter(
+export async function openInVisualEditor(
+  uri: vscode.Uri,
+  group?: vscode.TabGroup,
+): Promise<void> {
+  const { tabs } = group ?? vscode.window.tabGroups.activeTabGroup
+  const replaced = tabs.filter(
     tab =>
       tab.input instanceof vscode.TabInputText &&
       tab.input.uri.toString() === uri.toString() &&
@@ -36,6 +40,7 @@ export async function openInVisualEditor(uri: vscode.Uri): Promise<void> {
     "vscode.openWith",
     uri,
     TokenEditorProvider.viewType,
+    ...(group ? [group.viewColumn] : []),
   )
   if (replaced.length) await vscode.window.tabGroups.close(replaced)
 }

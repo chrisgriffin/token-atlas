@@ -2,7 +2,7 @@
  *  given a type while it still carries the bare `0` it was created with.
  *  Colour space and dimension unit follow the user's settings. */
 import { buildFromHex } from "../../core/color"
-import type { TokenType } from "../../core/types"
+import type { TokenNode, TokenType } from "../../core/types"
 import type { EditorSettings } from "../../shared/protocol"
 import { settings as currentSettings } from "./settings"
 
@@ -82,3 +82,17 @@ export function defaultValueFor(
 /** True for the placeholder `$value` a freshly added token carries. */
 export const isPlaceholderValue = (v: unknown): boolean =>
   v === 0 || v === "" || v == null
+
+/**
+ * What to write as `$value` when `token` is given the type `next`: a fresh
+ * token has no type at all and still holds the bare 0 it was created with, so
+ * it gets a value the new type's editor can work with. Typed tokens keep
+ * their value even when it is 0.
+ */
+export const starterFor = (
+  token: TokenNode,
+  next: TokenType | undefined,
+): unknown =>
+  next && !token.type && !token.isAlias && isPlaceholderValue(token.value)
+    ? defaultValueFor(next)
+    : undefined

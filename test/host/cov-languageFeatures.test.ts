@@ -302,6 +302,14 @@ describe("hover", () => {
     expect(await hover(doc, at(doc, '"#000000"'))).toBeDefined()
   })
 
+  it("shows a group's $root token, whose name starts with $ (#148)", async () => {
+    const doc = open(
+      "/ws/root.json",
+      '{"gap":{"$root":{"$type":"number","$value":4}}}',
+    )
+    expect(card(await hover(doc, at(doc, '"$root"')))).toContain("gap.$root")
+  })
+
   it("is quiet on a group key, and inside an array that is no token", async () => {
     const doc = open(THEME, THEME_TEXT)
     expect(await hover(doc, at(doc, '"theme"'))).toBeUndefined()
@@ -342,14 +350,14 @@ describe("buildTokenHover", () => {
   it("links the defining file when no document is hovered", async () => {
     const ws = await buildWorkspaceIndex()
     const hit = ws.get("theme.fg")!
-    const h = buildTokenHover(
+    const h = (await buildTokenHover(
       hit.token,
       new Map(),
       ws,
       undefined,
       undefined,
       hit.uri,
-    ) as unknown as stub.Hover
+    )) as unknown as stub.Hover
     expect(h.contents[0].value).toContain("theme.tokens.json")
     expect(h.contents[0].value).toContain("base.tokens.json")
     expect(h.range).toBeUndefined()
@@ -644,7 +652,7 @@ describe("inlay hints", () => {
       range: stub.Range,
       cancel: unknown,
     ): Promise<stub.InlayHint[]>
-    resolveInlayHint(hint: stub.InlayHint): stub.InlayHint
+    resolveInlayHint(hint: stub.InlayHint): Promise<stub.InlayHint>
     onDidChangeInlayHints(listener: () => void): unknown
   }
   const hints = () => provider("inlayHints") as unknown as Hints
@@ -675,15 +683,15 @@ describe("inlay hints", () => {
     expect(list[0].paddingLeft).toBe(true)
     expect(list[0].tooltip).toBeUndefined()
     // Defined elsewhere: the card links the file.
-    const external = hints().resolveInlayHint(list[0])
+    const external = await hints().resolveInlayHint(list[0])
     expect((external.tooltip as stub.MarkdownString).value).toContain(
       "base.tokens.json",
     )
     // Defined here: no link.
-    const local = hints().resolveInlayHint(list[1])
+    const local = await hints().resolveInlayHint(list[1])
     expect((local.tooltip as stub.MarkdownString).value).toContain("theme.fg")
     const foreign = new stub.InlayHint(new stub.Position(0, 0), "x")
-    expect(hints().resolveInlayHint(foreign).tooltip).toBeUndefined()
+    expect((await hints().resolveInlayHint(foreign)).tooltip).toBeUndefined()
   })
 
   it("only within the range asked for", async () => {

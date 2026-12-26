@@ -24,10 +24,15 @@ import {
   inlineSources,
   indexTokens,
   isReference,
+  modeLookup,
+  nodePath,
   parseTokens,
   referenceTarget,
+  referencesOf,
   resolveValue,
+  scopedLookup,
   tokenReferenceAtOffset,
+  tokenValues,
   type Fragment,
   type GroupNode,
   type TokenNode,
@@ -38,19 +43,19 @@ import {
   localScopeFor,
   buildWorkspaceIndex,
   definitionLocation,
-  findResolverFiles,
-  findTokenFiles,
   isResolverDocument,
   isTokenDocument,
   keyRange,
   memberRange,
   onDidInvalidateWorkspaceIndex,
   originLocation,
+  reachOf,
   tokenScopeAt,
   TOKEN_SELECTOR as SELECTOR,
   type IndexedToken,
 } from "./workspaceIndex"
 import { codeUsages } from "./codeUsages"
+import { themesOf } from "./themes"
 import {
   aliasCandidates,
   aliasCompletionContext,
@@ -60,17 +65,6 @@ import {
   type AliasContext,
 } from "../core"
 import { toHex } from "../core/color"
-
-/** Reduce a jsonc location path to the enclosing token/group path. */
-function toNodePath(path: ReadonlyArray<string | number>): string[] {
-  const out: string[] = []
-  for (const seg of path) {
-    if (typeof seg !== "string") break // array index → stop (inside a composite value)
-    if (seg.startsWith("$")) break
-    out.push(seg)
-  }
-  return out
-}
 
 // ---------------------------------------------------------------- completion
 class TokenCompletionProvider implements vscode.CompletionItemProvider {
@@ -95,15 +89,15 @@ class TokenCompletionProvider implements vscode.CompletionItemProvider {
         s => new vscode.CompletionItem(s, vscode.CompletionItemKind.EnumMember),
       )
     }
-    // Value positions under a token's $value only — never a property key.
+    // Value positions only, a mode's included — never a property key.
     const ctx = aliasCompletionContext(text, offset)
     if (ctx) return this.referenceCompletions(document, ctx, text, cancel)
     return undefined
   }
 
   /**
-   * Alias suggestions for a `$value` string or any string inside a composite
-   * value. Candidates are filtered to the type expected at that spot (the
+   * Alias suggestions for a `$value` string, a mode's, or any string inside a
+   * composite value. Candidates are filtered to the type expected at that spot (the
    * token's type, or e.g. `color` for a shadow's `color`), never the token
    * itself, never a cycle. Items carry `{key}` as filter text: VS Code
    * filters by the text between the replace range's start and the cursor,
@@ -122,12 +116,19 @@ class TokenCompletionProvider implements vscode.CompletionItemProvider {
     for (const [key, hit] of ws)
       if (hit.uri.toString() !== here) external.set(key, hit.token)
     const model = parseTokens(text)
-    const local = resolveAliases(model, external, localScopeFor(document.uri))
+    const scope = localScopeFor(document.uri)
+    const local = resolveAliases(model, external, scope)
     const all = new Map<string, TokenNode>([...external, ...local]) // local wins
+    // As the hover resolves: a set the active theme disables satisfies nothing.
+    const live = scopedLookup(local, external, scope)
 
     const selfKey = ctx.tokenPath.join(".")
     const want = expectedTypeAt(local.get(selfKey)?.type, ctx.subPath)
-    const candidates = aliasCandidates(all.values(), selfKey, want, all)
+    // In one mode's value, a candidate counts and shows as that mode has it.
+    const lookup = modeLookup(live, ctx.mode)
+    const candidates = aliasCandidates(all.values(), selfKey, want, {
+      get: lookup,
+    })
 
     const inString = ctx.inString
     const range =
@@ -138,7 +139,6 @@ class TokenCompletionProvider implements vscode.CompletionItemProvider {
           )
         : undefined
 
-    const lookup = (key: string) => all.get(key)
     return candidates.map(t => {
       const key = t.path.join(".")
       // A path this document defines is its own, whichever file won the index.
@@ -148,7 +148,8 @@ class TokenCompletionProvider implements vscode.CompletionItemProvider {
           ? vscode.workspace.asRelativePath(hit.uri)
           : ""
       const type = t.resolvedType ?? t.type
-      const shown = t.resolvedValue ?? resolveValue(t.value, lookup)
+      // As this file resolves it, which its hover and hints show once it is in.
+      const shown = resolveValue(`{${key}}`, lookup)
       const hex = type === "color" ? toHex(shown) : null
       const insert = inString ? `{${key}}` : `"{${key}}"`
       const item = new vscode.CompletionItem(
@@ -191,7 +192,7 @@ class TokenHoverProvider implements vscode.HoverProvider {
       ? new Map([...local].filter(([key]) => scope(key)))
       : local
 
-    // If the cursor is on a token reference inside a $value context, show hover
+    // If the cursor is on a token reference inside a value, show hover
     // for the *referenced* token rather than the defining token at this location.
     const refTarget = tokenReferenceAtOffset(text, offset)
     if (refTarget !== undefined) {
@@ -217,7 +218,7 @@ class TokenHoverProvider implements vscode.HoverProvider {
 
     // Default: hover for the defining token whose key is under the cursor.
     const loc = getLocation(text, offset)
-    const path = longestKnownPath(toNodePath(loc.path), local)
+    const path = longestKnownPath(nodePath(loc.path), local)
     if (!path) return
     const token = local.get(path)!
     return buildTokenHover(
@@ -237,21 +238,22 @@ class TokenHoverProvider implements vscode.HoverProvider {
  * settings apply; `definedIn` adds a "Defined in" link when the token lives in
  * another file.
  */
-export function buildTokenHover(
+export async function buildTokenHover(
   token: TokenNode,
   local: Map<string, TokenNode>,
   ws: Map<string, IndexedToken>,
   currentUri: vscode.Uri | undefined,
   range: vscode.Range | undefined,
   definedIn?: vscode.Uri,
-): vscode.Hover {
+): Promise<vscode.Hover> {
+  const lookup = (key: string) => local.get(key) ?? ws.get(key)?.token
   let chain: ReturnType<typeof resolveChainWithSources> | undefined
   if (token.isAlias && token.reference) {
     chain = resolveChainWithSources(token.reference, local, ws, currentUri)
   }
   const resolvedComposite =
     !token.isAlias && collectReferences(token.value).length > 0
-      ? resolveValue(token.value, key => local.get(key) ?? ws.get(key)?.token)
+      ? resolveValue(token.value, lookup)
       : undefined
 
   // Resource-scoped: in a multi-root workspace each folder may set its own.
@@ -278,6 +280,7 @@ export function buildTokenHover(
             href: definedIn.toString(),
           }
         : undefined,
+    themes: await themesOf(token, lookup, ws, definedIn ?? currentUri),
   })
 
   const md = new vscode.MarkdownString(markdown, true)
@@ -339,7 +342,7 @@ class TokenReferenceProvider implements vscode.ReferenceProvider {
     const at = getLocation(document.getText(), offset).path.slice(
       scope.path.length,
     )
-    const path = longestKnownPath(toNodePath(at), local)
+    const path = longestKnownPath(nodePath(at), local)
     if (!path) return
 
     const locations: vscode.Location[] = []
@@ -349,8 +352,8 @@ class TokenReferenceProvider implements vscode.ReferenceProvider {
       base: Array<string | number> = [],
     ) => {
       for (const t of indexTokens(parseTokens(text)).values()) {
-        // Whole-$value aliases and references nested in composite sub-values.
-        if (collectReferences(t.value).includes(path)) {
+        // In its $value or a mode's, whole or nested in a composite.
+        if (referencesOf(t).includes(path)) {
           const r = memberRange(doc, [...base, ...t.path])
           if (r) locations.push(new vscode.Location(doc.uri, r.selection))
         }
@@ -359,7 +362,8 @@ class TokenReferenceProvider implements vscode.ReferenceProvider {
 
     if (isTokenDocument(document)) scan(document)
     // Every token file, not just index winners — same enumeration rename uses.
-    for (const { uri } of await findTokenFiles()) {
+    const reach = await reachOf(document)
+    for (const { uri } of reach.files) {
       if (cancel.isCancellationRequested) return
       if (uri.toString() === document.uri.toString()) continue
       try {
@@ -369,7 +373,7 @@ class TokenReferenceProvider implements vscode.ReferenceProvider {
       }
     }
     // Tokens written inline in a resolver: never a token file, so not above.
-    for (const { uri } of await findResolverFiles()) {
+    for (const { uri } of reach.resolvers) {
       if (cancel.isCancellationRequested) return
       try {
         const doc = await vscode.workspace.openTextDocument(uri)
@@ -378,6 +382,7 @@ class TokenReferenceProvider implements vscode.ReferenceProvider {
         /* skip */
       }
     }
+    if (!reach.code) return locations
     // Exported code: `--color-brand-primary`, `colorBrandPrimary`, … matched
     // against the same keys hover and go-to-definition use there.
     const keys = new Set([
@@ -528,8 +533,8 @@ function referenceStrings(node: Node | undefined, out: Node[] = []): Node[] {
 }
 
 /**
- * `= #0055ff` after each `{reference}` in a `$value`: the value it finally
- * resolves to, local first then the active set's workspace index, as hover
+ * `= #0055ff` after each `{reference}` in a `$value`, or in a mode's value:
+ * what it finally resolves to in that mode, local first then the active set's workspace index, as hover
  * resolves it. An unresolved reference gets nothing; the Problems panel
  * already reports it. The tooltip is the hover card, built only for the hint
  * you point at.
@@ -539,7 +544,7 @@ class TokenInlayHintsProvider implements vscode.InlayHintsProvider {
   readonly onDidChangeInlayHints = this.changed.event
   private readonly tooltips = new WeakMap<
     vscode.InlayHint,
-    () => vscode.MarkdownString
+    () => Promise<vscode.Hover>
   >()
 
   refresh(): void {
@@ -587,12 +592,18 @@ class TokenInlayHintsProvider implements vscode.InlayHintsProvider {
         ? new Map([...local].filter(([key]) => scope(key)))
         : local
       const lookup = (key: string) => live.get(key) ?? ws.get(key)?.token
-      for (const token of local.values()) {
-        const valueNode = findNodeAtLocation(root, [...token.path, "$value"])
+      const values = [...local.values()].flatMap(token =>
+        tokenValues(token).map(value => ({ token, ...value })),
+      )
+      for (const { token, mode, path } of values) {
+        // A token written as `$ref` alone has no value node, and no `{reference}`.
+        const valueNode = path.length
+          ? findNodeAtLocation(root, [...token.path, ...path])
+          : undefined
         for (const node of referenceStrings(valueNode)) {
           const at = fragment.offset + node.offset + node.length
           if (at < start || at > end) continue
-          const resolved = resolveValue(node.value, lookup)
+          const resolved = resolveValue(node.value, modeLookup(lookup, mode))
           if (isReference(resolved)) continue // dangling or a cycle
           const key = referenceTarget(node.value)!
           const target = lookup(key)!
@@ -606,17 +617,15 @@ class TokenInlayHintsProvider implements vscode.InlayHintsProvider {
           )
           hint.paddingLeft = true
           const definedIn = live.has(key) ? undefined : ws.get(key)?.uri
-          this.tooltips.set(
-            hint,
-            () =>
-              buildTokenHover(
-                target,
-                live,
-                ws,
-                document.uri,
-                undefined,
-                definedIn,
-              ).contents[0] as vscode.MarkdownString,
+          this.tooltips.set(hint, () =>
+            buildTokenHover(
+              target,
+              live,
+              ws,
+              document.uri,
+              undefined,
+              definedIn,
+            ),
           )
           hints.push(hint)
         }
@@ -625,9 +634,9 @@ class TokenInlayHintsProvider implements vscode.InlayHintsProvider {
     return hints
   }
 
-  resolveInlayHint(hint: vscode.InlayHint): vscode.InlayHint {
-    const tooltip = this.tooltips.get(hint)
-    if (tooltip) hint.tooltip = tooltip()
+  async resolveInlayHint(hint: vscode.InlayHint): Promise<vscode.InlayHint> {
+    const hover = await this.tooltips.get(hint)?.()
+    if (hover) hint.tooltip = hover.contents[0] as vscode.MarkdownString
     return hint
   }
 }

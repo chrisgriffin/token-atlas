@@ -28,6 +28,9 @@ const ALLOWED = [
   /^media\/map\.svg$/,
   // `icon`: the Marketplace listing image (PNG; the Marketplace rejects SVG).
   /^media\/icon\.png$/,
+  // `contributes.walkthroughs`: the first-run guide's pictures and the example it opens.
+  /^media\/walkthrough\/[a-z]+-(dark|light)\.png$/,
+  /^examples\/02-tiered\/tokens\.json$/,
   // `contributes.jsonValidation`: completion and checks in token-atlas.lint.json.
   /^schemas\/token-atlas\.lint\.schema\.json$/,
   // Built by `npm run build` and `build:production`, which CI runs after the tests — so these are
@@ -75,6 +78,20 @@ describe("packaged .vsix contents", () => {
   it("ships none of the screenshots the README embeds", () => {
     expect(README_IMAGES.length).toBeGreaterThanOrEqual(2)
     expect(files.filter(f => README_IMAGES.includes(f))).toEqual([])
+  })
+
+  it("ships the first-run guide's pictures and the example it opens (#174)", () => {
+    const { contributes } = JSON.parse(
+      readFileSync(join(ROOT, "package.json"), "utf8"),
+    )
+    const pictures = (
+      contributes.walkthroughs as Array<{
+        steps: Array<{ media: { image: Record<string, string> } }>
+      }>
+    ).flatMap(w => w.steps.flatMap(s => Object.values(s.media.image)))
+    expect(files).toEqual(
+      expect.arrayContaining([...pictures, "examples/02-tiered/tokens.json"]),
+    )
   })
 
   it("ships nothing but the extension itself", () => {

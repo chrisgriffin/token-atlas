@@ -10,7 +10,7 @@ export const DEFAULT_SETTINGS: EditorSettings = {
   defaultColorSpace: "srgb",
   defaultDimensionUnit: "px",
   contrastTarget: "AA",
-  modeView: "single",
+  modeView: "sideBySide",
 }
 
 let current: EditorSettings = DEFAULT_SETTINGS

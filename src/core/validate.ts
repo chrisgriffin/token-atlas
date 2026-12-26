@@ -10,6 +10,7 @@
  *    inside composite sub-values (e.g. a shadow's `color`), and an alias
  *    chain that ends at one
  *  - reference cycles, through whole-value aliases or composite sub-values
+ *  - both of those in each value a token writes per mode (inlineModes.ts)
  *  - `$ref` JSON Pointers that are malformed, point into another file, or
  *    name a property the target token does not have
  *  - `$extends` that is malformed, names nothing, names a token, or is part
@@ -41,9 +42,11 @@ import {
   indexTokens,
   pointersIn,
   referencesReach,
+  resolveValue,
   scopedLookup,
   type Lookup,
 } from "./resolve"
+import { inlineModes, modeLookup, tokenValues } from "./inlineModes"
 
 /** Characters a token or group name may not hold (§5.1.1). */
 export const ILLEGAL_NAME = /[{}.]/
@@ -76,6 +79,7 @@ export function validate(
           message: unknown,
         })
     }
+    checkModes(token, lookup, issues)
     if (token.isAlias) {
       if (token.reference && !has(token.reference)) {
         issues.push({
@@ -93,13 +97,8 @@ export function validate(
       continue
     }
 
-    // A `$ref` left in the resolved value did not resolve. One whose token is
-    // missing is the dangling reference below; the rest are reported here.
-    const pending = pointersIn(token.resolvedValue ?? token.value).filter(p => {
-      const target = parsePointer(p)
-      return !target || has(target.key)
-    })
-    for (const p of pending) {
+    const resolved = token.resolvedValue ?? token.value
+    for (const p of pendingPointers(resolved, lookup)) {
       issues.push({
         severity: "error",
         path: token.path,
@@ -151,6 +150,43 @@ export function validate(
 }
 
 /**
+ * The references in each value `token` writes per mode: each must exist, and
+ * must resolve as that mode sees every token on the way. Reported on the
+ * mode's own key, since `$value` may be fine.
+ */
+function checkModes(
+  token: TokenNode,
+  lookup: Lookup,
+  issues: ValidationIssue[],
+): void {
+  for (const { mode, value, path } of inlineModes(token)) {
+    const themed = modeLookup(lookup, mode)
+    const report = (message: string) =>
+      issues.push({
+        severity: "error",
+        path: [...token.path, ...path],
+        message: `Mode "${mode}": ${message}`,
+      })
+    const resolved = resolveValue(value, themed)
+    for (const p of pendingPointers(resolved, lookup)) report(pointerIssue(p))
+    // A whole-value alias is stuck only when the alias itself did not
+    // resolve, as on `$value`: a dangling reference inside its target's
+    // value is the target's own finding, not a cycle here.
+    const whole = isReference(value)
+    const stuck = whole
+      ? resolved === value
+      : collectReferences(resolved).length > 0
+    for (const ref of new Set(collectReferences(value))) {
+      if (!lookup(ref)) report(`Unresolved reference: {${ref}}`)
+      else if (whole) {
+        if (stuck) report(chainIssue(ref, themed))
+      } else if (stuck && referencesReach(themed, ref, token.path.join(".")))
+        report(`Reference cycle detected through {${ref}}`)
+    }
+  }
+}
+
+/**
  * Why the alias chain from `start` does not resolve: the token at its end
  * that does not exist, or else a cycle.
  */
@@ -188,6 +224,17 @@ function checkGroupTypes(group: GroupNode, issues: ValidationIssue[]): void {
     if (child.kind === "group" && !child.inheritedFrom)
       checkGroupTypes(child, issues)
   }
+}
+
+/**
+ * The `$ref` pointers left in a resolved value, which did not resolve, less
+ * those whose token is missing: they are reported as dangling references.
+ */
+function pendingPointers(resolved: unknown, lookup: Lookup): string[] {
+  return pointersIn(resolved).filter(p => {
+    const target = parsePointer(p)
+    return !target || lookup(target.key) !== undefined
+  })
 }
 
 function pointerIssue(pointer: string): string {
@@ -580,11 +627,11 @@ export interface TokenReference {
 }
 
 /**
- * Every reference a token in `model` makes: a whole-`$value` alias, or one
- * nested in a composite, spelled `{curly}` or as a `$ref` pointer (reported
- * at its `$ref` string), with its direct target looked up this document
- * first (within `localScope`), then `external`. The one walker the
- * deprecation readers and the delete prompt share (spec 019).
+ * Every reference a token in `model` makes, in its `$value` or a mode's: a
+ * whole-value alias, or one nested in a composite, spelled `{curly}` or as a
+ * `$ref` pointer (reported at its `$ref` string), with its direct target
+ * looked up this document first (within `localScope`), then `external`. The
+ * one walker the deprecation readers and the delete prompt share (spec 019).
  */
 export function tokenReferences(
   model: TokenDocumentModel,
@@ -614,11 +661,9 @@ export function tokenReferences(
   }
   for (const token of indexTokens(model).values()) {
     // An inherited copy has no key in this document; its origin reports the use.
-    if (!token.inheritedFrom)
-      walk(
-        token.value,
-        token.valueFromRef ? token.path : [...token.path, "$value"],
-      )
+    if (token.inheritedFrom) continue
+    for (const { value, path } of tokenValues(token))
+      walk(value, [...token.path, ...path])
   }
   return out
 }

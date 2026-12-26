@@ -38,7 +38,8 @@ export function InlineCell({
   const close = (input: HTMLElement) => {
     closed.current = true
     setEditing(false)
-    input.closest<HTMLElement>(".table-wrap")?.focus()
+    // In place: the wrapper's own box may be scrolled out of view sideways.
+    input.closest<HTMLElement>(".table-wrap")?.focus({ preventScroll: true })
   }
 
   if (!editing) {

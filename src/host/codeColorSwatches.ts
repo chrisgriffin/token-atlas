@@ -1,6 +1,5 @@
 /**
- * A color swatch before each use of a color token in CSS, Sass, Less, JS and
- * TS (`var(--color-brand-primary)`, `$color-brand-primary`,
+ * A color swatch before each use of a color token in code (`var(--color-brand-primary)`, `$color-brand-primary`,
  * `tokens.color.brand.primary`), in the color the token resolves to in the
  * active set. Matching is core/exportNames.ts `tokenUsages`, the same matcher
  * hover uses, so a swatch appears exactly where a hover names a color token.
@@ -13,7 +12,7 @@
 import * as vscode from "vscode"
 import { tokenUsages } from "../core"
 import { toHex } from "../core/color"
-import { LANGUAGES } from "./exportFeatures"
+import { codeLanguage } from "./exportFeatures"
 import {
   buildWorkspaceIndex,
   onDidInvalidateWorkspaceIndex,
@@ -52,7 +51,8 @@ export function registerCodeColorSwatches(
 
   const refresh = async (editor: vscode.TextEditor) => {
     const { document } = editor
-    if (!LANGUAGES.includes(document.languageId)) return
+    const language = codeLanguage(document)
+    if (!language) return
     const ws = enabled() ? await buildWorkspaceIndex() : undefined
     const colorOf = (key: string) => {
       const token = ws?.get(key)?.token
@@ -62,20 +62,17 @@ export function registerCodeColorSwatches(
     }
     const found =
       ws && ws.size > 0
-        ? tokenUsages(
-            document.getText(),
-            ws.keys(),
-            colorOf,
-            document.languageId,
-          ).map(u => ({
-            range: new vscode.Range(
-              u.line,
-              u.character,
-              u.line,
-              u.character + u.length,
-            ),
-            color: u.value,
-          }))
+        ? tokenUsages(document.getText(), ws.keys(), colorOf, language).map(
+            u => ({
+              range: new vscode.Range(
+                u.line,
+                u.character,
+                u.line,
+                u.character + u.length,
+              ),
+              color: u.value,
+            }),
+          )
         : []
     editor.setDecorations(
       swatch,
@@ -111,7 +108,7 @@ export function registerCodeColorSwatches(
     { dispose: () => timers.forEach(clearTimeout) },
     vscode.window.onDidChangeVisibleTextEditors(refreshAll),
     vscode.workspace.onDidChangeTextDocument(e => {
-      if (LANGUAGES.includes(e.document.languageId)) schedule(e.document)
+      if (codeLanguage(e.document)) schedule(e.document)
     }),
     vscode.workspace.onDidCloseTextDocument(doc =>
       applied.delete(doc.uri.toString()),
