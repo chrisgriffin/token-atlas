@@ -2,6 +2,69 @@
 
 All notable changes to Token Atlas are documented here.
 
+## [1.2.0](https://github.com/chrisgriffin/token-atlas/compare/v1.1.2...v1.2.0) (2026-12-25)
+
+### Features
+
+* a first-run guide that works on a practice token file ([ddcbdd8](https://github.com/chrisgriffin/token-atlas/commit/ddcbdd87c6fb29f3f05f93cd9abf35e721e9544b))
+* change several rows of the table in one step ([6142ed2](https://github.com/chrisgriffin/token-atlas/commit/6142ed21ce04b42864ff90d74bf71af7369596d1))
+* draw only the rows on screen in the visual editor ([c3ed9d9](https://github.com/chrisgriffin/token-atlas/commit/c3ed9d9e431a0b13a1afb6fa34831eedd8271e64))
+* keep the Name column in view while the table scrolls sideways ([4f811b3](https://github.com/chrisgriffin/token-atlas/commit/4f811b3a224f33534dd26eba0abf4fdcc308c4fe))
+* list the extension as Token Atlas: Design Tokens ([55129f4](https://github.com/chrisgriffin/token-atlas/commit/55129f4c9058ca8193e81f197b0418788a0138e6))
+* list the extension as Token Atlas: Visual Design Token Editor ([0d445dd](https://github.com/chrisgriffin/token-atlas/commit/0d445ddbbf737cb880b4ac5947a2a6aa87586c83))
+* rename a token from the command line, on the code F2 runs ([4160de3](https://github.com/chrisgriffin/token-atlas/commit/4160de3efe61d8ebcd6f2f8411a1110417168661))
+* resolve tokens from npm packages, and read exported names in HTML, Vue, Svelte and Astro ([037082e](https://github.com/chrisgriffin/token-atlas/commit/037082e7588a40825ed95bc0d72b8a676ab57f3d))
+* show every theme's value in the hover and as table columns ([fbc077c](https://github.com/chrisgriffin/token-atlas/commit/fbc077ca279ef5ecc34c5b9e5650f04fa9fed1a6))
+
+### Bug Fixes
+
+* a per-mode alias is stuck only when the alias itself does not resolve ([ebd0264](https://github.com/chrisgriffin/token-atlas/commit/ebd026455b83fc5a6b50a895eccd716036692250))
+* a resolver's themes reach an installed package's tokens ([bfc5c05](https://github.com/chrisgriffin/token-atlas/commit/bfc5c05c220c1ed902d58f93633d67d2d5bc4022))
+* check contrast pairs and color ramps in every theme ([f616b63](https://github.com/chrisgriffin/token-atlas/commit/f616b63c23b34634a2cb459f267b0f56e843238e))
+* check each step off when it is done, and never open over the guide ([27fbdfe](https://github.com/chrisgriffin/token-atlas/commit/27fbdfe33cc8e88f74293d1dd34f36699866b357))
+* compare a resolver source with the names in its own folder ([6d3acf7](https://github.com/chrisgriffin/token-atlas/commit/6d3acf70bd37c1da0b5dafdadb626113e949e01e))
+* completion shows the value a reference has in this file ([2973175](https://github.com/chrisgriffin/token-atlas/commit/2973175f2ae55458c5cbfd29dcdb664ea14f0f55))
+* drop a tier only when a shipped tier builds on it ([69f50c0](https://github.com/chrisgriffin/token-atlas/commit/69f50c06eae1d4621be4f3b11c9dcf99deebdc1b))
+* judge each side of a pair in the theme the other is in ([53cdd49](https://github.com/chrisgriffin/token-atlas/commit/53cdd49f7e124c6343ac4d5f7b46d8c81cdb0c77))
+* keep a reason written while the bulk deprecate prompts are open ([22c72cb](https://github.com/chrisgriffin/token-atlas/commit/22c72cb25f19777c1a78e17cf88e49befc447ef7))
+* keep a run over inherited rows, and change 2,000 rows without a wait ([a4833f0](https://github.com/chrisgriffin/token-atlas/commit/a4833f0d5f7f3a585124a967c4762ad81ba33732))
+* keep the example copy out of the workspace whichever folder holds it ([52ea76a](https://github.com/chrisgriffin/token-atlas/commit/52ea76a6219097f30ef9eb16639cead649373d71))
+* keep the focus ring, the panel and the scroll position right beside pinned names ([f960df6](https://github.com/chrisgriffin/token-atlas/commit/f960df62f591c662c7bb16aa583f09ff7a4fed18))
+* keep the rename out of every install, and look for packages in one walk the folder's exclude bounds ([a4e704a](https://github.com/chrisgriffin/token-atlas/commit/a4e704a11d3b42989fb4651ee730d342738b9337))
+* let --file pick one resolver with --all, read it from where the command runs, and take an empty settings file ([af6c1e5](https://github.com/chrisgriffin/token-atlas/commit/af6c1e5c6e3150badc2bf36a3c6839431937373f))
+* lint an unlisted file's own tokens first, and a lone agreeing context ([65cbb4c](https://github.com/chrisgriffin/token-atlas/commit/65cbb4c01fd00c01e14035261ebbe0032f55dbb7))
+* notice an install in any folder Node looks in, and read a package as its project does ([7d3e00f](https://github.com/chrisgriffin/token-atlas/commit/7d3e00fc8bedc2e2ca8af652f8f01969e0d44cbb))
+* read an empty settings file without a const enum, and hold the read-only test to the file's mode ([88eaccd](https://github.com/chrisgriffin/token-atlas/commit/88eaccd9a3fcc348111de54d82dfcdb9d0ccfeff))
+* read every theme where the file, the scope and the editor say it is ([80f11a4](https://github.com/chrisgriffin/token-atlas/commit/80f11a47fe573d30d79bee88ecd871c6503712c8))
+* read files saved with a byte order mark, and catch names in another letter case ([6afeaa3](https://github.com/chrisgriffin/token-atlas/commit/6afeaa306b90a176a6a093522c2d0d6aa34093d4))
+* read references in per-mode values ([0efe261](https://github.com/chrisgriffin/token-atlas/commit/0efe26113c9242b910ea52979a7920426596cd61))
+* **release:** publish to Open VSX by trusted publishing only ([4acd49b](https://github.com/chrisgriffin/token-atlas/commit/4acd49bde481a1e5289c848805b1e649b017b28e))
+* resize Name from its clamped width when the view is too narrow for the floor ([2bb626d](https://github.com/chrisgriffin/token-atlas/commit/2bb626d4806896dae4cda8110a886cbea65630e5))
+* resolve inherited and cross-file tokens in their own scope ([4ea9d4f](https://github.com/chrisgriffin/token-atlas/commit/4ea9d4fb60c121a75a67125b4b34cf13471f4627))
+* resolve tokens across files in the workspace index ([4508c9e](https://github.com/chrisgriffin/token-atlas/commit/4508c9eed4db60c3bcf627095e7081cf0ce32a8c))
+
+### Documentation
+
+* **editor:** say a lower mode's edit reaches the modes built on it ([c4f6863](https://github.com/chrisgriffin/token-atlas/commit/c4f68638a51154793cd8fc4eb393531110bf8191))
+* keep CLAUDE.md's lines under the length CI allows ([0df2cd3](https://github.com/chrisgriffin/token-atlas/commit/0df2cd33db471a67332cccc6cfae05870cafd3da))
+* say an edit changes one mode, wherever its value lives ([9f8b549](https://github.com/chrisgriffin/token-atlas/commit/9f8b54946bed7959bf41c0e91c12f965b3432209))
+* **spec:** a command renames a token outside the editor ([e687370](https://github.com/chrisgriffin/token-atlas/commit/e687370fcc88eb2f7cd22e86d98df3cd7341000e))
+* **spec:** a first-run guide ([3da168a](https://github.com/chrisgriffin/token-atlas/commit/3da168a8a92d45fb1026dab58729cbd1c066b98f))
+* **spec:** bulk edit in the table ([5fb600b](https://github.com/chrisgriffin/token-atlas/commit/5fb600b3d17089f4e501bde712b55c722ce93217))
+* **spec:** draw only the rows on screen ([820e19e](https://github.com/chrisgriffin/token-atlas/commit/820e19e4a04d3fb7a070da9a5b7bb03f2ea73829))
+* **spec:** every theme's value at once ([7de8e77](https://github.com/chrisgriffin/token-atlas/commit/7de8e77fa8961551b610c9b927516ecc6abe0249))
+* **spec:** keep the Name column in view while the table scrolls sideways ([037f7c7](https://github.com/chrisgriffin/token-atlas/commit/037f7c7641e9798440d05b66f251c421f47a9694))
+* **spec:** list the extension as Token Atlas: Design Tokens ([0607d81](https://github.com/chrisgriffin/token-atlas/commit/0607d81dcc66ba8029773a08c68bdc4b11c26706))
+* **spec:** name the test for each edge case ([c863c31](https://github.com/chrisgriffin/token-atlas/commit/c863c31651a7c90c4325286b208b9272ff59cd88))
+* **spec:** tick the tasks ([8c91c2d](https://github.com/chrisgriffin/token-atlas/commit/8c91c2dc840ce2ec9b694d0570d756e49d1d0f15))
+* **spec:** tokens from npm packages, and exported names in markup ([dd4c066](https://github.com/chrisgriffin/token-atlas/commit/dd4c06632f10b850997f67fc6048423a1939f29f))
+* **spec:** write down the visual editor's design decisions ([a3a2ce4](https://github.com/chrisgriffin/token-atlas/commit/a3a2ce41b2013c3a4c7b09dd8018584e72803476))
+* write down the visual editor's design decisions ([5058973](https://github.com/chrisgriffin/token-atlas/commit/5058973523189b32b1373f4ef33ff9910daf8fb1))
+
+### Code Refactoring
+
+* simplify how lint picks and words its themes ([fa86e73](https://github.com/chrisgriffin/token-atlas/commit/fa86e73bbeba49fda19943189459f0c442ff5d9c))
+
 ## [1.1.2](https://github.com/chrisgriffin/token-atlas/compare/v1.1.1...v1.1.2) (2026-12-14)
 
 ### Bug Fixes
