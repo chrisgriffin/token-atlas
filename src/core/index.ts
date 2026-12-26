@@ -131,6 +131,7 @@ export {
   type LegacyFix,
 } from "./legacy"
 export {
+  combineEdits,
   computeSetEdits,
   computeModeEdits,
   setTokenProperty,

@@ -15,6 +15,8 @@ import { Glyph } from "./Glyph"
 import { parseInline } from "../lib/inline"
 import { reorderSiblings } from "../lib/reorder"
 import { findGroup } from "../lib/groups"
+import { all, extend, NONE, toggle, type Picked } from "../lib/picked"
+import { scopeOf, sectionsOf } from "../lib/sections"
 import { rowWindow } from "../lib/rowWindow"
 import { useBand, useRowHeights } from "../lib/useBand"
 import { InlineCell } from "./InlineCell"
@@ -25,6 +27,7 @@ import { tokenIn } from "../../core/inlineModes"
 import { isReference, referenceTarget } from "../../core/parse"
 import { deprecation } from "../../core/validate"
 import {
+  Check,
   ChevronDown,
   ErrorIcon,
   Grip,
@@ -104,6 +107,9 @@ interface TableProps {
   onColumnWidths?: (widths: ColumnWidths) => void
   /** A mode file's modes: one value column per shown context. */
   modes?: TableModes
+  /** The rows picked for a bulk edit (spec 177). */
+  picked?: Picked
+  onPick?: (picked: Picked) => void
 }
 
 /** The contexts to show, of a mode file's modes (`Modes`), and where an edit
@@ -162,23 +168,16 @@ function modeToken(
   }
 }
 
-/** A token row; `group` is its parent's path below the scope, empty for the
- *  scope's own tokens. */
-type Row = { node: TokenNode; key: string; group: string[] }
-
-/** A group's rows, and the heading over them unless it is the scope itself. */
-interface Section {
-  group: string[]
-  rows: Row[]
-  heading: boolean
-  /** Its first row's place in the whole table, from 1. */
-  index: number
-}
-
-/** True when a mouse event started inside an inline-editable cell, so row
- *  handlers (select, open panel) leave the edit alone. */
+/** True when a mouse event started inside an inline-editable cell or the
+ *  row's checkbox, so a double click there does not open the panel. */
 const inEditableCell = (e: MouseEvent) =>
-  !!(e.target as HTMLElement).closest(".cell, input.inline")
+  !!(e.target as HTMLElement).closest(".cell, input.inline, .pick")
+
+/** Cmd, Ctrl or Shift held: a click that picks the row instead of editing it.
+ *  In a text box, or the alias picker, the keys keep their usual meaning. */
+const picks = (e: MouseEvent) =>
+  (e.metaKey || e.ctrlKey || e.shiftKey) &&
+  !(e.target as HTMLElement).closest("input.inline, .pick, .alias-popover")
 
 /** A click on a cell's empty space edits it, as a click on its text does.
  *  A control inside the cell keeps its own click; the focusable table
@@ -207,6 +206,8 @@ export function Table({
   columnWidths = {},
   onColumnWidths = () => {},
   modes,
+  picked = NONE,
+  onPick = () => {},
 }: TableProps) {
   const [focusKey, setFocusKey] = useState<string | null>(null)
   const [drag, setDrag] = useState<Drag | null>(null)
@@ -302,40 +303,8 @@ export function Table({
     [aliases, modes],
   )
 
-  // A scoped group that has since been renamed or deleted falls back to the document.
-  const scopeRoot = useMemo(
-    () => (scopePath.length ? (findGroup(root, scopePath) ?? root) : root),
-    [root, scopePath],
-  )
-
-  // The panel does the navigating, so the table never nests: every token
-  // under the scope, one section per group, as Figma's variables table does.
-  // A group's own tokens come before its subgroups, so each section's rows
-  // are contiguous siblings and a row shows only the name you edit. A group
-  // with nothing in it gets an empty section, or it could not be seen or
-  // opened at all.
-  const sections = useMemo(() => {
-    const out: Section[] = []
-    // The column header is the table's first row to a screen reader.
-    let index = 2
-    const walk = (group: GroupNode, prefix: string[]) => {
-      const rows: Row[] = []
-      for (const child of group.children) {
-        if (child.kind !== "token") continue
-        const key = child.path.join(".")
-        if (q && !key.toLowerCase().includes(q)) continue
-        rows.push({ node: child, key, group: prefix })
-      }
-      if (rows.length || (!q && prefix.length && !group.children.length)) {
-        out.push({ group: prefix, rows, index, heading: prefix.length > 0 })
-        index += Number(prefix.length > 0) + rows.length
-      }
-      for (const child of group.children)
-        if (child.kind === "group") walk(child, [...prefix, child.name])
-    }
-    walk(scopeRoot, [])
-    return out
-  }, [scopeRoot, q])
+  const scopeRoot = useMemo(() => scopeOf(root, scopePath), [root, scopePath])
+  const sections = useMemo(() => sectionsOf(scopeRoot, q), [scopeRoot, q])
   const rows = useMemo(() => sections.flatMap(s => s.rows), [sections])
   const places = useMemo(
     () =>
@@ -382,6 +351,23 @@ export function Table({
     return () => observer.disconnect()
   }, [empty])
 
+  const order = useMemo(() => rows.map(r => r.key), [rows])
+  // An inherited token has no key in this file, so no bulk edit takes one.
+  const own = useMemo(
+    () => new Set(rows.flatMap(r => (r.node.inheritedFrom ? [] : [r.key]))),
+    [rows],
+  )
+  const extendTo = (key: string) =>
+    onPick(extend(picked, order, k => own.has(k), currentKey, key))
+  /** Picks a row, or with Shift every row from the current one to it, and
+   *  makes it the current row. */
+  const pickRow = (node: TokenNode, key: string, run: boolean) => {
+    if (run) extendTo(key)
+    else if (own.has(key)) onPick(toggle(picked, key))
+    setFocusKey(key)
+    onSelect(node.path)
+  }
+
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const i = rows.findIndex(r => r.key === currentKey)
     const row = i >= 0 ? rows[i] : undefined
@@ -415,8 +401,20 @@ export function Table({
       if (!next) return
       setFocusKey(next.key)
       onSelect(next.node.path)
+      if (e.shiftKey) extendTo(next.key)
     }
     switch (e.key) {
+      case " ":
+        // On a control, Space is that control's.
+        if (e.target !== e.currentTarget || !row) return
+        pickRow(row.node, row.key, false)
+        break
+      case "a":
+        if (!e.metaKey && !e.ctrlKey) return
+        // Let past, VS Code selects the page's text as well.
+        e.stopPropagation()
+        onPick(all(picked, [...own]))
+        break
       case "ArrowDown":
         move(i + 1)
         break
@@ -508,7 +506,7 @@ export function Table({
   return (
     <div
       ref={wrapRef}
-      className="table-wrap"
+      className={`table-wrap${picked.keys.size ? " picking" : ""}`}
       tabIndex={0}
       onKeyDown={onKeyDown}
       onPointerDownCapture={() => (byKey.current = false)}
@@ -671,6 +669,8 @@ export function Table({
                     token={node}
                     active={selectedKey === key}
                     focused={focusKey === key}
+                    picked={picked.keys.has(key)}
+                    onPick={run => pickRow(node, key, run)}
                     issues={issues.get(key)}
                     showType={showType}
                     showDescription={showDescription}
@@ -767,6 +767,8 @@ function TokenRow({
   rowIndex,
   active,
   focused,
+  picked,
+  onPick,
   issues,
   showType,
   showDescription,
@@ -783,6 +785,9 @@ function TokenRow({
   rowIndex: number
   active: boolean
   focused: boolean
+  picked: boolean
+  /** Picks this row; `run` takes in every row up to it. */
+  onPick: (run: boolean) => void
   issues?: ValidationIssue[]
   showType: boolean
   showDescription: boolean
@@ -798,11 +803,23 @@ function TokenRow({
   const type = token.resolvedType ?? token.type
   return (
     <tr
-      className={`token${active ? " active" : ""}${focused ? " focused" : ""}${extraClass}`}
+      className={`token${active ? " active" : ""}${focused ? " focused" : ""}${picked ? " picked" : ""}${extraClass}`}
       {...rowProps}
       data-key={token.path.join(".")}
       aria-rowindex={rowIndex}
       data-vscode-context={rowContext(token)}
+      onMouseDown={e => {
+        if (!picks(e)) return
+        // Focus would start the edit; the table takes it, for the arrow keys.
+        e.preventDefault()
+        e.currentTarget.closest<HTMLElement>(".table-wrap")!.focus()
+      }}
+      onClickCapture={e => {
+        if (!picks(e)) return
+        e.preventDefault()
+        e.stopPropagation()
+        onPick(e.shiftKey)
+      }}
       onClick={e => {
         // Focus first: moving focus blurs the table wrapper, which clears the
         // row's focus, and onClick then sets it again.
@@ -810,7 +827,7 @@ function TokenRow({
         onClick()
       }}
       onDoubleClick={e => {
-        if (!inEditableCell(e)) onOpen()
+        if (!inEditableCell(e) && !picks(e)) onOpen()
       }}
     >
       <td>
@@ -822,6 +839,25 @@ function TokenRow({
           >
             <Grip />
           </span>
+          {token.inheritedFrom ? (
+            <span className="pick-gap" />
+          ) : (
+            <button
+              className="pick"
+              role="checkbox"
+              aria-checked={picked}
+              aria-label={`Select ${token.name}`}
+              tabIndex={active ? 0 : -1}
+              onClick={e => {
+                e.stopPropagation()
+                // The table's keys go by the current row, not by the box.
+                e.currentTarget.closest<HTMLElement>(".table-wrap")!.focus()
+                onPick(e.shiftKey)
+              }}
+            >
+              <Check />
+            </button>
+          )}
           <InlineCell
             grow
             text={token.name}

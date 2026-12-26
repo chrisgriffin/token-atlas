@@ -25,13 +25,11 @@ export type WebviewToHost =
       /** A replacement token to name in the reason (`""` takes it out); the host writes it. */
       replacement?: string
     }
-  | {
-      type: "setType"
-      path: string[]
-      tokenType: TokenType | undefined
-      /** Written as `$value` after the type, in the same handler. */
-      starterValue?: unknown
-    }
+  | ({ type: "setType" } & TypeChange)
+  /** The three bulk edits (spec 177), each one undo step. */
+  | { type: "setTypes"; changes: TypeChange[] }
+  | { type: "deprecateNodes"; paths: string[][] }
+  | { type: "deleteNodes"; paths: string[][] }
   | { type: "addToken"; parentPath: string[]; name: string }
   | { type: "addGroup"; parentPath: string[]; name: string }
   | { type: "deleteNode"; path: string[] }
@@ -53,6 +51,14 @@ export type WebviewToHost =
   | { type: "setModeView"; view: ModeView }
   /** Open a Referenced by entry in another file (spec 83). */
   | { type: "openReference"; reference: TokenReference }
+
+/** A new `$type` for one node; `undefined` takes its own out. */
+export interface TypeChange {
+  path: string[]
+  tokenType: TokenType | undefined
+  /** Written as `$value` with the type, in the same undo step. */
+  starterValue?: unknown
+}
 
 /** One place Find All References found a token used (spec 83). */
 export interface TokenReference {
@@ -106,6 +112,8 @@ export interface EditorSettings {
   contrastTarget: ContrastTarget
   /** One mode at a time, or every mode side by side. */
   modeView: ModeView
+  /** Whether the table offers to deprecate; unset is off. */
+  deprecationWorkflow?: boolean
 }
 
 interface State {

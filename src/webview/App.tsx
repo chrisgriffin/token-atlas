@@ -21,13 +21,17 @@ import {
   setSelectedPathState,
 } from "./vscodeApi"
 import { nodePath } from "../core/parse"
-import { setSettings } from "./lib/settings"
+import { setSettings, settings } from "./lib/settings"
 import { modeLabel, Table, type TableModes } from "./components/Table"
 import { Detail } from "./components/Detail"
 import { GroupDetail } from "./components/GroupDetail"
 import { Issues } from "./components/Issues"
 import { Braces, Close, ModeColumns, ModeSingle } from "./icons"
 import { listGroups } from "./lib/groups"
+import { keep, NONE } from "./lib/picked"
+import { scopeOf, sectionsOf } from "./lib/sections"
+import { starterFor } from "./lib/defaults"
+import { SelectionBar } from "./components/SelectionBar"
 
 const PANEL_DEFAULT = 440
 export const PANEL_MIN = 300
@@ -55,6 +59,8 @@ export function App() {
   const selectedRef = useRef(selectedPath)
   selectedRef.current = selectedPath
   const [panelOpen, setPanelOpen] = useState(false)
+  // The rows picked for a bulk edit, beside the one row the panel shows.
+  const [picked, setPicked] = useState(NONE)
   const [query, setQuery] = useState("")
   const [scope, setScope] = useState("")
   const [error, setError] = useState<string | null>(null)
@@ -153,9 +159,31 @@ export function App() {
     () => (model ? flattenTokens(model.root) : []),
     [model],
   )
+  // A row that is gone, or inherited now, is no longer picked.
+  useEffect(() => {
+    const own = new Set(
+      allTokens.filter(t => !t.inheritedFrom).map(t => t.path.join(".")),
+    )
+    setPicked(was => keep(was, key => own.has(key)))
+  }, [allTokens])
   const groups = useMemo(() => (model ? listGroups(model.root) : []), [model])
   const scopeExists = groups.some(g => g.key === scope)
   const activeScope = scopeExists ? scope : ""
+  const scopePath = useMemo(
+    () => (activeScope ? activeScope.split(".") : []),
+    [activeScope],
+  )
+  // What a bulk edit covers: the picked rows on show, not those a filter hides.
+  const pickedTokens = useMemo(() => {
+    if (!model || !picked.keys.size) return []
+    return sectionsOf(
+      scopeOf(model.root, scopePath),
+      query.trim().toLowerCase(),
+    )
+      .flatMap(s => s.rows)
+      .filter(r => picked.keys.has(r.key))
+      .map(r => r.node)
+  }, [model, picked, scopePath, query])
   const aliasCandidates = useMemo(
     () => [...allTokens, ...externalTokens],
     [allTokens, externalTokens],
@@ -267,7 +295,9 @@ export function App() {
       // group heading adds its own section and path (spec 022).
       data-vscode-context={JSON.stringify({ uri })}
       onKeyDown={e => {
-        if (e.key === "Escape" && panelOpen) setPanelOpen(false)
+        if (e.key !== "Escape") return
+        if (panelOpen) setPanelOpen(false)
+        else setPicked(NONE)
       }}
     >
       <div className="toolbar">
@@ -375,7 +405,7 @@ export function App() {
             root={model.root}
             aliasCandidates={aliasCandidates}
             query={query}
-            scopePath={activeScope ? activeScope.split(".") : []}
+            scopePath={scopePath}
             selectedKey={selectedPath?.join(".") ?? null}
             issues={issuesByPath}
             onSelect={setSelectedPath}
@@ -395,6 +425,8 @@ export function App() {
               post({ type: "setColumnWidths", widths })
             }}
             modes={tableModes}
+            picked={picked}
+            onPick={setPicked}
           />
         </main>
         {panelOpen && selected && (
@@ -504,6 +536,38 @@ export function App() {
         )}
       </div>
 
+      {pickedTokens.length > 0 && (
+        <SelectionBar
+          tokens={pickedTokens}
+          onChangeType={tokenType =>
+            post({
+              type: "setTypes",
+              changes: pickedTokens
+                .filter(
+                  t => tokenType !== (t.typeIsInherited ? undefined : t.type),
+                )
+                .map(t => ({
+                  path: t.path,
+                  tokenType,
+                  starterValue: starterFor(t, tokenType),
+                })),
+            })
+          }
+          onDeprecate={
+            settings().deprecationWorkflow
+              ? tokens =>
+                  post({
+                    type: "deprecateNodes",
+                    paths: tokens.map(t => t.path),
+                  })
+              : undefined
+          }
+          onDelete={() =>
+            post({ type: "deleteNodes", paths: pickedTokens.map(t => t.path) })
+          }
+          onClear={() => setPicked(NONE)}
+        />
+      )}
       <Issues validation={validation} onSelect={path => open(nodePath(path))} />
     </div>
   )

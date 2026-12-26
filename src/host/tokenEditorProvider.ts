@@ -10,6 +10,7 @@
 import * as path from "node:path"
 import * as vscode from "vscode"
 import {
+  combineEdits,
   computeAddEdits,
   contextValues,
   indexTokens,
@@ -40,11 +41,17 @@ import type {
   HostToWebview,
   Modes,
   ModeView,
+  TypeChange,
   WebviewToHost,
 } from "../shared/protocol"
 import type { ContrastTarget } from "../core/color"
 import { openInVisualEditor } from "./defaultEditor"
-import { mayDelete } from "./deprecate"
+import {
+  deprecateAll,
+  deprecationWorkflow,
+  mayDelete,
+  mayDeleteAll,
+} from "./deprecate"
 import {
   activeResolution,
   externalIndexFor,
@@ -310,24 +317,8 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
           await this.materialize(document, msg.path)
           await this.applyEdits(
             document,
-            computeSetEdits(
-              document.getText(),
-              msg.path,
-              "$type",
-              msg.tokenType,
-            ),
+            combineEdits(document.getText(), typeSteps(msg)),
           )
-          if (msg.starterValue !== undefined) {
-            await this.applyEdits(
-              document,
-              computeSetEdits(
-                document.getText(),
-                msg.path,
-                "$value",
-                msg.starterValue,
-              ),
-            )
-          }
           break
         case "setDeprecated":
           await this.materialize(document, msg.path)
@@ -376,6 +367,31 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
           )
             post({ type: "deleted", path: msg.path })
           break
+        case "setTypes": {
+          const text = document.getText()
+          const steps = inFile(text, msg.changes).flatMap(typeSteps)
+          await this.applyEdits(document, combineEdits(text, steps))
+          break
+        }
+        case "deprecateNodes":
+          await deprecateAll(document, msg.paths)
+          break
+        case "deleteNodes": {
+          if (!(await mayDeleteAll(document, msg.paths))) break
+          const text = document.getText()
+          const going = inFile(
+            text,
+            msg.paths.map(path => ({ path })),
+          )
+          const steps = going.map(
+            ({ path }) =>
+              (was: string) =>
+                computeDeleteEdits(was, path),
+          )
+          if (await this.applyEdits(document, combineEdits(text, steps)))
+            for (const { path } of going) post({ type: "deleted", path })
+          break
+        }
         case "renameNode":
           // Key + every reference to it, in this file and across the workspace,
           // keeping the old name as an alias when the workflow is on.
@@ -733,6 +749,21 @@ function makeNonce(): string {
   return text
 }
 
+/** The bulk edits' targets that are tokens of `text`: not one that has gone
+ *  since the click, nor one a group inherits (spec 177). */
+function inFile<T extends { path: string[] }>(text: string, targets: T[]): T[] {
+  const tokens = indexTokens(parseTokens(text))
+  return targets.filter(({ path }) => tokens.has(path.join(".")))
+}
+
+/** A type change as edits to make in turn: `$type`, then a starting value. */
+const typeSteps = ({ path, tokenType, starterValue }: TypeChange) => [
+  (text: string) => computeSetEdits(text, path, "$type", tokenType),
+  ...(starterValue === undefined
+    ? []
+    : [(text: string) => computeSetEdits(text, path, "$value", starterValue)]),
+]
+
 /** Resource-scoped settings for the visual editor. Defaults here must match
  *  `contributes.configuration` in package.json. */
 function editorSettings(uri: vscode.Uri): EditorSettings {
@@ -743,5 +774,6 @@ function editorSettings(uri: vscode.Uri): EditorSettings {
     defaultDimensionUnit: cfg.get<"px" | "rem">("defaultDimensionUnit") ?? "px",
     contrastTarget: cfg.get<ContrastTarget>("contrastTarget") ?? "AA",
     modeView: cfg.get<ModeView>("modeView") ?? "sideBySide",
+    deprecationWorkflow: deprecationWorkflow(),
   }
 }
