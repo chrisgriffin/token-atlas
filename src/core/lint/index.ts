@@ -93,8 +93,10 @@ const inThemes = (found: readonly string[], all: readonly Theme[]): string =>
 /** `items` under the key `of` gives each, in the order first met. */
 function groupBy<T>(items: readonly T[], of: (item: T) => string) {
   const groups = new Map<string, T[]>()
-  for (const item of items)
-    groups.set(of(item), [...(groups.get(of(item)) ?? []), item])
+  for (const item of items) {
+    const key = of(item)
+    groups.set(key, [...(groups.get(key) ?? []), item])
+  }
   return groups
 }
 
@@ -319,11 +321,11 @@ function contrastRule(
       ? `WCAG ${named.label} (${min}:1)`
       : `the target ${min}:1`
     const ratios = groupBy(low, v => `${v.ratio}:1`)
-    const ordered = low.map(v => v.ratio!).sort((a, b) => a - b)
+    const values = low.map(v => v.ratio!)
     // Every theme fails: the range says it, where a list would name them all.
     const has =
       ratios.size > 1 && low.length === themes.length
-        ? `${ordered[0]}:1 to ${ordered.at(-1)}:1${where(low)}`
+        ? `${Math.min(...values)}:1 to ${Math.max(...values)}:1${where(low)}`
         : [...ratios].map(([ratio, some]) => ratio + where(some)).join(", ")
     emit(
       token.path,

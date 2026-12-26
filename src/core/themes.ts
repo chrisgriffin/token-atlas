@@ -131,7 +131,7 @@ export function themesAcross(
     if (reading === undefined || more.length) continue
     if (!kept.some(s => s.readings.has(reading))) kept.push(set)
   }
-  if (!kept.some(s => s.readings.size > 1) && kept.length < 2)
+  if (new Set(kept.flatMap(s => [...s.readings])).size < 2)
     return [{ name: "", at: token => tokenIn(token, undefined, lookup) }]
   return kept.flatMap(({ title, themes }) =>
     themes.map(({ name, at }) => ({
