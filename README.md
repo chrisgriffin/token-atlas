@@ -23,7 +23,9 @@ Every [release](https://github.com/chrisgriffin/token-atlas/releases) also carri
 3. Start typing `{` inside a `$value` to get completion for every token path in the workspace.
 4. Right-click a token file and choose _Reopen Editor With… → Token Editor_ to see the same file as a table.
 
-Want something to poke at first? Clone this repo and open [`examples/`](examples/). Each folder is a different token architecture, from one flat file to multi-brand and resolver setups, with a note on what to try.
+Want something to poke at first? Run _Token Atlas: Open Example Token File_ from the Command Palette. It opens a practice copy, kept outside your workspace. The guide on VS Code's Welcome page, _Get Started with Token Atlas_, walks through it in four steps: open the example, hover a reference, rename a token, open the table.
+
+For more, clone this repo and open [`examples/`](examples/). Each folder is a different token architecture, from one flat file to multi-brand and resolver setups, with a note on what to try.
 
 ## What you get
 

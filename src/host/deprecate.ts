@@ -53,14 +53,14 @@ import { TokenEditorProvider } from "./tokenEditorProvider"
 import {
   TOKEN_SELECTOR,
   buildWorkspaceIndex,
-  findResolverFiles,
-  findTokenFiles,
   isResolverDocument,
   isTokenDocument,
   keyRange,
+  reachOf,
   localScopeFor,
   rowTarget,
   type IndexedToken,
+  type Reach,
 } from "./workspaceIndex"
 
 /** Whether the deprecation workflow is on: `tokenAtlas.deprecationWorkflow`, off by default. */
@@ -157,7 +157,7 @@ function deprecatedInIndex(
 }
 
 /**
- * Every remaining use of the deprecated token `key` across the workspace: each
+ * Every remaining use of the deprecated token `key` of `document`: each
  * `{reference}` or `$ref` to it in a token file or a resolver's inline tokens,
  * and each use of its exported name in code. Read from
  * the workspace's files rather than its open editors, so a file nobody has
@@ -165,14 +165,18 @@ function deprecatedInIndex(
  * comment mentions it; neither is a use. The list and the removal guard both
  * count with this, so they cannot disagree about "unused".
  */
-async function deprecatedUses(key: string): Promise<vscode.Location[]> {
+async function deprecatedUses(
+  document: vscode.TextDocument,
+  key: string,
+): Promise<vscode.Location[]> {
   const ws = await buildWorkspaceIndex()
-  const out = await fileUses(doc =>
+  const reach = await reachOf(document)
+  const out = await fileUses(reach, doc =>
     usesIn(doc, ws, deprecatedReferences).filter(
       ({ ref }) => ref.reference === key,
     ),
   )
-  if (!deprecatedInIndex(ws, key)) return out
+  if (!reach.code || !deprecatedInIndex(ws, key)) return out
   return [...out, ...(await codeUses(ws, key))]
 }
 
@@ -189,7 +193,8 @@ async function tokenUses(
 ): Promise<vscode.Location[]> {
   const ws = await buildWorkspaceIndex()
   const self = document.uri.toString()
-  const out = await fileUses(doc =>
+  const reach = await reachOf(document)
+  const out = await fileUses(reach, doc =>
     usesIn(doc, ws, tokenReferences).filter(
       ({ ref, fragment }) =>
         ref.reference === key &&
@@ -197,16 +202,16 @@ async function tokenUses(
           !indexTokens(parseTokens(fragment.text)).has(key)),
     ),
   )
-  return [...out, ...(await codeUses(ws, key))]
+  return reach.code ? [...out, ...(await codeUses(ws, key))] : out
 }
 
-/** The locations `pick` finds in every token file and resolver, read from the workspace's files. */
+/** The locations `pick` finds in the token files and resolvers of `reach`, read from the workspace's files. */
 async function fileUses(
+  { files, resolvers }: Reach,
   pick: (doc: vscode.TextDocument) => Array<{ range: vscode.Range }>,
 ): Promise<vscode.Location[]> {
   const out: vscode.Location[] = []
-  const files = [...(await findTokenFiles()), ...(await findResolverFiles())]
-  for (const { uri } of files) {
+  for (const { uri } of [...files, ...resolvers]) {
     let doc: vscode.TextDocument
     try {
       doc = await vscode.workspace.openTextDocument(uri)
@@ -351,7 +356,7 @@ async function mayRemove(
   const key = path.join(".")
   const token = indexTokens(parseTokens(text)).get(key)
   if (!token || !deprecation(token)) return true
-  const uses = (await deprecatedUses(key)).length
+  const uses = (await deprecatedUses(document, key)).length
   if (!uses) return true
   return confirmRemoval(
     `"${key}" is deprecated and still has ${uses} ${uses === 1 ? "use" : "uses"}. Remove it anyway?`,
@@ -492,7 +497,7 @@ async function findUses(uri?: unknown, path?: unknown) {
     void vscode.window.showInformationMessage(`"${key}" is not deprecated.`)
     return []
   }
-  const uses = await deprecatedUses(key)
+  const uses = await deprecatedUses(target.document, key)
   if (!uses.length) {
     void vscode.window.showInformationMessage(
       `"${key}" has no remaining uses: it can be removed.`,

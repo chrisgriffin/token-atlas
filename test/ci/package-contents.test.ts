@@ -28,6 +28,9 @@ const ALLOWED = [
   /^media\/map\.svg$/,
   // `icon`: the Marketplace listing image (PNG; the Marketplace rejects SVG).
   /^media\/icon\.png$/,
+  // `contributes.walkthroughs`: the first-run guide's pictures and the example it opens.
+  /^media\/walkthrough\/[a-z]+-(dark|light)\.png$/,
+  /^examples\/02-tiered\/tokens\.json$/,
   // `contributes.jsonValidation`: completion and checks in token-atlas.lint.json.
   /^schemas\/token-atlas\.lint\.schema\.json$/,
   // Built by `npm run build` and `build:production`, which CI runs after the tests — so these are

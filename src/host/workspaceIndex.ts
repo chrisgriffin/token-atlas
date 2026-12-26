@@ -348,6 +348,31 @@ export async function findResolverFiles(): Promise<
   return (await scanned()).resolvers
 }
 
+/** What an edit or a search covers: token files, resolvers, and code when `code`. */
+export interface Reach {
+  files: Array<{ uri: vscode.Uri }>
+  resolvers: Array<{ uri: vscode.Uri }>
+  code: boolean
+}
+
+/**
+ * How far a rename, a search or a count that starts in `document` reaches:
+ * the whole workspace, or, for a file outside every workspace folder, that
+ * file. The index never holds such a file, so a reference or a code use in
+ * the workspace with the same name is to another token.
+ */
+export async function reachOf(document: vscode.TextDocument): Promise<Reach> {
+  if (vscode.workspace.getWorkspaceFolder(document.uri))
+    return {
+      files: await findTokenFiles(),
+      resolvers: await findResolverFiles(),
+      code: true,
+    }
+  return isResolverDocument(document)
+    ? { files: [], resolvers: [document], code: false }
+    : { files: [document], resolvers: [], code: false }
+}
+
 /** The token files of the packages `tokenAtlas.packages` names, which no edit to the workspace reaches. */
 export async function findPackageFiles(): Promise<
   Array<{ uri: vscode.Uri; text: string }>

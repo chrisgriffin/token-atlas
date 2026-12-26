@@ -109,6 +109,9 @@ landed in the document),
 identifiers in CSS/Sass/Less/JS/TS, matching via `src/core/exportNames.ts`,
 and an inlay hint with the resolved value after each `var(--token)` in
 CSS/Sass/Less, labelled by `src/core/inlay.ts`),
+`example.ts` (Open Example Token File, which the first-run guide's steps run:
+opens a practice copy of `examples/02-tiered/tokens.json` kept in the
+extension's own storage, as text or as the table),
 `hardcodedValues.ts` (the opt-in `tokenAtlas.hardcodedValues` check: a
 stylesheet literal equal to a token, with a replace quick fix, matching via
 `src/core/hardcoded.ts`),
@@ -135,7 +138,9 @@ a root, expanding into its groups and tokens),
 icons, kept free of `vscode` imports so vitest can check it),
 and `workspaceIndex.ts` (the workspace-wide token index behind cross-file
 completion, go-to-def, references and rename, and the scan that finds resolver
-documents, and `rowTarget`, the row a right-click menu command acts on).
+documents, `reachOf`, how far a rename or a search that starts in a file goes:
+only that file when it is outside every workspace folder; and `rowTarget`, the
+row a right-click menu command acts on).
 
 ---
 

@@ -1,0 +1,222 @@
+/**
+ * The first-run guide's practice file (`src/host/example.ts`, #174): copied
+ * out of the package into the extension's own storage, opened as text or as
+ * the table, and cut off from the workspace: a rename or a search that starts
+ * in a file outside every workspace folder stays in it.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { readFileSync } from "node:fs"
+
+vi.mock("vscode", () => import("./vscode-stub"))
+
+import * as stub from "./vscode-stub"
+import { registerCodeUsageInvalidation } from "../../src/host/codeUsages"
+import {
+  mayDelete,
+  registerDeprecation,
+  setDeletePrompt,
+  setRemovalPrompt,
+} from "../../src/host/deprecate"
+import { registerExample } from "../../src/host/example"
+import { registerLanguageFeatures } from "../../src/host/languageFeatures"
+import { applyRename } from "../../src/host/rename"
+import { TokenEditorProvider } from "../../src/host/tokenEditorProvider"
+import {
+  invalidateWorkspaceIndex,
+  registerIndexInvalidation,
+} from "../../src/host/workspaceIndex"
+
+const SHIPPED = "/ext/examples/02-tiered/tokens.json"
+const COPY = "/storage/token-atlas/example.tokens.json"
+const EXAMPLE = readFileSync("examples/02-tiered/tokens.json", "utf8")
+
+let openWith: Array<unknown[]>
+beforeEach(() => {
+  stub.reset()
+  stub.textEditorsShown.length = 0
+  stub.disk.set(SHIPPED, EXAMPLE)
+  openWith = []
+  const execute = stub.commands.executeCommand
+  vi.spyOn(stub.commands, "executeCommand").mockImplementation(
+    async (id: string, ...args: unknown[]) => {
+      if (id === "vscode.openWith") {
+        openWith.push(args)
+        return undefined
+      }
+      return execute(id, ...args)
+    },
+  )
+  const context = {
+    subscriptions: [],
+    extensionUri: stub.Uri.file("/ext"),
+    globalStorageUri: stub.Uri.file("/storage/token-atlas"),
+  } as never
+  registerIndexInvalidation(context)
+  registerCodeUsageInvalidation(context)
+  registerExample(context)
+  invalidateWorkspaceIndex()
+})
+
+afterEach(() => {
+  TokenEditorProvider.forgetText(stub.Uri.file(COPY) as never)
+  vi.restoreAllMocks()
+})
+
+const open = (view?: unknown) =>
+  stub.commands.executeCommand("tokenAtlas.openExample", view)
+
+describe("opening the example", () => {
+  it("copies the shipped file into the extension's storage and nowhere else", async () => {
+    await open()
+    expect(stub.disk.get(COPY)).toBe(EXAMPLE)
+    expect([...stub.disk.keys()].sort()).toEqual([SHIPPED, COPY].sort())
+  })
+
+  it("opens it as text, whatever the default editor, on the token to rename", async () => {
+    stub.settings.global = { defaultEditor: "visual" }
+    await open()
+    const [{ uri, options }] = stub.textEditorsShown
+    expect(uri.path).toBe(COPY)
+    const { selection, preview } = options as {
+      selection: stub.Range
+      preview: boolean
+    }
+    expect(preview).toBe(false) // the next file opened must not replace it
+    const at = (selection.start as stub.Position).character
+    expect(EXAMPLE.slice(at).startsWith("action")).toBe(true)
+    expect(selection.end).toEqual(selection.start)
+    expect(TokenEditorProvider.prefersText(uri as never)).toBe(true)
+    expect(openWith).toEqual([])
+  })
+
+  it("opens it as the table for the last step", async () => {
+    await open("table")
+    expect(stub.disk.get(COPY)).toBe(EXAMPLE)
+    expect(openWith).toEqual([
+      [stub.Uri.file(COPY), TokenEditorProvider.viewType],
+    ])
+    expect(stub.textEditorsShown).toEqual([])
+  })
+
+  it("opens where the example already is, never on top of the guide", async () => {
+    const uri = stub.Uri.file(COPY)
+    const guide = { viewColumn: 1, tabs: [{ input: undefined }] }
+    const text = { input: new stub.TabInputText(uri), isDirty: false }
+    const table = {
+      input: new stub.TabInputCustom(uri, TokenEditorProvider.viewType),
+    }
+    const groups = [guide, { viewColumn: 2, tabs: [text] as unknown[] }]
+    vi.spyOn(stub.window.tabGroups, "all", "get").mockReturnValue(
+      groups as never,
+    )
+    await open("table")
+    expect(openWith).toEqual([[uri, TokenEditorProvider.viewType, 2]])
+    expect(stub.closedTabs).toEqual([text])
+    groups[1].tabs = [table]
+    await open()
+    expect(stub.textEditorsShown[0].options).toMatchObject({ viewColumn: 2 })
+  })
+
+  it("keeps the changes made in it, the named token renamed included", async () => {
+    const mine = EXAMPLE.replace('"action":', '"cta":')
+    stub.disk.set(COPY, mine)
+    await open()
+    expect(stub.disk.get(COPY)).toBe(mine)
+    expect(stub.textEditorsShown[0].options).toEqual({
+      selection: undefined,
+      preview: false,
+      viewColumn: undefined,
+    })
+  })
+})
+
+describe("a file outside the workspace", () => {
+  const KEY = ["semantic", "color", "action"]
+  const USER = '{"mine":{"$value":"{semantic.color.action}"}}'
+  const CSS = ".a { color: var(--semantic-color-action); }"
+
+  beforeEach(() => {
+    stub.disk.set("/ws/mine.tokens.json", USER)
+    stub.disk.set("/ws/mine.css", CSS)
+  })
+
+  it("is renamed without touching the workspace's references or code (#174)", async () => {
+    const { doc } = stub.openDocument(COPY, EXAMPLE)
+    const apply = vi.spyOn(stub.workspace, "applyEdit")
+    await applyRename(doc as never, KEY, "cta", undefined, false)
+    const { replacements } = apply.mock.calls[0][0]
+    expect(new Set(replacements.map(r => r.uri.path))).toEqual(new Set([COPY]))
+    expect(doc.getText()).toContain('"$value": "{semantic.color.cta}"')
+    expect(doc.getText()).not.toContain("{semantic.color.action}")
+  })
+
+  it("lists only its own references", async () => {
+    registerLanguageFeatures({ subscriptions: [] } as never)
+    const { doc } = stub.openDocument(COPY, EXAMPLE)
+    const found = await references(doc)
+    expect(found).toEqual([COPY])
+  })
+
+  it("lists a resolver's own inline references", async () => {
+    registerLanguageFeatures({ subscriptions: [] } as never)
+    const { doc } = stub.openDocument(
+      "/elsewhere/app.resolver.json",
+      '{"version":"2025.10","resolutionOrder":[{"type":"set","name":"a","sources":[{"semantic":{"color":{"action":{"$type":"number","$value":1}}},"x":{"$value":"{semantic.color.action}"}}]}]}',
+    )
+    expect(await references(doc)).toEqual(["/elsewhere/app.resolver.json"])
+  })
+
+  it("counts only its own uses before a delete", async () => {
+    stub.settings.global = { deprecationWorkflow: true }
+    registerDeprecation({ subscriptions: [] } as never)
+    const asked: string[] = []
+    const restore = setDeletePrompt(async message => {
+      asked.push(message)
+      return undefined
+    })
+    const { doc } = stub.openDocument(COPY, EXAMPLE)
+    expect(await mayDelete(doc as never, KEY)).toBe(false)
+    restore()
+    expect(asked).toEqual([
+      '"semantic.color.action" still has 1 use. Deprecate it instead?',
+    ])
+  })
+
+  it("counts only its own uses before a deprecated token goes", async () => {
+    const asked: string[] = []
+    const restore = setRemovalPrompt(async message => {
+      asked.push(message)
+      return true
+    })
+    stub.disk.set(
+      "/ws/old.tokens.json",
+      '{"semantic":{"color":{"action":{"$type":"number","$value":1,"$deprecated":true}}}}',
+    )
+    invalidateWorkspaceIndex()
+    const { doc } = stub.openDocument(
+      COPY,
+      EXAMPLE.replace('"action": {', '"action": { "$deprecated": true,'),
+    )
+    expect(await mayDelete(doc as never, KEY)).toBe(true)
+    restore()
+    expect(asked).toEqual([
+      '"semantic.color.action" is deprecated and still has 1 use. Remove it anyway?',
+    ])
+  })
+})
+
+/** The files Find References lists for `semantic.color.action` in `doc`. */
+async function references(doc: stub.StubDocument): Promise<string[]> {
+  const { provider } = stub.providers.find(p => p.kind === "references")!
+  const { provideReferences } = provider as {
+    provideReferences(...args: unknown[]): Promise<Array<{ uri: stub.Uri }>>
+  }
+  const at = doc.getText().indexOf('"action"') + 1
+  const found = await provideReferences(
+    doc,
+    new stub.Position(0, at),
+    {},
+    { isCancellationRequested: false },
+  )
+  return found.map(l => l.uri.path)
+}

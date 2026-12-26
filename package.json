@@ -296,6 +296,11 @@
         "icon": "$(symbol-color)"
       },
       {
+        "command": "tokenAtlas.openExample",
+        "title": "Open Example Token File",
+        "category": "Token Atlas"
+      },
+      {
         "command": "tokenAtlas.revealToken",
         "title": "Reveal Token",
         "category": "Token Atlas"
@@ -497,6 +502,77 @@
         }
       ]
     },
+    "walkthroughs": [
+      {
+        "id": "firstRun",
+        "title": "Get Started with Token Atlas",
+        "description": "Open an example token file, hover a reference, rename a token, and see the file as a table.",
+        "steps": [
+          {
+            "id": "openExample",
+            "title": "Open an example token file",
+            "description": "It is a practice copy, kept outside your workspace. Nothing you change in it touches your own files.\n[Open Example](command:toSide:tokenAtlas.openExample)",
+            "media": {
+              "image": {
+                "dark": "media/walkthrough/open-dark.png",
+                "light": "media/walkthrough/open-light.png",
+                "hc": "media/walkthrough/open-dark.png",
+                "hcLight": "media/walkthrough/open-light.png"
+              },
+              "altText": "The example in the text editor, with each reference's value shown beside it"
+            }
+          },
+          {
+            "id": "hoverReference",
+            "title": "Hover a reference",
+            "description": "In the example, point at ``{primitive.color.blue-500}``. The card shows the color it stands for, its hex and OKLCH values, and its contrast on white and black.",
+            "media": {
+              "image": {
+                "dark": "media/walkthrough/hover-dark.png",
+                "light": "media/walkthrough/hover-light.png",
+                "hc": "media/walkthrough/hover-dark.png",
+                "hcLight": "media/walkthrough/hover-light.png"
+              },
+              "altText": "The hover card for a reference to a blue"
+            }
+          },
+          {
+            "id": "renameToken",
+            "title": "Rename a token",
+            "description": "Put the cursor on ``action`` and press F2. Every reference to it changes with it, and one undo takes it all back. In your workspace, that includes your other token files and the code that uses the token.",
+            "media": {
+              "image": {
+                "dark": "media/walkthrough/rename-dark.png",
+                "light": "media/walkthrough/rename-light.png",
+                "hc": "media/walkthrough/rename-dark.png",
+                "hcLight": "media/walkthrough/rename-light.png"
+              },
+              "altText": "The rename box open on the token named action"
+            },
+            "completionEvents": [
+              "onCommand:editor.action.rename"
+            ]
+          },
+          {
+            "id": "openTable",
+            "title": "Open the table",
+            "description": "The same file, with every token in a row you can edit. For one of your own files, use the palette button at the top right of its editor.\n[Open as Table](command:toSide:tokenAtlas.openExample?%5B%22table%22%5D)",
+            "media": {
+              "image": {
+                "dark": "media/walkthrough/table-dark.png",
+                "light": "media/walkthrough/table-light.png",
+                "hc": "media/walkthrough/table-dark.png",
+                "hcLight": "media/walkthrough/table-light.png"
+              },
+              "altText": "The example as a table, with tokens in rows under their groups"
+            },
+            "completionEvents": [
+              "onContext:activeCustomEditorId == tokenAtlas.tokenEditor.any"
+            ]
+          }
+        ]
+      }
+    ],
     "viewsWelcome": [
       {
         "view": "tokenAtlas.tokens",
