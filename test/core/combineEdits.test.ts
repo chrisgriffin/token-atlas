@@ -100,6 +100,58 @@ describe("combineEdits", () => {
     )
   })
 
+  // Each token's edits read its neighbors, so the order they come in counts.
+  const names = ["red", "green", "blue"]
+  const orders = [
+    [0, 1, 2],
+    [0, 2, 1],
+    [1, 0, 2],
+    [1, 2, 0],
+    [2, 0, 1],
+    [2, 1, 0],
+  ].map(order => order.map(i => names[i]))
+  const kinds: Record<string, (name: string) => Step[]> = {
+    delete: name => [del("color", name)],
+    type: name => [retype("number", "color", name)],
+    "type and value": name => [
+      retype("number", "color", name),
+      t => computeSetEdits(t, ["color", name], "$value", 1),
+    ],
+    deprecate: name => [t => computeDeprecateEdits(t, ["color", name], "old")],
+    "value twice": name => [
+      t => computeSetEdits(t, ["color", name], "$description", "a"),
+      t => computeSetEdits(t, ["color", name], "$description", "b"),
+    ],
+  }
+  it.each(Object.keys(kinds))("spells them whatever the order: %s", kind => {
+    for (const order of orders) {
+      const steps = order.flatMap(kinds[kind])
+      expect(applyEdits(TEXT, combineEdits(TEXT, steps)), `${order}`).toBe(
+        oneByOne(TEXT, steps),
+      )
+    }
+  })
+
+  it("reads the text a few times, not once for each token", () => {
+    const tokens = Array.from({ length: 300 }, (_, i) => `t${i}`)
+    const text = JSON.stringify(
+      { a: Object.fromEntries(tokens.map(t => [t, { $value: 1 }])) },
+      null,
+      2,
+    )
+    const read = new Set<string>()
+    const steps = tokens.map(
+      (name): Step =>
+        t => {
+          read.add(t)
+          return computeDeleteEdits(t, ["a", name])
+        },
+    )
+    const edits = combineEdits(text, steps)
+    expect(read.size).toBeLessThan(4)
+    expect(applyEdits(text, edits)).toBe(oneByOne(text, steps))
+  })
+
   it("comes back in order and apart, so it can be one ranged edit set", () => {
     const edits = combineEdits(TEXT, [
       retype("number", "space", "sm"),

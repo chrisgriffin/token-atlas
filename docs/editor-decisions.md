@@ -17,6 +17,7 @@ Design choices already made for the visual editor (`src/webview/`). Keep them wh
 - **The picked rows and the current row are separate.** A plain click or an arrow key moves the current row and leaves the picked ones alone. Shift counts from the current row.
 - **The checkbox shows on hover, on the current row, and on every row once one is picked.** It sits in space the row already had, so names keep their place under the group's heading.
 - **The bar of actions sits under the table.** Above it, every row would move as the first one is picked.
+- **The types are a menu, not a select.** An arrow key on a closed select picks the next option on Windows and Linux, which here would write it to every picked row.
 - **An action covers only the picked rows on show.** The count leaves out a row the filter hides, so what the bar says is what changes.
 - **An inherited token has no checkbox.** It has no key in the file to change.
 - **Each action is one undo step**, and runs the same code as the action on one row.

@@ -200,14 +200,20 @@ async function tokenUses(
   const ws = await buildWorkspaceIndex()
   const wanted = new Set(keys)
   const self = document.uri.toString()
-  const out = await fileUses(doc =>
-    usesIn(doc, ws, tokenReferences).filter(
+  const out = await fileUses(doc => {
+    const own = new Map<Fragment, Map<string, TokenNode>>()
+    const defines = (fragment: Fragment, key: string) => {
+      const tokens =
+        own.get(fragment) ?? indexTokens(parseTokens(fragment.text))
+      own.set(fragment, tokens)
+      return tokens.has(key)
+    }
+    return usesIn(doc, ws, tokenReferences).filter(
       ({ ref, fragment }) =>
         wanted.has(ref.reference) &&
-        (doc.uri.toString() === self ||
-          !indexTokens(parseTokens(fragment.text)).has(ref.reference)),
-    ),
-  )
+        (doc.uri.toString() === self || !defines(fragment, ref.reference)),
+    )
+  })
   return [...out, ...(await codeUses(ws, keys))]
 }
 

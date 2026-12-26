@@ -23,6 +23,7 @@ vi.mock("../../src/webview/vscodeApi", () => ({
 
 import { expandExtends, validate } from "../../src/core"
 import { parseTokens } from "../../src/core/parse"
+import { COMPOSITE_TYPES, PRIMITIVE_TYPES } from "../../src/core/types"
 import { resolveAliases } from "../../src/core/resolve"
 import { App } from "../../src/webview/App"
 import { Table } from "../../src/webview/components/Table"
@@ -182,6 +183,47 @@ describe("picking rows", () => {
     expect(picked()).toEqual(["color.red", "color.green"])
   })
 
+  it("the arrow keys and Space go on from a checkbox just clicked", () => {
+    click(box("color.red")!)
+    expect(document.activeElement).toBe(wrap())
+    press("ArrowDown")
+    press(" ")
+    expect(picked()).toEqual(["color.red", "color.green"])
+  })
+
+  it("a run passes over inherited rows and keeps what it has", () => {
+    click(box("color.old")!)
+    // copy's own token comes first, then the four it inherits.
+    const last = document.querySelectorAll("tr.token").length
+    for (let i = 0; i < last; i++) press("ArrowDown", { shiftKey: true })
+    expect(picked()).toEqual([
+      "color.old",
+      "copy.pink",
+      "size.fresh",
+      "size.sm",
+    ])
+    press("Home", { shiftKey: true })
+    expect(picked()).toEqual([
+      "color.red",
+      "color.green",
+      "color.blue",
+      "color.old",
+    ])
+    click(row("copy.red").querySelector(".cell")!, { shiftKey: true })
+    expect(picked()).toContain("copy.pink")
+    expect(picked()).not.toContain("size.sm")
+  })
+
+  it("a double click that picks does not open the panel", () => {
+    fireEvent.doubleClick(box("color.red")!)
+    fireEvent.doubleClick(row("color.red").querySelector("td")!, {
+      metaKey: true,
+    })
+    expect(document.querySelector(".panel")).toBeNull()
+    fireEvent.doubleClick(row("color.red").querySelector("td")!)
+    expect(document.querySelector(".panel")).not.toBeNull()
+  })
+
   it("Space on a control is the control's own", () => {
     press("ArrowDown")
     const edit = within(row("color.red")).getByRole("button", {
@@ -283,16 +325,85 @@ describe("the bar", () => {
 
   it("Clear selection lets every row go and hands the keys back to the table", () => {
     click(box("color.red")!)
-    fireEvent.click(screen.getByRole("button", { name: "Clear selection" }))
+    const clear = screen.getByRole("button", { name: "Clear selection" })
+    act(() => clear.focus())
+    fireEvent.click(clear)
     expect(picked()).toEqual([])
     expect(bar()).toBeNull()
     expect(document.activeElement).toBe(wrap())
   })
 
-  const changeType = (value: string) =>
-    fireEvent.change(screen.getByRole("combobox", { name: "Change type" }), {
-      target: { value },
-    })
+  it("hands the keys back when its rows go too, and leaves focus elsewhere alone", () => {
+    click(box("size.sm")!)
+    act(() => screen.getByRole("button", { name: "Delete…" }).focus())
+    const { sm: _, ...size } = FILE.size
+    show({ ...FILE, size }, false, "update")
+    expect(bar()).toBeNull()
+    expect(document.activeElement).toBe(wrap())
+    click(box("color.red")!)
+    const filter = screen.getByPlaceholderText("Filter tokens…")
+    act(() => filter.focus())
+    show({ color: { $type: "color" } }, false, "update")
+    expect(document.activeElement).toBe(filter)
+  })
+
+  it("takes no focus while another editor has it", () => {
+    click(box("size.sm")!)
+    act(() => screen.getByRole("button", { name: "Delete…" }).focus())
+    const has = vi.spyOn(document, "hasFocus").mockReturnValue(false)
+    const { sm: _, ...size } = FILE.size
+    show({ ...FILE, size }, false, "update")
+    has.mockRestore()
+    expect(document.activeElement).toBe(document.body)
+  })
+
+  const typeButton = () => screen.getByRole("button", { name: "Change type…" })
+  const items = () => screen.queryAllByRole("menuitem")
+  const changeType = (name: string) => {
+    fireEvent.click(typeButton())
+    fireEvent.click(screen.getByRole("menuitem", { name }))
+  }
+  const key = (name: string) =>
+    fireEvent.keyDown(document.activeElement!, { key: name })
+
+  it("Change type opens a menu that writes nothing until a type is chosen", () => {
+    click(box("size.sm")!)
+    key("x")
+    fireEvent.click(typeButton())
+    expect(items().map(i => i.textContent)).toEqual([
+      "untyped",
+      ...PRIMITIVE_TYPES,
+      ...COMPOSITE_TYPES,
+    ])
+    expect(document.activeElement).toBe(items()[0])
+    key("ArrowDown")
+    expect(document.activeElement).toBe(items()[1])
+    key("End")
+    key("ArrowDown")
+    expect(document.activeElement).toBe(items()[0])
+    key("ArrowUp")
+    expect(document.activeElement).toBe(items().at(-1))
+    key("Home")
+    key("Enter")
+    expect(document.activeElement).toBe(items()[0])
+    expect(posted()).toEqual([])
+    key("Escape")
+    expect(items()).toEqual([])
+    expect(document.activeElement).toBe(typeButton())
+    expect(picked()).toEqual(["size.sm"])
+    // Shut, its keys are the bar's: Escape lets the rows go.
+    key("Escape")
+    expect(picked()).toEqual([])
+  })
+
+  it("the type menu closes when focus goes elsewhere, and not when it moves inside", () => {
+    click(box("size.sm")!)
+    fireEvent.click(typeButton())
+    act(() => items()[3].focus())
+    expect(items()).not.toEqual([])
+    act(() => wrap().focus())
+    expect(items()).toEqual([])
+  })
 
   it("Change type sends one intent for all, with a starting value for a fresh token", () => {
     for (const key of ["color.red", "size.fresh", "size.sm"]) click(box(key)!)

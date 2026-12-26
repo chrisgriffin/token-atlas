@@ -32,12 +32,22 @@ import {
 
 export type { Edit } from "jsonc-parser"
 
+/** `read` keeping its last answer, for edits that read one text in turn. */
+function kept<T>(read: (text: string) => T): (text: string) => T {
+  let last: { text: string; answer: T } | undefined
+  return text => {
+    if (last?.text !== text) last = { text, answer: read(text) }
+    return last.answer
+  }
+}
+const treeOf = kept(text => parseTree(text))
+
 /**
  * The file's own indentation and line ending: the first indented line says
  * tabs or spaces, the smallest space indent is one level, and any CRLF means
  * CRLF. A file with no indented line gets two spaces.
  */
-function inferFormat(text: string): FormattingOptions {
+const inferFormat = kept((text): FormattingOptions => {
   const indents = text.match(/^[ \t]+(?=\S)/gm) ?? []
   const eol = text.includes("\r\n") ? "\r\n" : "\n"
   if (indents[0]?.startsWith("\t"))
@@ -48,7 +58,7 @@ function inferFormat(text: string): FormattingOptions {
     insertSpaces: true,
     eol,
   }
-}
+})
 
 /** A run of text: where it starts in the original, or nowhere if an edit put it in. */
 interface Piece {
@@ -56,47 +66,83 @@ interface Piece {
   from?: number
 }
 
-/** `pieces` with one edit made, its offset counted in the text they spell. */
-function splice(pieces: Piece[], { offset, length, content }: Edit): Piece[] {
+/** `pieces` with `edits` made, whose offsets count in the text they spell:
+ *  in order, and apart. */
+function splice(pieces: Piece[], edits: Edit[]): Piece[] {
   const out: Piece[] = []
-  const stop = offset + length
-  let start = 0
-  let placed = false
-  for (const piece of pieces) {
-    const { text, from } = piece
-    const head = text.slice(0, Math.max(0, offset - start))
-    const tail = text.slice(Math.max(0, stop - start))
-    start += text.length
-    out.push({ ...piece, text: head })
-    if (!placed && start >= offset) {
-      out.push({ text: content })
-      placed = true
+  let at = 0
+  let i = 0
+  let used = 0
+  const pass = (to: number, keep: boolean) => {
+    while (i < pieces.length && at < to) {
+      const { text, from } = pieces[i]
+      const n = Math.min(text.length - used, to - at)
+      if (keep)
+        out.push({
+          text: text.slice(used, used + n),
+          from: from === undefined ? from : from + used,
+        })
+      at += n
+      used += n
+      if (used === text.length) {
+        i++
+        used = 0
+      }
     }
-    out.push({
-      text: tail,
-      from: from === undefined ? from : from + text.length - tail.length,
-    })
   }
-  return out.filter(p => p.text)
+  for (const { offset, length, content } of edits) {
+    pass(offset, true)
+    if (content) out.push({ text: content })
+    pass(offset + length, false)
+  }
+  pass(Infinity, true)
+  return out
+}
+
+/** Whether two edits to one text might not come out as they would one after
+ *  the other: they overlap, or meet where one of them puts text in. */
+function meet(a: Edit, b: Edit): boolean {
+  const [first, next] = a.offset <= b.offset ? [a, b] : [b, a]
+  const stop = first.offset + first.length
+  return (
+    next.offset < stop ||
+    (next.offset === stop && !!(first.content || next.content)) ||
+    next.offset === first.offset
+  )
 }
 
 /**
- * Several edits as one set, for one undo step (spec 177). Each step reads the
- * text the ones before it left, as if they had been made one at a time, since
- * two on neighboring tokens can both move the comma between them. What comes
- * back is ranged edits against `text` itself that spell the same result and
- * leave every byte the steps left.
+ * Several edits as one set, for one undo step (spec 177). It spells what the
+ * steps would if each read the text the one before it left, which matters to
+ * neighbors: two can move the same comma. What comes back is ranged edits
+ * against `text` itself, and they leave every byte the steps left.
+ *
+ * Each round runs the steps on one text, so it is parsed once, and holds back
+ * those whose edits meet another's for the next: a few rounds, however many
+ * the steps. That holds for steps of one kind, as a bulk edit's are; a delete
+ * beside a comment can lay out the line before it, which another kind of step
+ * may have changed by then.
  */
 export function combineEdits(
   text: string,
   steps: Array<(text: string) => Edit[]>,
 ): Edit[] {
   let pieces: Piece[] = [{ text, from: 0 }]
-  for (const step of steps) {
-    const edits = step(pieces.map(p => p.text).join(""))
-    // From the end, so the offsets before an edit still hold.
-    for (const edit of [...edits].sort((a, b) => b.offset - a.offset))
-      pieces = splice(pieces, edit)
+  while (steps.length) {
+    const now = pieces.map(p => p.text).join("")
+    const seen: Edit[] = []
+    const made: Edit[] = []
+    steps = steps.filter(step => {
+      const edits = step(now)
+      const wait = edits.some(e => seen.some(s => meet(s, e)))
+      seen.push(...edits)
+      if (!wait) made.push(...edits)
+      return wait
+    })
+    pieces = splice(
+      pieces,
+      made.sort((a, b) => a.offset - b.offset),
+    )
   }
   const out: Edit[] = []
   let at = 0
@@ -129,14 +175,22 @@ export function computeSetEdits(
   format: FormattingOptions = inferFormat(text),
 ): Edit[] {
   const path = [...nodePath, property]
-  const root = parseTree(text)
-  const exists =
-    root !== undefined && findNodeAtLocation(root, path) !== undefined
+  const root = treeOf(text)
+  const exists = root && findNodeAtLocation(root, path)
   if (value === undefined)
     return exists ? computeDeleteEdits(text, path, format) : []
   if (!exists && objectAt(text, nodePath)) {
     return computeAddEdits(text, nodePath, property, value, format)
   }
+  // Nothing to lay out in a plain value, so no need for `modify`'s own parse.
+  if (exists && typeof value !== "object")
+    return [
+      {
+        offset: exists.offset,
+        length: exists.length,
+        content: JSON.stringify(value),
+      },
+    ]
   return modify(text, path, value, { formattingOptions: format })
 }
 
@@ -219,7 +273,7 @@ function assertNameFree(
   parentPath: string[],
   name: string,
 ): void {
-  const root = parseTree(text)
+  const root = treeOf(text)
   if (root && findNodeAtLocation(root, [...parentPath, name])) {
     throw new NameTakenError(parentPath, name)
   }
@@ -318,7 +372,7 @@ export function computeDeleteEdits(
 }
 
 function objectAt(text: string, path: string[]): Node | undefined {
-  const root = parseTree(text)
+  const root = treeOf(text)
   const node = root && (path.length ? findNodeAtLocation(root, path) : root)
   return node?.type === "object" ? node : undefined
 }

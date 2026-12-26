@@ -161,10 +161,10 @@ function modeToken(
   }
 }
 
-/** True when a mouse event started inside an inline-editable cell, so row
- *  handlers (select, open panel) leave the edit alone. */
+/** True when a mouse event started inside an inline-editable cell or the
+ *  row's checkbox, so a double click there does not open the panel. */
 const inEditableCell = (e: MouseEvent) =>
-  !!(e.target as HTMLElement).closest(".cell, input.inline")
+  !!(e.target as HTMLElement).closest(".cell, input.inline, .pick")
 
 /** Cmd, Ctrl or Shift held: a click that picks the row instead of editing it.
  *  In a text box, or the alias picker, the keys keep their usual meaning. */
@@ -328,16 +328,19 @@ export function Table({
     return () => observer.disconnect()
   }, [empty])
 
+  const order = useMemo(() => rows.map(r => r.key), [rows])
   // An inherited token has no key in this file, so no bulk edit takes one.
   const own = useMemo(
-    () => rows.filter(r => !r.node.inheritedFrom).map(r => r.key),
+    () => new Set(rows.flatMap(r => (r.node.inheritedFrom ? [] : [r.key]))),
     [rows],
   )
+  const extendTo = (key: string) =>
+    onPick(extend(picked, order, k => own.has(k), currentKey, key))
   /** Picks a row, or with Shift every row from the current one to it, and
    *  makes it the current row. */
   const pickRow = (node: TokenNode, key: string, run: boolean) => {
-    if (node.inheritedFrom) return
-    onPick(run ? extend(picked, own, currentKey, key) : toggle(picked, key))
+    if (run) extendTo(key)
+    else if (own.has(key)) onPick(toggle(picked, key))
     setFocusKey(key)
     onSelect(node.path)
   }
@@ -375,7 +378,7 @@ export function Table({
       if (!next) return
       setFocusKey(next.key)
       onSelect(next.node.path)
-      if (e.shiftKey) onPick(extend(picked, own, currentKey, next.key))
+      if (e.shiftKey) extendTo(next.key)
     }
     switch (e.key) {
       case " ":
@@ -387,7 +390,7 @@ export function Table({
         if (!e.metaKey && !e.ctrlKey) return
         // Let past, VS Code selects the page's text as well.
         e.stopPropagation()
-        onPick(all(picked, own))
+        onPick(all(picked, [...own]))
         break
       case "ArrowDown":
         move(i + 1)
@@ -775,7 +778,7 @@ function TokenRow({
         onClick()
       }}
       onDoubleClick={e => {
-        if (!inEditableCell(e)) onOpen()
+        if (!inEditableCell(e) && !picks(e)) onOpen()
       }}
     >
       <td>
@@ -798,6 +801,8 @@ function TokenRow({
               tabIndex={active ? 0 : -1}
               onClick={e => {
                 e.stopPropagation()
+                // The table's keys go by the current row, not by the box.
+                e.currentTarget.closest<HTMLElement>(".table-wrap")!.focus()
                 onPick(e.shiftKey)
               }}
             >

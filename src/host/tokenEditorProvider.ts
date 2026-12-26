@@ -759,10 +759,9 @@ function inFile<T extends { path: string[] }>(text: string, targets: T[]): T[] {
 /** A type change as edits to make in turn: `$type`, then a starting value. */
 const typeSteps = ({ path, tokenType, starterValue }: TypeChange) => [
   (text: string) => computeSetEdits(text, path, "$type", tokenType),
-  (text: string) =>
-    starterValue === undefined
-      ? []
-      : computeSetEdits(text, path, "$value", starterValue),
+  ...(starterValue === undefined
+    ? []
+    : [(text: string) => computeSetEdits(text, path, "$value", starterValue)]),
 ]
 
 /** Resource-scoped settings for the visual editor. Defaults here must match

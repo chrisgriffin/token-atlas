@@ -565,11 +565,7 @@ export function App() {
           onDelete={() =>
             post({ type: "deleteNodes", paths: pickedTokens.map(t => t.path) })
           }
-          onClear={() => {
-            setPicked(NONE)
-            // The bar goes, so the arrow keys carry on in the table.
-            document.querySelector<HTMLElement>(".table-wrap")!.focus()
-          }}
+          onClear={() => setPicked(NONE)}
         />
       )}
       <Issues validation={validation} onSelect={path => open(nodePath(path))} />

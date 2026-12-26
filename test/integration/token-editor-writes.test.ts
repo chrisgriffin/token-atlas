@@ -342,8 +342,11 @@ describe("Visual editor writes", () => {
       for (const [intent, expected] of steps) {
         const { before, after } = await apply(intent)
         assert.equal(after, expected(before))
-        await vscode.commands.executeCommand("undo")
+        // From a text editor on the same file, which shares its undo steps: the
+        // command finds that one even while the window is not in front.
         const doc = await vscode.workspace.openTextDocument(uri)
+        await vscode.window.showTextDocument(doc)
+        await vscode.commands.executeCommand("undo")
         await waitFor(
           () => doc.getText() === before,
           "one undo to take it back",

@@ -4,7 +4,7 @@ import { findGroup } from "./groups"
 
 /** A token row; `group` is its parent's path below the scope, empty for the
  *  scope's own tokens. */
-export type Row = { node: TokenNode; key: string; group: string[] }
+type Row = { node: TokenNode; key: string; group: string[] }
 
 /** A group's rows, and the heading over them unless it is the scope itself. */
 export interface Section {

@@ -251,6 +251,7 @@ right.
 - `setType { path, tokenType, starterValue? }` · `setDescription { path, description }` · `setDeprecated { path, deprecated, replacement? }`
 - `addToken { parentPath, name }` · `addGroup { parentPath, name }`
 - `deleteNode { path }` · `renameNode { path, newName }`
+- `setTypes { changes[] }` · `deprecateNodes { paths[] }` · `deleteNodes { paths[] }` — a change to several rows at once, each one undo step; each of `changes` is what `setType` carries
 - `moveNode { path, direction }` — the detail panel's move up/down · `reorderNodes { parentPath, order[] }` — the full new order under `parentPath`, from a drag-and-drop
 - `openAsText` — hand the file back to the text editor
 - `openReference { reference }` — open a Referenced by entry in another file: a token file in the Token Editor on that token, a code file as text at the use
@@ -266,7 +267,7 @@ right.
 - `error { message }`
 - `scope { path, select? }` — the Tokens panel picked a group (or a token, via `select`)
 - `renamed { path, newName }` — a rename landed (a `renameNode` intent, or the Rename Without Alias command, from the text editor or a row's menu); a detail panel open on `path` (or inside it) follows the node to its new name
-- `deleted { path }` — a delete landed (a `deleteNode` intent, or the Remove Deprecated Token command, from either editor); a detail panel open on `path` (or inside it) closes
+- `deleted { path }` — a delete landed (a `deleteNode` intent, each token of a `deleteNodes` one, or the Remove Deprecated Token command, from either editor); a detail panel open on `path` (or inside it) closes
 - `references { path, references }` — Find All References from a row's menu: the detail panel opens on `path` with a Referenced by section, each entry a `TokenReference` (`uri`, `file`, `line`, `character`, and in a token file the referencing token's `path` and its resolved `value` and `type`)
 
 There is no `capabilities` handshake and no separate `validation` message —

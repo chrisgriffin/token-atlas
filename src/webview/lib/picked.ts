@@ -29,13 +29,14 @@ export function toggle({ keys }: Picked, key: string): Picked {
 }
 
 /**
- * Every row of `order` from the current one to `to`. While the run's far end
- * is still the current row it is the same run, so it can shrink; a current
- * row anywhere else starts a new one there.
+ * Every row of `order` from the current one to `to` that can be picked. While
+ * the run's far end is still the current row it is the same run, so it can
+ * shrink; a current row anywhere else starts a new one there.
  */
 export function extend(
   was: Picked,
   order: string[],
+  can: (key: string) => boolean,
   current: string | null,
   to: string,
 ): Picked {
@@ -44,7 +45,7 @@ export function extend(
   const anchor = same ? was.anchor! : from
   const base = same ? was.base : was.keys
   const [a, b] = [order.indexOf(anchor), order.indexOf(to)]
-  const run = order.slice(Math.min(a, b), Math.max(a, b) + 1)
+  const run = order.slice(Math.min(a, b), Math.max(a, b) + 1).filter(can)
   return { keys: new Set([...base, ...run]), anchor, end: to, base }
 }
 

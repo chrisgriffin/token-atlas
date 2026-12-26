@@ -561,8 +561,8 @@ export const css = `
     background: var(--vscode-checkbox-background, transparent);
     opacity: 0;
   }
-  /* The whole row height takes the click, not the box alone. */
-  table.tokens .pick::after { content: ""; position: absolute; inset: -8px -4px; }
+  /* The whole row height takes the click, not the box alone; the grip keeps its own. */
+  table.tokens .pick::after { content: ""; position: absolute; inset: -8px -4px -8px 0; }
   table.tokens .pick svg { width: 12px; height: 12px; stroke-width: 2.2; }
   table.tokens tr:hover .pick, table.tokens tr.active .pick, .table-wrap.picking .pick, table.tokens .pick:focus-visible { opacity: 1; }
   table.tokens .pick[aria-checked="true"] {
@@ -702,6 +702,29 @@ export const css = `
   }
   .selection-bar .selection-count { margin-right: 4px; }
   .selection-bar button:disabled { opacity: 0.5; cursor: default; }
+  .type-menu { position: relative; display: inline-flex; }
+  .type-list {
+    position: absolute;
+    bottom: calc(100% + 4px);
+    left: 0;
+    z-index: 10;
+    max-height: 70vh;
+    overflow-y: auto;
+    padding: 4px;
+    border: 1px solid var(--vscode-menu-border, var(--vscode-panel-border));
+    border-radius: 6px;
+    color: var(--vscode-menu-foreground);
+    background: var(--vscode-menu-background);
+    box-shadow: 0 2px 8px var(--vscode-widget-shadow, transparent);
+  }
+  .type-list button { width: 100%; gap: 6px; color: inherit; background: transparent; white-space: nowrap; }
+  .type-list button:hover, .type-list button:focus {
+    outline: 1px solid var(--vscode-menu-selectionBorder, transparent);
+    outline-offset: -1px;
+    color: var(--vscode-menu-selectionForeground);
+    background: var(--vscode-menu-selectionBackground);
+  }
+  .type-list hr { margin: 4px 0; border: 0; border-top: 1px solid var(--vscode-menu-separatorBackground); }
 
   .statusbar {
     border-top: 1px solid var(--vscode-panel-border);
