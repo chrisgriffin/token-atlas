@@ -531,6 +531,21 @@ describe("the visual editor's delete guard", () => {
     )
     expect(colors.doc.getText()).toBe(TOKENS)
   })
+
+  it("#181 the keys return to the table: the removal warning focuses the editor once it closes", async () => {
+    const { colors } = openAll()
+    const focused = vi.fn()
+    const command = stub.commands.registerCommand(
+      "workbench.action.focusActiveEditorGroup",
+      focused,
+    )
+    restores.push(() => command.dispose())
+    // The panel's Delete, then the right-click menu's Remove.
+    await mayDelete(colors.doc as never, ["color", "old"])
+    expect(focused).toHaveBeenCalledTimes(1)
+    await run("removeDeprecatedToken", row(PATH, ["color", "old"]))
+    expect(focused).toHaveBeenCalledTimes(2)
+  })
 })
 
 describe("the replacement quick fix", () => {

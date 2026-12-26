@@ -21,6 +21,7 @@ Design choices already made for the visual editor (`src/webview/`). Keep them wh
 - **The types are a menu, not a select.** An arrow key on a closed select picks the next option on Windows and Linux, which here would write it to every picked row.
 - **An action covers only the picked rows on show.** The count leaves out a row the filter hides, so what the bar says is what changes.
 - **An inherited token has no checkbox.** It has no key in the file to change.
+- **The arrow keys carry on in the table** after a prompt, finished or cancelled, and when the bar or the panel closes with focus in it. Changing the type asks nothing, so focus stays on its button.
 - **Each action is one undo step**, and runs the same code as the action on one row.
 - **No move to another group.** A row alone cannot make one either: it changes the token's path, so every reference and code use has to follow.
 

@@ -30,6 +30,7 @@ import { Braces, Close, ModeColumns, ModeSingle } from "./icons"
 import { listGroups } from "./lib/groups"
 import { keep, NONE } from "./lib/picked"
 import { scopeOf, sectionsOf } from "./lib/sections"
+import { focusTable, useTableFocus } from "./lib/useTableFocus"
 import { starterFor } from "./lib/defaults"
 import { SelectionBar } from "./components/SelectionBar"
 
@@ -59,6 +60,9 @@ export function App() {
   const selectedRef = useRef(selectedPath)
   selectedRef.current = selectedPath
   const [panelOpen, setPanelOpen] = useState(false)
+  // A rename posted and not yet in the file: the panel's token is missing
+  // from the model meanwhile, but the panel has not gone.
+  const [renaming, setRenaming] = useState(false)
   // The rows picked for a bulk edit, beside the one row the panel shows.
   const [picked, setPicked] = useState(NONE)
   const [query, setQuery] = useState("")
@@ -99,6 +103,7 @@ export function App() {
         // column back to the width saved before it.
         if (msg.type === "init") setColumnWidths(msg.columnWidths ?? {})
         pendingNames.current.clear()
+        setRenaming(false)
         setUri(msg.uri)
         setModel(msg.model)
         setValidation(msg.validation)
@@ -133,6 +138,7 @@ export function App() {
         setPanelOpen(true)
       } else if (msg.type === "error") {
         setError(msg.message)
+        setRenaming(false)
       }
     }
     window.addEventListener("message", handler)
@@ -184,6 +190,7 @@ export function App() {
       .filter(r => picked.keys.has(r.key))
       .map(r => r.node)
   }, [model, picked, scopePath, query])
+  useTableFocus(panelOpen && (!!selected || renaming), pickedTokens.length > 0)
   const aliasCandidates = useMemo(
     () => [...allTokens, ...externalTokens],
     [allTokens, externalTokens],
@@ -280,6 +287,7 @@ export function App() {
       return false
     post({ type: "renameNode", path, newName })
     setSelectedPath([...parentPath, newName])
+    setRenaming(true)
     return true
   }
 
@@ -555,16 +563,20 @@ export function App() {
           }
           onDeprecate={
             settings().deprecationWorkflow
-              ? tokens =>
+              ? tokens => {
+                  focusTable()
                   post({
                     type: "deprecateNodes",
                     paths: tokens.map(t => t.path),
                   })
+                }
               : undefined
           }
-          onDelete={() =>
+          onDelete={() => {
+            // The system's own dialog gives focus back to where it was.
+            focusTable()
             post({ type: "deleteNodes", paths: pickedTokens.map(t => t.path) })
-          }
+          }}
           onClear={() => setPicked(NONE)}
         />
       )}

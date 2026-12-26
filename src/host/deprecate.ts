@@ -354,11 +354,7 @@ function applyIn(
 
 /** Asks before removing a token that is still used; replaceable by the integration tests. */
 let confirmRemoval = async (message: string): Promise<boolean> =>
-  (await vscode.window.showWarningMessage(
-    message,
-    { modal: true },
-    "Remove",
-  )) === "Remove"
+  (await TokenEditorProvider.ask(message, ["Remove"])) === "Remove"
 
 /** Not a public API: lets `test/integration/` answer the removal prompt and see its text. */
 export function setRemovalPrompt(
@@ -405,11 +401,7 @@ let askDelete = async (
   message: string,
   buttons: string[] = [INSTEAD, ANYWAY],
 ): Promise<DeleteAnswer> => {
-  const picked = await vscode.window.showWarningMessage(
-    message,
-    { modal: true },
-    ...buttons,
-  )
+  const picked = await TokenEditorProvider.ask(message, buttons, INSTEAD)
   if (picked === INSTEAD) return { action: "deprecate" }
   return picked === undefined ? undefined : { action: "delete" }
 }
@@ -423,6 +415,20 @@ export function setDeletePrompt(
   return () => {
     askDelete = previous
   }
+}
+
+/** How many reason boxes askDeprecation has opened. */
+let reasonBoxes = 0
+
+/**
+ * Run the deprecate flow after the delete prompt's Deprecate instead, then
+ * focus the editor only if it asked nothing: a reason box hands focus back as
+ * it closes, or leaves it where the user moved it, as in the side bar (#181).
+ */
+async function focusUnlessAsked(run: () => Promise<unknown>) {
+  const before = reasonBoxes
+  await run()
+  if (reasonBoxes === before) await TokenEditorProvider.focusEditor()
 }
 
 /**
@@ -447,8 +453,11 @@ export async function mayDelete(
     `"${key}" still has ${uses} ${uses === 1 ? "use" : "uses"}. Deprecate it instead?`,
   )
   if (answer?.action === "delete") return true
-  if (answer?.action === "deprecate")
-    await deprecate(document.uri, path, answer.reason, answer.replacement)
+  if (answer?.action === "deprecate") {
+    await focusUnlessAsked(() =>
+      deprecate(document.uri, path, answer.reason, answer.replacement),
+    )
+  }
   return false
 }
 
@@ -503,8 +512,11 @@ export async function mayDeleteAll(
       (n ? ` ${which} ${n} ${n === 1 ? "use" : "uses"}.` : ""),
     !n ? ["Delete"] : uses.length ? [INSTEAD, ANYWAY] : [ANYWAY],
   )
-  if (answer?.action === "deprecate")
-    await deprecateAll(document, paths, answer.reason, answer.replacement)
+  if (answer?.action === "deprecate") {
+    await focusUnlessAsked(() =>
+      deprecateAll(document, paths, answer.reason, answer.replacement),
+    )
+  }
   return answer?.action === "delete"
 }
 
@@ -576,6 +588,7 @@ async function askDeprecation(
   current = "",
 ): Promise<{ reason: string; replacement: string } | undefined> {
   const what = named([...tokens.keys()])
+  reasonBoxes++
   const reason = await vscode.window.showInputBox({
     title: `Deprecate ${what}`,
     placeHolder: "Deprecation reason (optional)…",
