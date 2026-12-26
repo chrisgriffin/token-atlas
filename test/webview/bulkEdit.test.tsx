@@ -1,5 +1,5 @@
 /**
- * Bulk edit (spec 177): every way of picking rows in the table, which rows can
+ * Bulk edit (#177): every way of picking rows in the table, which rows can
  * be picked, and the bar that changes them.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"

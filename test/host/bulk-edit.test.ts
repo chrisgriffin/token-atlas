@@ -1,5 +1,5 @@
 /**
- * The bulk edits (spec 177) through the visual editor's own handler: each is
+ * The bulk edits (#177) through the visual editor's own handler: each is
  * one `WorkspaceEdit`, which is one undo step, and what the prompts say.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"

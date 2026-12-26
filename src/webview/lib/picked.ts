@@ -1,5 +1,5 @@
 /**
- * The rows picked for a bulk edit (spec 177), apart from the one current row
+ * The rows picked for a bulk edit (#177), apart from the one current row
  * the arrow keys move and the detail panel shows. Rows are named by dotted
  * path. The set may hold rows a filter hides; what acts on it asks for the
  * rows on show.

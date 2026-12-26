@@ -37,7 +37,7 @@ interface DetailProps {
     replacement?: string,
   ) => void
   onChangeType: (type: TokenType | undefined, starterValue?: unknown) => void
-  /** Find All References' answer for this token, when it was asked (spec 83). */
+  /** Find All References' answer for this token, when it was asked (#83). */
   references?: TokenReference[]
   onOpenReference?: (reference: TokenReference) => void
 }
@@ -362,7 +362,7 @@ function AdvancedJson({
 }
 
 /**
- * Find All References in the panel (spec 83): the tokens whose values use
+ * Find All References in the panel (#83): the tokens whose values use
  * this one, each with its value, then its uses in code by file and line.
  */
 function ReferencedBy({

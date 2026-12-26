@@ -355,7 +355,7 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
           break
         case "deleteNode":
           // A deprecated token still in use says how many uses remain first;
-          // with the deprecation workflow on, so does any other (spec 019).
+          // with the deprecation workflow on, so does any other.
           if (!(await mayDelete(document, msg.path))) break
           // The right-click menu deletes from here, not from the panel; a
           // delete that changed nothing leaves the panel on the node.
@@ -497,7 +497,7 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
           webviewPanel.dispose()
           break
         case "openReference": {
-          // A Referenced by entry (spec 83): a token in another token file
+          // A Referenced by entry (#83): a token in another token file
           // opens there in the Token Editor on it, through the Tokens panel's
           // reveal helper (which also folds a clean text tab on that file into
           // it); a use in code opens as text at the use. Caught here, not by
@@ -750,7 +750,7 @@ function makeNonce(): string {
 }
 
 /** The bulk edits' targets that are tokens of `text`: not one that has gone
- *  since the click, nor one a group inherits (spec 177). */
+ *  since the click, nor one a group inherits (#177). */
 function inFile<T extends { path: string[] }>(text: string, targets: T[]): T[] {
   const tokens = indexTokens(parseTokens(text))
   return targets.filter(({ path }) => tokens.has(path.join(".")))

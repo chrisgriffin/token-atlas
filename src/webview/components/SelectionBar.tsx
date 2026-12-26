@@ -8,7 +8,7 @@ import {
 } from "../../core/types"
 import { deprecation } from "../../core/validate"
 
-/** What can be done to the picked rows (spec 177). It sits under the table,
+/** What can be done to the picked rows (#177). It sits under the table,
  *  so no row moves when it comes and goes. */
 export function SelectionBar({
   tokens,
