@@ -538,14 +538,38 @@ export const css = `
   }
   table.tokens .grip {
     display: inline-flex;
-    width: 14px;
+    justify-content: center;
+    width: 10px;
+    margin: 0 -8px;
     height: 16px;
     flex-shrink: 0;
     opacity: 0;
     cursor: grab;
     color: var(--vscode-foreground);
   }
-  table.tokens .grip svg { width: 14px; height: 14px; }
+  table.tokens .grip svg { width: 14px; height: 14px; flex-shrink: 0; }
+  /* The checkbox takes the 14px before the name and the grip sits in the
+     cell's padding, so a name lines up with the heading over it. */
+  table.tokens .pick, table.tokens .pick-gap { width: 14px; height: 14px; flex-shrink: 0; }
+  table.tokens .pick {
+    position: relative;
+    display: inline-flex;
+    padding: 0;
+    border: 1px solid var(--vscode-checkbox-border, currentColor);
+    border-radius: 3px;
+    color: transparent;
+    background: var(--vscode-checkbox-background, transparent);
+    opacity: 0;
+  }
+  /* The whole row height takes the click, not the box alone. */
+  table.tokens .pick::after { content: ""; position: absolute; inset: -8px -4px; }
+  table.tokens .pick svg { width: 12px; height: 12px; stroke-width: 2.2; }
+  table.tokens tr:hover .pick, table.tokens tr.active .pick, .table-wrap.picking .pick, table.tokens .pick:focus-visible { opacity: 1; }
+  table.tokens .pick[aria-checked="true"] {
+    color: var(--vscode-button-foreground);
+    background: var(--vscode-button-background);
+    border-color: var(--vscode-contrastBorder, transparent);
+  }
   table.tokens tr:hover .grip, table.tokens tr.active .grip { opacity: 0.45; }
   table.tokens .grip:hover { opacity: 0.9 !important; }
   table.tokens .grip:active { cursor: grabbing; }
@@ -585,6 +609,10 @@ export const css = `
      than the column. */
   table.tokens .name-cell .cell { flex: 0 0 auto; max-width: 100%; }
   table.tokens .name-cell input.inline { flex: 1; min-width: 0; width: auto; }
+  /* An image, not a color, so it is laid over a cell with a background of its own. */
+  table.tokens tr.token.picked:not(.active) td {
+    background-image: linear-gradient(var(--vscode-list-inactiveSelectionBackground), var(--vscode-list-inactiveSelectionBackground));
+  }
 
   .swatch {
     display: inline-block;
@@ -662,6 +690,18 @@ export const css = `
   .backdrop-switch button.active { opacity: 1; background: var(--vscode-toolbar-activeBackground, var(--vscode-toolbar-hoverBackground)); }
 
   .layer + .layer { border-top: 1px solid var(--vscode-panel-border); padding-top: 10px; margin-top: 10px; }
+
+  .selection-bar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 6px 12px;
+    border-top: 1px solid var(--vscode-panel-border);
+    background: var(--vscode-editorWidget-background);
+  }
+  .selection-bar .selection-count { margin-right: 4px; }
+  .selection-bar button:disabled { opacity: 0.5; cursor: default; }
 
   .statusbar {
     border-top: 1px solid var(--vscode-panel-border);

@@ -331,6 +331,28 @@ export function InheritedPill({ from }: { from: string | undefined }) {
   )
 }
 
+/** Every type a token can have, as a select lists them. */
+export function TypeOptions() {
+  return (
+    <>
+      <optgroup label="Primitive">
+        {PRIMITIVE_TYPES.map(t => (
+          <option key={t} value={t}>
+            {t}
+          </option>
+        ))}
+      </optgroup>
+      <optgroup label="Composite">
+        {COMPOSITE_TYPES.map(t => (
+          <option key={t} value={t}>
+            {t}
+          </option>
+        ))}
+      </optgroup>
+    </>
+  )
+}
+
 /** `$type` picker rendered as a pill. `inherited` names the type a token or
  *  group gets when it declares none: from an ancestor group, or for an alias
  *  from the token it references (`from`). */
@@ -374,20 +396,7 @@ export function TypeSelect({
             ? `${inherited} ${from === "reference" ? "(via alias)" : "(inherited)"}`
             : "untyped"}
         </option>
-        <optgroup label="Primitive">
-          {PRIMITIVE_TYPES.map(t => (
-            <option key={t} value={t}>
-              {t}
-            </option>
-          ))}
-        </optgroup>
-        <optgroup label="Composite">
-          {COMPOSITE_TYPES.map(t => (
-            <option key={t} value={t}>
-              {t}
-            </option>
-          ))}
-        </optgroup>
+        <TypeOptions />
       </select>
     </span>
   )

@@ -11,6 +11,17 @@ Design choices already made for the visual editor (`src/webview/`). Keep them wh
 - **A click anywhere in an editable cell starts the edit.** The text alone is too small a target.
 - **The dropdown arrow in a value cell sits right after the content**, not at the cell's far edge.
 
+## Changing several rows
+
+- **Each row has a checkbox**, because a click in the row's cells starts an edit. Cmd or Ctrl-click and Shift-click pick a row from anywhere on it, and those never start one.
+- **The picked rows and the current row are separate.** A plain click or an arrow key moves the current row and leaves the picked ones alone. Shift counts from the current row.
+- **The checkbox shows on hover, on the current row, and on every row once one is picked.** It sits in space the row already had, so names keep their place under the group's heading.
+- **The bar of actions sits under the table.** Above it, every row would move as the first one is picked.
+- **An action covers only the picked rows on show.** The count leaves out a row the filter hides, so what the bar says is what changes.
+- **An inherited token has no checkbox.** It has no key in the file to change.
+- **Each action is one undo step**, and runs the same code as the action on one row.
+- **No move to another group.** A row alone cannot make one either: it changes the token's path, so every reference and code use has to follow.
+
 ## Values and aliases
 
 - **A color you can edit has a color picker**, wherever it appears: a table cell, the detail panel, or a color inside a shadow, border or gradient.

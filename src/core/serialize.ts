@@ -50,6 +50,72 @@ function inferFormat(text: string): FormattingOptions {
   }
 }
 
+/** A run of text: where it starts in the original, or nowhere if an edit put it in. */
+interface Piece {
+  text: string
+  from?: number
+}
+
+/** `pieces` with one edit made, its offset counted in the text they spell. */
+function splice(pieces: Piece[], { offset, length, content }: Edit): Piece[] {
+  const out: Piece[] = []
+  const stop = offset + length
+  let start = 0
+  let placed = false
+  for (const piece of pieces) {
+    const { text, from } = piece
+    const head = text.slice(0, Math.max(0, offset - start))
+    const tail = text.slice(Math.max(0, stop - start))
+    start += text.length
+    out.push({ ...piece, text: head })
+    if (!placed && start >= offset) {
+      out.push({ text: content })
+      placed = true
+    }
+    out.push({
+      text: tail,
+      from: from === undefined ? from : from + text.length - tail.length,
+    })
+  }
+  return out.filter(p => p.text)
+}
+
+/**
+ * Several edits as one set, for one undo step (spec 177). Each step reads the
+ * text the ones before it left, as if they had been made one at a time, since
+ * two on neighboring tokens can both move the comma between them. What comes
+ * back is ranged edits against `text` itself that spell the same result and
+ * leave every byte the steps left.
+ */
+export function combineEdits(
+  text: string,
+  steps: Array<(text: string) => Edit[]>,
+): Edit[] {
+  let pieces: Piece[] = [{ text, from: 0 }]
+  for (const step of steps) {
+    const edits = step(pieces.map(p => p.text).join(""))
+    // From the end, so the offsets before an edit still hold.
+    for (const edit of [...edits].sort((a, b) => b.offset - a.offset))
+      pieces = splice(pieces, edit)
+  }
+  const out: Edit[] = []
+  let at = 0
+  let content = ""
+  const flush = (to: number) => {
+    if (content || to > at) out.push({ offset: at, length: to - at, content })
+    content = ""
+  }
+  for (const piece of pieces) {
+    if (piece.from === undefined) content += piece.text
+    else {
+      flush(piece.from)
+      at = piece.from + piece.text.length
+    }
+  }
+  flush(text.length)
+  return out
+}
+
 /**
  * Set (or, if `value === undefined`, remove) a `$`-property on a token/group.
  * Adding and removing go through computeAddEdits and computeDeleteEdits, so a

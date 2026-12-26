@@ -28,6 +28,7 @@ import {
 } from "jsonc-parser"
 import {
   aliasCandidates,
+  combineEdits,
   computeDeleteEdits,
   computeDeprecateEdits,
   computeRetargetEdits,
@@ -156,8 +157,14 @@ function deprecatedInIndex(
   return token !== undefined && deprecation(token) !== undefined
 }
 
+/** One place a token is used, and which token. */
+interface Use {
+  key: string
+  location: vscode.Location
+}
+
 /**
- * Every remaining use of the deprecated token `key` across the workspace: each
+ * Every remaining use of the deprecated tokens `keys` across the workspace: each
  * `{reference}` or `$ref` to it in a token file or a resolver's inline tokens,
  * and each use of its exported name in code. Read from
  * the workspace's files rather than its open editors, so a file nobody has
@@ -165,46 +172,52 @@ function deprecatedInIndex(
  * comment mentions it; neither is a use. The list and the removal guard both
  * count with this, so they cannot disagree about "unused".
  */
-async function deprecatedUses(key: string): Promise<vscode.Location[]> {
+async function deprecatedUses(keys: string[]): Promise<Use[]> {
+  if (!keys.length) return []
   const ws = await buildWorkspaceIndex()
+  const wanted = new Set(keys)
   const out = await fileUses(doc =>
-    usesIn(doc, ws, deprecatedReferences).filter(
-      ({ ref }) => ref.reference === key,
+    usesIn(doc, ws, deprecatedReferences).filter(({ ref }) =>
+      wanted.has(ref.reference),
     ),
   )
-  if (!deprecatedInIndex(ws, key)) return out
-  return [...out, ...(await codeUses(ws, key))]
+  const inCode = keys.filter(key => deprecatedInIndex(ws, key))
+  return [...out, ...(await codeUses(ws, inCode))]
 }
 
 /**
- * Every use of the token `key` defined in `document`, deprecated or not: the
+ * Every use of the tokens `keys` defined in `document`, deprecated or not: the
  * delete prompt's count (spec 019). The same readers as deprecatedUses, with
  * every reference rather than only the deprecated ones; a file that defines
- * `key` itself resolves its references to its own token (invariant 4), so
+ * a key itself resolves its references to its own token (invariant 4), so
  * they are not uses of this one.
  */
 async function tokenUses(
   document: vscode.TextDocument,
-  key: string,
-): Promise<vscode.Location[]> {
+  keys: string[],
+): Promise<Use[]> {
+  if (!keys.length) return []
   const ws = await buildWorkspaceIndex()
+  const wanted = new Set(keys)
   const self = document.uri.toString()
   const out = await fileUses(doc =>
     usesIn(doc, ws, tokenReferences).filter(
       ({ ref, fragment }) =>
-        ref.reference === key &&
+        wanted.has(ref.reference) &&
         (doc.uri.toString() === self ||
-          !indexTokens(parseTokens(fragment.text)).has(key)),
+          !indexTokens(parseTokens(fragment.text)).has(ref.reference)),
     ),
   )
-  return [...out, ...(await codeUses(ws, key))]
+  return [...out, ...(await codeUses(ws, keys))]
 }
 
-/** The locations `pick` finds in every token file and resolver, read from the workspace's files. */
+/** The uses `pick` finds in every token file and resolver, read from the workspace's files. */
 async function fileUses(
-  pick: (doc: vscode.TextDocument) => Array<{ range: vscode.Range }>,
-): Promise<vscode.Location[]> {
-  const out: vscode.Location[] = []
+  pick: (
+    doc: vscode.TextDocument,
+  ) => Array<{ ref: { reference: string }; range: vscode.Range }>,
+): Promise<Use[]> {
+  const out: Use[] = []
   const files = [...(await findTokenFiles()), ...(await findResolverFiles())]
   for (const { uri } of files) {
     let doc: vscode.TextDocument
@@ -213,27 +226,34 @@ async function fileUses(
     } catch {
       continue // unreadable file — skip
     }
-    for (const { range } of pick(doc)) out.push(new vscode.Location(uri, range))
+    for (const { ref, range } of pick(doc))
+      out.push({
+        key: ref.reference,
+        location: new vscode.Location(uri, range),
+      })
   }
   return out
 }
 
 /**
- * The uses of `key`'s exported name in code: the files
+ * The uses of each key's exported name in code: the files
  * Find References has a use in, each confirmed by the reader the
  * strike-through uses, which skips comments and declarations.
  */
 async function codeUses(
   ws: Map<string, IndexedToken>,
-  key: string,
-): Promise<vscode.Location[]> {
-  const out: vscode.Location[] = []
+  wanted: string[],
+): Promise<Use[]> {
+  if (!wanted.length) return []
+  const out: Use[] = []
   const keys = [...ws.keys()]
   const byFile = new Map<string, vscode.Uri>()
-  for (const usage of (await codeUsages(keys)).get(key) ?? []) {
+  const usages = await codeUsages(keys)
+  for (const usage of wanted.flatMap(key => usages.get(key) ?? [])) {
     if (!usage.declaration)
       byFile.set(usage.location.uri.toString(), usage.location.uri)
   }
+  const among = new Set(wanted)
   for (const uri of byFile.values()) {
     let doc: vscode.TextDocument
     try {
@@ -241,14 +261,15 @@ async function codeUses(
     } catch {
       continue
     }
-    const pick = (k: string) => (k === key ? true : undefined)
+    const pick = (k: string) => (among.has(k) ? k : undefined)
     for (const u of tokenUsages(doc.getText(), keys, pick, codeLanguage(doc))) {
-      out.push(
-        new vscode.Location(
-          uri,
-          new vscode.Range(u.line, u.character, u.line, u.character + u.length),
-        ),
+      const range = new vscode.Range(
+        u.line,
+        u.character,
+        u.line,
+        u.character + u.length,
       )
+      out.push({ key: u.value, location: new vscode.Location(uri, range) })
     }
   }
   return out
@@ -351,12 +372,15 @@ async function mayRemove(
   const key = path.join(".")
   const token = indexTokens(parseTokens(text)).get(key)
   if (!token || !deprecation(token)) return true
-  const uses = (await deprecatedUses(key)).length
+  const uses = (await deprecatedUses([key])).length
   if (!uses) return true
   return confirmRemoval(
     `"${key}" is deprecated and still has ${uses} ${uses === 1 ? "use" : "uses"}. Remove it anyway?`,
   )
 }
+
+const INSTEAD = "Deprecate instead"
+const ANYWAY = "Delete anyway"
 
 /** The delete prompt's answer: deprecate (with a reason and replacement when given), or delete. */
 export type DeleteAnswer =
@@ -365,20 +389,22 @@ export type DeleteAnswer =
   | undefined
 
 /** Asks before deleting a token that is still used; replaceable by the integration tests. */
-let askDelete = async (message: string): Promise<DeleteAnswer> => {
+let askDelete = async (
+  message: string,
+  buttons: string[] = [INSTEAD, ANYWAY],
+): Promise<DeleteAnswer> => {
   const picked = await vscode.window.showWarningMessage(
     message,
     { modal: true },
-    "Deprecate instead",
-    "Delete anyway",
+    ...buttons,
   )
-  if (picked === "Deprecate instead") return { action: "deprecate" }
-  return picked === "Delete anyway" ? { action: "delete" } : undefined
+  if (picked === INSTEAD) return { action: "deprecate" }
+  return picked === undefined ? undefined : { action: "delete" }
 }
 
 /** Not a public API: lets `test/integration/` answer the delete prompt and see its text. */
 export function setDeletePrompt(
-  prompt: (message: string) => Promise<DeleteAnswer>,
+  prompt: (message: string, buttons?: string[]) => Promise<DeleteAnswer>,
 ): () => void {
   const previous = askDelete
   askDelete = prompt
@@ -403,7 +429,7 @@ export async function mayDelete(
   const key = path.join(".")
   const token = indexTokens(parseTokens(document.getText())).get(key)
   if (!token || deprecation(token)) return true
-  const uses = (await tokenUses(document, key)).length
+  const uses = (await tokenUses(document, [key])).length
   if (!uses) return true
   const answer = await askDelete(
     `"${key}" still has ${uses} ${uses === 1 ? "use" : "uses"}. Deprecate it instead?`,
@@ -412,6 +438,157 @@ export async function mayDelete(
   if (answer?.action === "deprecate")
     await deprecate(document.uri, path, answer.reason, answer.replacement)
   return false
+}
+
+/** The tokens of `document` at `paths`, by key; one that has gone is left out. */
+function tokensAt(document: vscode.TextDocument, paths: string[][]) {
+  const all = indexTokens(parseTokens(document.getText()))
+  return new Map(
+    paths.flatMap(path => {
+      const key = path.join(".")
+      const token = all.get(key)
+      return token ? [[key, token] as const] : []
+    }),
+  )
+}
+
+/** What a prompt calls the tokens it is about: the one by name, or how many. */
+const named = (keys: string[]) =>
+  keys.length === 1 ? keys[0] : `${keys.length} tokens`
+
+/**
+ * Whether deleting the tokens at `paths` from the visual editor's table may go
+ * ahead (spec 177). It always asks, once, with the number going and the uses
+ * mayDelete would name, leaving out a use inside a token that is going too.
+ * Where mayDelete offers to deprecate instead, so does this, for all of them.
+ */
+export async function mayDeleteAll(
+  document: vscode.TextDocument,
+  paths: string[][],
+): Promise<boolean> {
+  const tokens = tokensAt(document, paths)
+  const keys = [...tokens.keys()]
+  if (!keys.length) return false
+  const old = keys.filter(key => deprecation(tokens.get(key)!))
+  const current = keys.filter(key => !old.includes(key))
+  const going = tokenRanges(document, [...tokens.values()])
+  const here = document.uri.toString()
+  const left = ({ location }: Use) =>
+    location.uri.toString() !== here ||
+    !going.some(range => range.contains(location.range.start))
+  const oldUses = (await deprecatedUses(old)).filter(left)
+  const uses = deprecationWorkflow()
+    ? (await tokenUses(document, current)).filter(left)
+    : []
+  const n = oldUses.length + uses.length
+  const used = new Set([...oldUses, ...uses].map(use => use.key)).size
+  const which =
+    keys.length === 1
+      ? "It still has"
+      : `${used} of them still ${used === 1 ? "has" : "have"}`
+  const answer = await askDelete(
+    `Delete ${keys.length === 1 ? `"${keys[0]}"` : named(keys)}?` +
+      (n ? ` ${which} ${n} ${n === 1 ? "use" : "uses"}.` : ""),
+    !n ? ["Delete"] : uses.length ? [INSTEAD, ANYWAY] : [ANYWAY],
+  )
+  if (answer?.action === "deprecate")
+    await deprecateAll(document, paths, answer.reason, answer.replacement)
+  return answer?.action === "delete"
+}
+
+/** Where each of `tokens` is in `document`, its key included. */
+function tokenRanges(document: vscode.TextDocument, tokens: TokenNode[]) {
+  const root = parseTree(document.getText())!
+  return tokens.map(token => {
+    const { offset, length } = findNodeAtLocation(root, token.path)!.parent!
+    return new vscode.Range(
+      document.positionAt(offset),
+      document.positionAt(offset + length),
+    )
+  })
+}
+
+/**
+ * Deprecate every token at `paths` with one reason and one replacement, as one
+ * undo step (spec 177). One already deprecated keeps the reason it has.
+ */
+export async function deprecateAll(
+  document: vscode.TextDocument,
+  paths: string[][],
+  reason?: string,
+  replacement?: string,
+): Promise<boolean> {
+  if (workflowOff()) return false
+  const tokens = new Map(
+    [...tokensAt(document, paths)].filter(([, token]) => !deprecation(token)),
+  )
+  if (!tokens.size) return false
+  const asked =
+    reason === undefined
+      ? await askDeprecation(
+          document,
+          indexTokens(parseTokens(document.getText())),
+          tokens,
+        )
+      : { reason, replacement }
+  if (!asked) return false
+  // The prompts leave the file open to change: only what is still there.
+  const still = [...tokensAt(document, paths)].filter(([key]) =>
+    tokens.has(key),
+  )
+  const edit = new vscode.WorkspaceEdit()
+  applyIn(
+    edit,
+    document,
+    combineEdits(
+      document.getText(),
+      still.map(
+        ([, { path }]) =>
+          text =>
+            computeDeprecateEdits(text, path, asked.reason, asked.replacement),
+      ),
+    ),
+  )
+  return vscode.workspace.applyEdit(edit)
+}
+
+/**
+ * Asks for the reason, then the replacement: one of the tokens every one of
+ * `tokens` could be replaced by, `local` being the tokens beside them.
+ */
+async function askDeprecation(
+  document: vscode.TextDocument,
+  local: Map<string, TokenNode>,
+  tokens: Map<string, TokenNode>,
+  current = "",
+): Promise<{ reason: string; replacement: string } | undefined> {
+  const what = named([...tokens.keys()])
+  const reason = await vscode.window.showInputBox({
+    title: `Deprecate ${what}`,
+    placeHolder: "Deprecation reason (optional)…",
+    // VS Code appends "(Press 'Enter' to confirm or 'Escape' to cancel)" to the prompt.
+    prompt: "Optional. Shown wherever the token is used.",
+    value: current,
+  })
+  if (reason === undefined) return undefined
+  const ws = await buildWorkspaceIndex()
+  const all = new Map([...externalFor(ws, document.uri), ...local])
+  let candidates = [...all.values()]
+  for (const [key, token] of tokens)
+    candidates = aliasCandidates(candidates, key, token.type, all)
+  const items: Array<vscode.QuickPickItem & { key: string }> = [
+    { label: "No replacement", key: "" },
+    ...candidates.map(t => ({
+      label: t.path.join("."),
+      description: t.type,
+      key: t.path.join("."),
+    })),
+  ]
+  const picked = await vscode.window.showQuickPick(items, {
+    title: `Replace ${what} with`,
+    placeHolder: "Replacement token",
+  })
+  return picked && { reason, replacement: picked.key }
 }
 
 /**
@@ -438,39 +615,25 @@ async function deprecate(
   const local = indexTokens(parseTokens(fragment.text))
   const token = local.get(key)!
   const current = typeof token.deprecated === "string" ? token.deprecated : ""
-  let why = typeof reason === "string" ? reason : undefined
-  let next = typeof replacement === "string" ? replacement : undefined
-  if (why === undefined) {
-    why = await vscode.window.showInputBox({
-      title: `Deprecate ${key}`,
-      placeHolder: "Deprecation reason (optional)…",
-      // VS Code appends "(Press 'Enter' to confirm or 'Escape' to cancel)" to the prompt.
-      prompt: "Optional. Shown wherever the token is used.",
-      value: current,
-    })
-    if (why === undefined) return false
-    const ws = await buildWorkspaceIndex()
-    const all = new Map([...externalFor(ws, document.uri), ...local])
-    const items: Array<vscode.QuickPickItem & { key: string }> = [
-      { label: "No replacement", key: "" },
-      ...aliasCandidates(all.values(), key, token.type, all).map(t => ({
-        label: t.path.join("."),
-        description: t.type,
-        key: t.path.join("."),
-      })),
-    ]
-    const picked = await vscode.window.showQuickPick(items, {
-      title: `Replace ${key} with`,
-      placeHolder: "Replacement token",
-    })
-    if (!picked) return false
-    next = picked.key
-  }
+  const asked =
+    typeof reason === "string"
+      ? {
+          reason,
+          replacement:
+            typeof replacement === "string" ? replacement : undefined,
+        }
+      : await askDeprecation(document, local, new Map([[key, token]]), current)
+  if (!asked) return false
   const edit = new vscode.WorkspaceEdit()
   applyIn(
     edit,
     document,
-    computeDeprecateEdits(fragment.text, target.path, why, next),
+    computeDeprecateEdits(
+      fragment.text,
+      target.path,
+      asked.reason,
+      asked.replacement,
+    ),
     fragment.offset,
   )
   return vscode.workspace.applyEdit(edit)
@@ -492,7 +655,7 @@ async function findUses(uri?: unknown, path?: unknown) {
     void vscode.window.showInformationMessage(`"${key}" is not deprecated.`)
     return []
   }
-  const uses = await deprecatedUses(key)
+  const uses = (await deprecatedUses([key])).map(use => use.location)
   if (!uses.length) {
     void vscode.window.showInformationMessage(
       `"${key}" has no remaining uses: it can be removed.`,

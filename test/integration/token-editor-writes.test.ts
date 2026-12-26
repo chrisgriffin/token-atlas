@@ -302,6 +302,60 @@ describe("Visual editor writes", () => {
     })
   })
 
+  it("each bulk edit writes only its own lines, and one undo takes it back", async () => {
+    const steps: Array<[Intent, (text: string) => string]> = [
+      [
+        {
+          type: "setTypes",
+          changes: [
+            { path: ["palette", "ink"], tokenType: "number", starterValue: 1 },
+            { path: ["palette", "stale"], tokenType: "number" },
+          ],
+        },
+        text =>
+          text
+            .replace('"$value":       "#111111"', '"$value":       1')
+            .replace(
+              '"Body text"',
+              '"Body text",\n            "$type": "number"',
+            )
+            .replace('"#ff00ff"', '"#ff00ff",\n            "$type": "number"'),
+      ],
+      [
+        {
+          type: "deleteNodes",
+          paths: [
+            ["palette", "base"],
+            ["palette", "accent"],
+            ["palette", "stale"],
+          ],
+        },
+        text => text.replace(/,\s+"stale": [^]*"\{palette\.base\}"\s+\}/, ""),
+      ],
+    ]
+    const asked: string[] = []
+    const restore = hooks.setDeletePrompt(async message => {
+      asked.push(message)
+      return { action: "delete" }
+    })
+    try {
+      for (const [intent, expected] of steps) {
+        const { before, after } = await apply(intent)
+        assert.equal(after, expected(before))
+        await vscode.commands.executeCommand("undo")
+        const doc = await vscode.workspace.openTextDocument(uri)
+        await waitFor(
+          () => doc.getText() === before,
+          "one undo to take it back",
+        )
+        await doc.save()
+      }
+    } finally {
+      restore()
+    }
+    assert.deepEqual(asked, ["Delete 3 tokens?"])
+  })
+
   it("leaves the file alone when the path names nothing", async () => {
     const missing = ["palette", "missing"]
     const deleted = await apply({ type: "deleteNode", path: missing })
