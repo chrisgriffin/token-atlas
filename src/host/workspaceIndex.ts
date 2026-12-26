@@ -275,12 +275,18 @@ export function excludeGlobs(): string[] {
   return configured ?? DEFAULT_EXCLUDE
 }
 
+/**
+ * A file's bytes as the text VS Code opens it with. `TextDecoder` drops a byte
+ * order mark, which would otherwise be a JSON syntax error at the start.
+ */
+export const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes)
+
 /** A file's text from disk, or undefined when it is over the size cap or unreadable. */
 export async function readCapped(uri: vscode.Uri): Promise<string | undefined> {
   try {
     if ((await vscode.workspace.fs.stat(uri)).size > MAX_SCAN_BYTES)
       return undefined
-    return Buffer.from(await vscode.workspace.fs.readFile(uri)).toString("utf8")
+    return decode(await vscode.workspace.fs.readFile(uri))
   } catch {
     return undefined
   }
@@ -353,6 +359,20 @@ export async function findPackageFiles(): Promise<
   Array<{ uri: vscode.Uri; text: string }>
 > {
   return (await scanned()).packages
+}
+
+/**
+ * The discovered file whose name differs from `uri` in letter case only. Where
+ * the disk ignores case `uri` opens it too, but it is found here by its own name.
+ */
+export async function otherCaseOf(
+  uri: vscode.Uri,
+): Promise<vscode.Uri | undefined> {
+  const { files, resolvers, packages } = await scanned()
+  const known = [...files, ...resolvers, ...packages].map(f => f.uri)
+  const wanted = uri.toString()
+  if (known.some(k => k.toString() === wanted)) return undefined
+  return known.find(k => k.toString().toLowerCase() === wanted.toLowerCase())
 }
 
 /** Kept with the files it came from, which a scan replaces. */

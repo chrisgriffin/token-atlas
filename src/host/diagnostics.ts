@@ -47,6 +47,7 @@ import {
 } from "../core"
 import {
   buildWorkspaceIndex,
+  decode,
   externalIndexFor,
   findResolverFiles,
   findTokenFiles,
@@ -56,6 +57,7 @@ import {
   keyRange,
   localScopeFor,
   onDidInvalidateWorkspaceIndex,
+  otherCaseOf,
 } from "./workspaceIndex"
 import { codeUsages, onDidChangeCodeUsages } from "./codeUsages"
 import { codeLanguage } from "./exportFeatures"
@@ -255,7 +257,7 @@ function lintConfigIn(
     const uri = vscode.Uri.joinPath(folder.uri, LINT_CONFIG)
     hit = Promise.resolve(vscode.workspace.fs.readFile(uri)).then(
       bytes => {
-        const text = Buffer.from(bytes).toString("utf8")
+        const text = decode(bytes)
         return { uri, text, ...parseLintConfig(text) }
       },
       () => undefined, // no config file: lint is silent
@@ -589,12 +591,12 @@ async function resolverDiagnostics(
     let problem: string | undefined
     let target = text
     if (source.file) {
+      const uri = vscode.Uri.joinPath(dir, source.file)
       try {
-        target = new TextDecoder().decode(
-          await vscode.workspace.fs.readFile(
-            vscode.Uri.joinPath(dir, source.file),
-          ),
-        )
+        target = decode(await vscode.workspace.fs.readFile(uri))
+        const other = await otherCaseOf(uri)
+        if (other)
+          problem = `File not found: ${source.file}. The file is named ${vscode.workspace.asRelativePath(other)}, in different letter case.`
       } catch {
         problem = `File not found: ${source.file}`
       }

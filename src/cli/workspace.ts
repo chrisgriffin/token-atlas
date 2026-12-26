@@ -8,6 +8,7 @@ import {
   existsSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   statSync,
   writeFileSync,
 } from "node:fs"
@@ -48,7 +49,8 @@ const SETTINGS = ".vscode/settings.json"
 export function readSettings(root: string): Settings {
   let text = "{}"
   try {
-    text = readFileSync(join(root, SETTINGS), "utf8")
+    // Without the byte order mark some Windows tools start a file with.
+    text = new TextDecoder().decode(readFileSync(join(root, SETTINGS)))
   } catch {
     /* none: the defaults */
   }
@@ -132,6 +134,20 @@ function packageFiles(root: string, entry: string, nested: string[]): string[] {
         .filter(p => /\.(json|tokens)$/.test(p))
         .map(p => join(target, p))
   return files.map(p => relative(root, p).split(sep).join("/"))
+}
+
+/**
+ * `path` from `root` with `/` between parts, or undefined when it is not there:
+ * by the names on disk, which a disk that ignores letter case lets it differ from.
+ */
+export function pathOnDisk(root: string, path: string): string | undefined {
+  try {
+    return relative(realpathSync.native(root), realpathSync.native(path))
+      .split(sep)
+      .join("/")
+  } catch {
+    return undefined
+  }
 }
 
 /** Write each file's new text, once every one of them can be written. */

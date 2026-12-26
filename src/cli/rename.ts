@@ -18,6 +18,7 @@ import {
 } from "../core"
 import { readArgs, USAGE, UsageError, type RenameArgs } from "./args"
 import {
+  pathOnDisk,
   readSettings,
   readWorkspace,
   WorkspaceError,
@@ -200,9 +201,13 @@ function targetsOf(
     chosen === undefined
       ? undefined
       : new Set(
-          [root, here].map(from =>
-            relative(root, resolve(from, chosen)).replace(/\\/g, "/"),
-          ),
+          [root, here].flatMap(from => {
+            const path = resolve(from, chosen)
+            return [
+              relative(root, path).replace(/\\/g, "/"),
+              pathOnDisk(root, path),
+            ]
+          }),
         )
   const targets = wanted ? defined.filter(t => wanted.has(t.file.uri)) : defined
   if (!targets.length)
