@@ -4,7 +4,6 @@
  * nothing. So everything a step names is checked here against what ships.
  */
 import { describe, expect, it } from "vitest"
-import { execFileSync } from "node:child_process"
 import { existsSync, readFileSync } from "node:fs"
 import { indexTokens, parseTokens } from "../../src/core"
 
@@ -79,16 +78,8 @@ describe("the first-run guide", () => {
     expect(text).toContain(`"{semantic.color.${name}}"`)
   })
 
-  it("ships the example and every picture, and describes each picture", () => {
-    const pictures = steps.flatMap(s => Object.values(s.media.image))
-    const files = execFileSync("npx", ["vsce", "ls", "--no-dependencies"], {
-      encoding: "utf8",
-      timeout: 120_000,
-    }).split("\n")
-    for (const file of [EXAMPLE, ...pictures]) {
-      expect(existsSync(file), file).toBe(true)
-      expect(files).toContain(file)
-    }
+  // That the package holds them is package-contents.test.ts's.
+  it("has every picture it names, and describes each", () => {
     for (const { media } of steps) {
       expect(Object.keys(media.image)).toEqual([
         "dark",
@@ -96,6 +87,8 @@ describe("the first-run guide", () => {
         "hc",
         "hcLight",
       ])
+      for (const file of Object.values(media.image))
+        expect(existsSync(file), file).toBe(true)
       expect(media.altText).not.toBe("")
     }
   })

@@ -88,6 +88,13 @@ describe("activate", () => {
     expect(deactivate()).toBeUndefined()
   })
 
+  it("opens the first-run guide's example, copied into its own storage", async () => {
+    stub.disk.set("/ext/examples/02-tiered/tokens.json", TOKENS)
+    start()
+    await stub.commands.executeCommand("tokenAtlas.openExample", "table")
+    expect(stub.disk.get("/storage/example.tokens.json")).toBe(TOKENS)
+  })
+
   it("sets the token-document context key as the active editor changes", async () => {
     start()
     expect(contextKey()).toEqual([false])

@@ -80,6 +80,20 @@ describe("packaged .vsix contents", () => {
     expect(files.filter(f => README_IMAGES.includes(f))).toEqual([])
   })
 
+  it("ships the first-run guide's pictures and the example it opens (#174)", () => {
+    const { contributes } = JSON.parse(
+      readFileSync(join(ROOT, "package.json"), "utf8"),
+    )
+    const pictures = (
+      contributes.walkthroughs as Array<{
+        steps: Array<{ media: { image: Record<string, string> } }>
+      }>
+    ).flatMap(w => w.steps.flatMap(s => Object.values(s.media.image)))
+    expect(files).toEqual(
+      expect.arrayContaining([...pictures, "examples/02-tiered/tokens.json"]),
+    )
+  })
+
   it("ships nothing but the extension itself", () => {
     const unexpected = files.filter(
       f => !ALLOWED.some(allowed => allowed.test(f)),
