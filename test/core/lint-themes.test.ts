@@ -4,10 +4,9 @@
  * contexts a resolver gives. One finding however many themes fail.
  */
 import { describe, expect, it } from "vitest"
+import { lintDoc } from "./lint-run"
 import {
   indexTokens,
-  lintTokens,
-  parseLintConfig,
   parseTokens,
   resolveAliases,
   type ThemeSet,
@@ -24,21 +23,16 @@ const gray = (v: number) => ({ colorSpace: "srgb", components: [v, v, v] })
 // Contrast on white: black 21:1, 0.6 gray 2.84:1, 0.7 gray 2.1:1.
 const [BLACK, MID, PALE, WHITE] = [0, 0.6, 0.7, 1].map(gray)
 
-function lint(
+const lint = (
   doc: object,
   config: object,
   contexts: ThemeSet[] = [],
   external?: Map<string, TokenNode>,
   localScope?: (key: string) => boolean,
-) {
-  const model = parseTokens(JSON.stringify(doc))
-  resolveAliases(model, external, localScope)
-  const parsed = parseLintConfig(JSON.stringify(config))
-  expect(parsed.issues).toEqual([])
-  return lintTokens(model, parsed.config, external, localScope, contexts).map(
+) =>
+  lintDoc(doc, config, external, localScope, contexts).map(
     i => `${i.path.join(".")}: ${i.message}`,
   )
-}
 
 const PAIR = { contrastPairs: [{ foreground: "text", background: "page" }] }
 
@@ -197,6 +191,16 @@ describe("contrast in every theme (#170)", () => {
       lint(fine, PAIR, [contexts("size, a", { small: fine }), sized]),
     ).toEqual([found])
     expect(lint(fine, PAIR, [contexts("size, c", { small: {} })])).toEqual([])
+    expect(lint(fine, PAIR, [contexts("size, d", { small: fine })])).toEqual([])
+  })
+
+  it("judges a lone resolver whose contexts agree, when they read the pair unlike lookup", () => {
+    const fine = { text: token(BLACK), page: token(WHITE) }
+    const faint = { text: token(MID), page: token(WHITE) }
+    const sized = contexts("size", { small: faint, large: faint })
+    expect(lint(fine, PAIR, [sized])).toEqual([
+      'text: "text" on "page" has contrast 2.84:1 in every theme, below WCAG AA (4.5:1).',
+    ])
   })
 
   it("says the one theme that has both sides, not every theme", () => {

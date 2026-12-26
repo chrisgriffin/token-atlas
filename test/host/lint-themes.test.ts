@@ -99,6 +99,20 @@ describe("contrast in a resolver's contexts (#170)", () => {
     expect(await lint("app.json", files, { label: "bg" })).toEqual([])
   })
 
+  it("reads an unlisted file's own tokens before a context's (invariant 4)", async () => {
+    // dark.json has a `paper` too; app.json's `panel` means app.json's own.
+    const files = {
+      ...THEMED,
+      "dark.json": { bg: BLACK, text: BLACK, paper: BLACK },
+      "app.json": {
+        label: color("{ink}"),
+        panel: color("{paper}"),
+        paper: WHITE,
+      },
+    }
+    expect(await lint("app.json", files, { label: "panel" })).toEqual([])
+  })
+
   it("checks a pair no resolver lists either side of, through its references", async () => {
     const files = {
       ...THEMED,

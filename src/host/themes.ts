@@ -133,7 +133,13 @@ function contextSets(
         at: (token: TokenNode) => {
           const { file, path } = homeOf(token)
           if (!resolvers.some(r => r.files.has(file)))
-            return tokenIn(token, undefined, k => tokens().get(k) ?? lookup(k))
+            // The file's own tokens first, then the context's (invariant 4).
+            return tokenIn(token, undefined, k => {
+              const own = lookup(k)
+              return own && homeOf(own).file === file
+                ? own
+                : (tokens().get(k) ?? own)
+            })
           if (!files.has(file)) return undefined
           // A file a source lists by pointer has its keys there less the pointer.
           return keys(file, path)
