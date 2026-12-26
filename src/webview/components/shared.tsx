@@ -16,7 +16,6 @@ import {
   type ValidationIssue,
 } from "../../core/types"
 import { replacementKey } from "../../core/validate"
-import { useHandBack } from "../lib/useTableFocus"
 
 interface HeaderProps {
   name: string
@@ -58,7 +57,6 @@ export function NodeHeader({
   onClose,
 }: HeaderProps) {
   const [renaming, setRenaming] = useState(false)
-  useHandBack(renaming)
   const [nameDraft, setNameDraft] = useState(name)
   const [bad, setBad] = useState(false)
   // Set once Enter or Escape has closed the box, so the blur that follows
@@ -137,7 +135,12 @@ export function NodeHeader({
           ) : (
             // The name is a button, so Tab reaches it and Enter or Space renames.
             <h2 onClick={startRename}>
-              <button className="node-name" title="Click to rename">
+              <button
+                className="node-name"
+                title="Click to rename"
+                // Back from the box, closed with Enter or Escape.
+                autoFocus={closed.current}
+              >
                 {name}
               </button>
             </h2>

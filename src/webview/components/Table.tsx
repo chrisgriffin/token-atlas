@@ -19,7 +19,6 @@ import { all, extend, NONE, toggle, type Picked } from "../lib/picked"
 import { scopeOf, sectionsOf } from "../lib/sections"
 import { rowWindow } from "../lib/rowWindow"
 import { useBand, useRowHeights } from "../lib/useBand"
-import { useHandBack } from "../lib/useTableFocus"
 import { InlineCell } from "./InlineCell"
 import { DeprecatedPill, InheritedPill } from "./shared"
 import { AliasPicker } from "./AliasPicker"
@@ -514,7 +513,12 @@ export function Table({
 
   if (empty) {
     return (
-      <div ref={wrapRef} style={{ padding: 16, opacity: 0.6 }}>
+      // Focusable, so the table still has focus once there are rows again.
+      <div
+        ref={wrapRef}
+        tabIndex={-1}
+        style={{ padding: 16, opacity: 0.6, outline: "none" }}
+      >
         {q ? "No matching tokens." : "No tokens yet."}
       </div>
     )
@@ -1085,7 +1089,6 @@ function AliasSelect({
   onPick: (reference: string) => void
 }) {
   const [open, setOpen] = useState(false)
-  useHandBack(open)
   const [pos, setPos] = useState<{ top: number; left: number }>({
     top: 0,
     left: 0,

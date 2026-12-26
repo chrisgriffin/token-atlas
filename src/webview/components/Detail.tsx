@@ -18,7 +18,6 @@ import {
   TypeSelect,
 } from "./shared"
 import { starterFor } from "../lib/defaults"
-import { useHandBack } from "../lib/useTableFocus"
 
 interface DetailProps {
   token: TokenNode
@@ -64,7 +63,6 @@ export function Detail({
   // section showing whichever it is, and a link button that swaps between them.
   // `picking` is the token list, open while choosing a target.
   const [picking, setPicking] = useState(false)
-  useHandBack(picking)
   // Two edits can be sent before the host answers the first (a field's blur
   // commit, then the click that caused it), so the editors build on the value
   // last sent until the host's next update replaces it.

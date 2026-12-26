@@ -23,5 +23,7 @@ describe("webview entry", () => {
     })
     expect(root.textContent).toBe("Loading tokens…")
     expect(post).toHaveBeenCalledWith({ type: "ready" })
+    // The entry never unmounts, so nothing may change once the page is gone.
+    await act(async () => root.remove())
   })
 })

@@ -190,11 +190,7 @@ export function App() {
       .filter(r => picked.keys.has(r.key))
       .map(r => r.node)
   }, [model, picked, scopePath, query])
-  useTableFocus(
-    panelOpen && (!!selected || renaming),
-    panelOpen && selected ? selected.path.join(".") : null,
-    pickedTokens.length > 0,
-  )
+  useTableFocus(panelOpen && !selected && renaming)
   const aliasCandidates = useMemo(
     () => [...allTokens, ...externalTokens],
     [allTokens, externalTokens],
