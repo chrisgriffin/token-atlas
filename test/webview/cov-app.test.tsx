@@ -133,6 +133,28 @@ describe("App host messages", () => {
       ),
     ).toEqual(["one", "two"])
   })
+
+  it("shows a problem on one mode's value on its token, and opens it from the list (#148)", () => {
+    render(<App />)
+    init(doc, {
+      validation: {
+        issues: [
+          {
+            severity: "error",
+            path: ["color", "a", "$extensions", "mode", "dark"],
+            message: 'Mode "dark": Unresolved reference: {gone}',
+          },
+        ],
+      },
+    })
+    expect(screen.getByLabelText("1 problem")).toBeDefined()
+    fireEvent.click(screen.getByTitle("Show problems"))
+    fireEvent.click(document.querySelector("button.issue")!)
+    expect(panelName()).toBe("a")
+    expect(
+      document.querySelector("aside.panel .problems li")!.textContent,
+    ).toContain('Mode "dark"')
+  })
 })
 
 describe("App toolbar", () => {

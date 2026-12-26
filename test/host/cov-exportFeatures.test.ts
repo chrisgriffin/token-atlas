@@ -9,11 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 vi.mock("vscode", () => import("./vscode-stub"))
 
 import * as stub from "./vscode-stub"
-import {
-  LANGUAGES,
-  registerExportFeatures,
-  STYLESHEET_LANGUAGES,
-} from "../../src/host/exportFeatures"
+import { registerExportFeatures } from "../../src/host/exportFeatures"
 import { invalidateWorkspaceIndex } from "../../src/host/workspaceIndex"
 
 const TOKENS_PATH = "/ws/colors.tokens.json"
@@ -27,32 +23,6 @@ const TOKENS = JSON.stringify({
   space: { $type: "dimension", sm: { $value: { value: 4, unit: "px" } } },
   misc: { $value: 3 },
 })
-
-/** A one-line code document, as much of `TextDocument` as the providers read. */
-function codeDoc(text: string, languageId: string, path = "/ws/app.css") {
-  const pos = (offset: number) => new stub.Position(0, offset)
-  return {
-    uri: stub.Uri.file(path),
-    languageId,
-    getText: (range?: stub.Range) =>
-      range
-        ? text.slice(
-            (range.start as stub.Position).character,
-            (range.end as stub.Position).character,
-          )
-        : text,
-    lineAt: (line: number) => ({ text: text.split("\n")[line] }),
-    positionAt: pos,
-    getWordRangeAtPosition(position: stub.Position, regex: RegExp) {
-      for (const m of text.matchAll(new RegExp(regex.source, "g"))) {
-        const end = m.index + m[0].length
-        if (m.index <= position.character && position.character <= end)
-          return new stub.Range(pos(m.index), pos(end))
-      }
-      return undefined
-    },
-  }
-}
 
 const live = { isCancellationRequested: false }
 const cancelled = { isCancellationRequested: true }
@@ -85,20 +55,28 @@ afterEach(() => {
 })
 
 describe("registration", () => {
-  it("covers stylesheets and JS/TS, with inlay hints in stylesheets only", () => {
-    expect(STYLESHEET_LANGUAGES).toEqual(["css", "scss", "sass", "less"])
+  it("covers stylesheets, markup and JS/TS, with inlay hints where styles are", () => {
     expect(stub.providers.map(p => p.kind)).toEqual([
       "hover",
       "definition",
       "completion",
       "inlayHints",
     ])
-    const all = LANGUAGES.map(language => ({ language }))
-    expect(stub.providers[0].selector).toEqual(all)
+    const styles = [
+      ...["css", "scss", "sass", "less", "html", "vue", "svelte", "astro"].map(
+        language => ({ language }),
+      ),
+      { pattern: "**/*.{vue,svelte,astro}" }, // with no extension for them
+    ]
+    expect(stub.providers[0].selector).toEqual([
+      ...styles,
+      { language: "javascript" },
+      { language: "javascriptreact" },
+      { language: "typescript" },
+      { language: "typescriptreact" },
+    ])
     expect(stub.providers[2].triggers).toEqual(["-", "$", "@", "."])
-    expect(stub.providers[3].selector).toEqual(
-      STYLESHEET_LANGUAGES.map(language => ({ language })),
-    )
+    expect(stub.providers[3].selector).toEqual(styles)
     expect(subscriptions).toHaveLength(7)
   })
 })
@@ -107,7 +85,7 @@ describe("hover", () => {
   const text = "a { color: var(--color-brand-primary); }"
 
   it("shows the token card for a name that is a token", async () => {
-    const doc = codeDoc(text, "css")
+    const doc = stub.codeDocument(text, "css")
     const hover = (await provider("hover").provideHover(
       doc,
       at(text, "--color"),
@@ -126,12 +104,12 @@ describe("hover", () => {
 
   it("is quiet off a word, on a non-variable, on a miss and when cancelled", async () => {
     const hover = provider("hover").provideHover
-    const doc = codeDoc(text, "css")
+    const doc = stub.codeDocument(text, "css")
     expect(await hover(doc, at(text, " {", 1), live)).toBeUndefined()
     expect(await hover(doc, at(text, "color:"), live)).toBeUndefined()
     const miss = "x: var(--nothing-here)"
     expect(
-      await hover(codeDoc(miss, "css"), at(miss, "--nothing"), live),
+      await hover(stub.codeDocument(miss, "css"), at(miss, "--nothing"), live),
     ).toBeUndefined()
     expect(await hover(doc, at(text, "--color"), cancelled)).toBeUndefined()
     // Cancelled once the token is found, before the card is built.
@@ -145,7 +123,7 @@ describe("hover", () => {
     invalidateWorkspaceIndex()
     expect(
       await provider("hover").provideHover(
-        codeDoc(text, "css"),
+        stub.codeDocument(text, "css"),
         at(text, "--color"),
         live,
       ),
@@ -155,7 +133,7 @@ describe("hover", () => {
   it("names a Less variable by the @ before it", async () => {
     const less = "a { color: @color-brand-primary; }"
     const hover = await provider("hover").provideHover(
-      codeDoc(less, "less", "/ws/app.less"),
+      stub.codeDocument(less, "less", "/ws/app.less"),
       at(less, "color-brand"),
       live,
     )
@@ -167,7 +145,7 @@ describe("go to definition", () => {
   it("lands on the token's key in its file", async () => {
     const text = "const c = tokens.color.brand.primary"
     const location = (await provider("definition").provideDefinition(
-      codeDoc(text, "typescript", "/ws/app.ts"),
+      stub.codeDocument(text, "typescript", "/ws/app.ts"),
       at(text, "tokens"),
       live,
     )) as stub.Location
@@ -181,7 +159,7 @@ describe("go to definition", () => {
     const text = "const c = somethingElse"
     expect(
       await provider("definition").provideDefinition(
-        codeDoc(text, "typescript", "/ws/app.ts"),
+        stub.codeDocument(text, "typescript", "/ws/app.ts"),
         at(text, "something"),
         live,
       ),
@@ -195,7 +173,7 @@ describe("completion", () => {
   }
   const complete = (text: string, languageId: string, cancel: unknown = live) =>
     provider("completion").provideCompletionItems(
-      codeDoc(text, languageId),
+      stub.codeDocument(text, languageId),
       new stub.Position(0, text.length),
       cancel,
     ) as Promise<Item[] | undefined>
@@ -250,7 +228,7 @@ describe("inlay hints", () => {
       range: stub.Range,
       cancel: unknown,
     ): Promise<stub.InlayHint[]>
-    resolveInlayHint(hint: stub.InlayHint): stub.InlayHint
+    resolveInlayHint(hint: stub.InlayHint): Promise<stub.InlayHint>
     onDidChangeInlayHints(listener: () => void): unknown
   }
   const hints = () => provider("inlayHints") as unknown as Hints
@@ -263,7 +241,7 @@ describe("inlay hints", () => {
 
   it("shows the value each var(--token) resolves to, with the card on demand", async () => {
     const list = await hints().provideInlayHints(
-      codeDoc(TEXT, "css"),
+      stub.codeDocument(TEXT, "css"),
       everywhere,
       live,
     )
@@ -274,13 +252,13 @@ describe("inlay hints", () => {
     )
     expect(list[0].paddingLeft).toBe(true)
     expect(list[0].tooltip).toBeUndefined()
-    const resolved = hints().resolveInlayHint(list[0])
+    const resolved = await hints().resolveInlayHint(list[0])
     expect((resolved.tooltip as stub.MarkdownString).value).toContain(
       "color.brand.primary",
     )
     // A hint this provider did not make is handed back untouched.
     const foreign = new stub.InlayHint(new stub.Position(0, 0), "x")
-    expect(hints().resolveInlayHint(foreign).tooltip).toBeUndefined()
+    expect((await hints().resolveInlayHint(foreign)).tooltip).toBeUndefined()
   })
 
   it("only within the range asked for", async () => {
@@ -289,7 +267,7 @@ describe("inlay hints", () => {
       new stub.Position(0, TEXT.indexOf("b:")),
     )
     const list = await hints().provideInlayHints(
-      codeDoc(TEXT, "css"),
+      stub.codeDocument(TEXT, "css"),
       first,
       live,
     )
@@ -297,12 +275,16 @@ describe("inlay hints", () => {
   })
 
   it("none when switched off, without a var(), with no tokens or cancelled", async () => {
-    const doc = codeDoc(TEXT, "css")
+    const doc = stub.codeDocument(TEXT, "css")
     stub.settings.global.inlayHints = false
     expect(await hints().provideInlayHints(doc, everywhere, live)).toEqual([])
     stub.settings.global.inlayHints = true
     expect(
-      await hints().provideInlayHints(codeDoc("a{}", "css"), everywhere, live),
+      await hints().provideInlayHints(
+        stub.codeDocument("a{}", "css"),
+        everywhere,
+        live,
+      ),
     ).toEqual([])
     expect(await hints().provideInlayHints(doc, everywhere, cancelled)).toEqual(
       [],

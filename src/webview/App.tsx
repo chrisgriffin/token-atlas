@@ -20,13 +20,18 @@ import {
   setPanelWidthState,
   setSelectedPathState,
 } from "./vscodeApi"
-import { setSettings } from "./lib/settings"
-import { Table } from "./components/Table"
+import { nodePath } from "../core/parse"
+import { setSettings, settings } from "./lib/settings"
+import { modeLabel, Table, type TableModes } from "./components/Table"
 import { Detail } from "./components/Detail"
 import { GroupDetail } from "./components/GroupDetail"
 import { Issues } from "./components/Issues"
 import { Braces, Close, ModeColumns, ModeSingle } from "./icons"
 import { listGroups } from "./lib/groups"
+import { keep, NONE } from "./lib/picked"
+import { scopeOf, sectionsOf } from "./lib/sections"
+import { starterFor } from "./lib/defaults"
+import { SelectionBar } from "./components/SelectionBar"
 
 const PANEL_DEFAULT = 440
 export const PANEL_MIN = 300
@@ -54,12 +59,14 @@ export function App() {
   const selectedRef = useRef(selectedPath)
   selectedRef.current = selectedPath
   const [panelOpen, setPanelOpen] = useState(false)
+  // The rows picked for a bulk edit, beside the one row the panel shows.
+  const [picked, setPicked] = useState(NONE)
   const [query, setQuery] = useState("")
   const [scope, setScope] = useState("")
   const [error, setError] = useState<string | null>(null)
   const [columnWidths, setColumnWidths] = useState<ColumnWidths>({})
   const [modes, setModes] = useState<Modes | undefined>()
-  const [modeView, setModeView] = useState<ModeView>("single")
+  const [modeView, setModeView] = useState<ModeView>("sideBySide")
   // The last Find All References answer, for the token it was asked on.
   const [references, setReferences] = useState<{
     key: string
@@ -96,7 +103,14 @@ export function App() {
         setModel(msg.model)
         setValidation(msg.validation)
         setExternalTokens(msg.externalTokens)
-        setModes(msg.modes)
+        // Which of its own tokens' modes shows is this editor's state, and holds.
+        setModes(was =>
+          msg.modes?.inline &&
+          was?.inline &&
+          msg.modes.contexts.includes(was.active)
+            ? { ...msg.modes, active: was.active }
+            : msg.modes,
+        )
         setModeView(msg.settings.modeView)
         setError(null)
       } else if (msg.type === "renamed" || msg.type === "deleted") {
@@ -145,9 +159,31 @@ export function App() {
     () => (model ? flattenTokens(model.root) : []),
     [model],
   )
+  // A row that is gone, or inherited now, is no longer picked.
+  useEffect(() => {
+    const own = new Set(
+      allTokens.filter(t => !t.inheritedFrom).map(t => t.path.join(".")),
+    )
+    setPicked(was => keep(was, key => own.has(key)))
+  }, [allTokens])
   const groups = useMemo(() => (model ? listGroups(model.root) : []), [model])
   const scopeExists = groups.some(g => g.key === scope)
   const activeScope = scopeExists ? scope : ""
+  const scopePath = useMemo(
+    () => (activeScope ? activeScope.split(".") : []),
+    [activeScope],
+  )
+  // What a bulk edit covers: the picked rows on show, not those a filter hides.
+  const pickedTokens = useMemo(() => {
+    if (!model || !picked.keys.size) return []
+    return sectionsOf(
+      scopeOf(model.root, scopePath),
+      query.trim().toLowerCase(),
+    )
+      .flatMap(s => s.rows)
+      .filter(r => picked.keys.has(r.key))
+      .map(r => r.node)
+  }, [model, picked, scopePath, query])
   const aliasCandidates = useMemo(
     () => [...allTokens, ...externalTokens],
     [allTokens, externalTokens],
@@ -155,11 +191,25 @@ export function App() {
   const issuesByPath = useMemo(() => {
     const m = new Map<string, ValidationIssue[]>()
     for (const issue of validation.issues) {
-      const key = issue.path.join(".")
+      // One on a property (`$type`, a mode) belongs to its token or group.
+      const key = nodePath(issue.path).join(".")
       m.set(key, [...(m.get(key) ?? []), issue])
     }
     return m
   }, [validation])
+
+  const tableModes = useMemo(
+    (): TableModes | undefined =>
+      modes && {
+        inline: modes.inline,
+        own: modes.own,
+        values: modes.values,
+        shown: modeView === "sideBySide" ? modes.contexts : [modes.active],
+        setValue: (context, path, value) =>
+          post({ type: "setModeValue", context, path, value }),
+      },
+    [modes, modeView],
+  )
 
   const [panelWidth, setPanelWidth] = useState(
     () => getPanelWidth() ?? PANEL_DEFAULT,
@@ -245,7 +295,9 @@ export function App() {
       // group heading adds its own section and path (spec 022).
       data-vscode-context={JSON.stringify({ uri })}
       onKeyDown={e => {
-        if (e.key === "Escape" && panelOpen) setPanelOpen(false)
+        if (e.key !== "Escape") return
+        if (panelOpen) setPanelOpen(false)
+        else setPicked(NONE)
       }}
     >
       <div className="toolbar">
@@ -288,12 +340,13 @@ export function App() {
                   onChange={e => {
                     // Shown at once; the host makes it the active resolution.
                     setModes({ ...modes, active: e.target.value })
-                    post({ type: "setMode", context: e.target.value })
+                    if (!modes.inline)
+                      post({ type: "setMode", context: e.target.value })
                   }}
                 >
                   {modes.contexts.map(c => (
                     <option key={c} value={c}>
-                      {c}
+                      {modeLabel(modes, c)}
                     </option>
                   ))}
                 </select>
@@ -352,7 +405,7 @@ export function App() {
             root={model.root}
             aliasCandidates={aliasCandidates}
             query={query}
-            scopePath={activeScope ? activeScope.split(".") : []}
+            scopePath={scopePath}
             selectedKey={selectedPath?.join(".") ?? null}
             issues={issuesByPath}
             onSelect={setSelectedPath}
@@ -371,16 +424,9 @@ export function App() {
               setColumnWidths(widths)
               post({ type: "setColumnWidths", widths })
             }}
-            modes={
-              modes && {
-                own: modes.own,
-                values: modes.values,
-                shown:
-                  modeView === "sideBySide" ? modes.contexts : [modes.active],
-                setValue: (context, path, value) =>
-                  post({ type: "setModeValue", context, path, value }),
-              }
-            }
+            modes={tableModes}
+            picked={picked}
+            onPick={setPicked}
           />
         </main>
         {panelOpen && selected && (
@@ -490,7 +536,39 @@ export function App() {
         )}
       </div>
 
-      <Issues validation={validation} onSelect={open} />
+      {pickedTokens.length > 0 && (
+        <SelectionBar
+          tokens={pickedTokens}
+          onChangeType={tokenType =>
+            post({
+              type: "setTypes",
+              changes: pickedTokens
+                .filter(
+                  t => tokenType !== (t.typeIsInherited ? undefined : t.type),
+                )
+                .map(t => ({
+                  path: t.path,
+                  tokenType,
+                  starterValue: starterFor(t, tokenType),
+                })),
+            })
+          }
+          onDeprecate={
+            settings().deprecationWorkflow
+              ? tokens =>
+                  post({
+                    type: "deprecateNodes",
+                    paths: tokens.map(t => t.path),
+                  })
+              : undefined
+          }
+          onDelete={() =>
+            post({ type: "deleteNodes", paths: pickedTokens.map(t => t.path) })
+          }
+          onClear={() => setPicked(NONE)}
+        />
+      )}
+      <Issues validation={validation} onSelect={path => open(nodePath(path))} />
     </div>
   )
 }

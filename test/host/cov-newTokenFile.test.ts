@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("vscode", () => import("./vscode-stub"))
 
+import { recordOpenWith } from "./open-with"
 import * as stub from "./vscode-stub"
 import { registerNewTokenFile } from "../../src/host/newTokenFile"
 import { TokenEditorProvider } from "../../src/host/tokenEditorProvider"
@@ -13,17 +14,7 @@ import { TokenEditorProvider } from "../../src/host/tokenEditorProvider"
 let openWith: Array<unknown[]>
 beforeEach(() => {
   stub.reset()
-  openWith = []
-  const execute = stub.commands.executeCommand
-  vi.spyOn(stub.commands, "executeCommand").mockImplementation(
-    async (id: string, ...args: unknown[]) => {
-      if (id === "vscode.openWith") {
-        openWith.push(args)
-        return undefined
-      }
-      return execute(id, ...args)
-    },
-  )
+  openWith = recordOpenWith()
   const subscriptions: unknown[] = []
   registerNewTokenFile({ subscriptions } as never)
   expect(subscriptions).toHaveLength(1)

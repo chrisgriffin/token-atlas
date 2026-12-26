@@ -12,47 +12,28 @@ import {
   type ParseError,
 } from "jsonc-parser"
 import {
-  hasExtends,
-  indexTokens,
+  buildTokenIndex,
+  classify,
+  DEFAULT_EXCLUDE,
+  DEFAULT_GLOBS,
+  hasTokenExtension,
+  inlineSources,
   looksLikeResolver,
+  looksLikeTokens,
+  MAX_SCAN_BYTES,
   parseResolver,
   parseTokens,
-  inlineSources,
   pointerTarget,
-  type Fragment,
-  resolveAliases,
   resolutionSources,
+  settledTokens,
+  type Fragment,
   type Resolver,
-  type TokenDocumentModel,
+  type TokenIndexEntry,
   type TokenNode,
 } from "../core"
+import { packageFiles, watchInstalls } from "./packages"
 
-export interface IndexedToken {
-  token: TokenNode
-  uri: vscode.Uri
-  /**
-   * Where the token's source sits in `uri` when it is not the whole file: a
-   * fragment, or tokens inline in a resolver. Its key is at `[...base, ...path]`.
-   */
-  base?: Array<string | number>
-}
-
-const DEFAULT_GLOBS = ["**/*.json", "**/*.tokens"]
-const DEFAULT_EXCLUDE = [
-  "**/node_modules/**",
-  "**/.git/**",
-  "**/dist/**",
-  "**/build/**",
-  "**/out/**",
-  "**/coverage/**",
-  "**/.next/**",
-  "**/.vscode-test/**",
-  "**/package.json",
-  "**/package-lock.json",
-  "**/tsconfig*.json",
-]
-/** Discovery never reads a file bigger than this from disk: data dumps, not tokens. */
-const MAX_SCAN_BYTES = 2 * 1024 * 1024
+export type IndexedToken = TokenIndexEntry<vscode.Uri>
 
 /**
  * Documents the token language features register for; each provider still
@@ -88,6 +69,8 @@ let fileCache: ScannedFile[] | undefined
 let resolverCache: ScannedFile[] | undefined
 /** The scan in flight, shared by every caller that arrives while it runs. */
 let scanning: Promise<Scanned> | undefined
+/** Token files of the packages `tokenAtlas.packages` names: indexed, and nothing else (packages.ts). */
+let packageCache: ScannedFile[] = []
 /**
  * Bumped on every full rescan. A scan that started before the bump must not
  * store its result — it may list files that are gone — so it captures the
@@ -105,6 +88,7 @@ let pending: ReturnType<typeof setTimeout> | undefined
 interface Scanned {
   files: ScannedFile[]
   resolvers: ScannedFile[]
+  packages: ScannedFile[]
 }
 
 /**
@@ -291,29 +275,21 @@ export function excludeGlobs(): string[] {
   return configured ?? DEFAULT_EXCLUDE
 }
 
-/** Cheap DTCG fingerprint — avoids parsing every JSON file in the workspace. */
-function looksLikeTokens(text: string): boolean {
-  return text.includes('"$value"') || text.includes('"$type"')
-}
+/**
+ * A file's bytes as the text VS Code opens it with. `TextDecoder` drops a byte
+ * order mark, which would otherwise be a JSON syntax error at the start.
+ */
+export const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes)
 
 /** A file's text from disk, or undefined when it is over the size cap or unreadable. */
 export async function readCapped(uri: vscode.Uri): Promise<string | undefined> {
   try {
     if ((await vscode.workspace.fs.stat(uri)).size > MAX_SCAN_BYTES)
       return undefined
-    return Buffer.from(await vscode.workspace.fs.readFile(uri)).toString("utf8")
+    return decode(await vscode.workspace.fs.readFile(uri))
   } catch {
     return undefined
   }
-}
-
-/**
- * Named with the DTCG format's own extension, `.tokens` or `.tokens.json`: a
- * token file by declaration, even before it holds a `$value` (a file "New
- * Token File" just created is `{}`).
- */
-function hasTokenExtension(uri: vscode.Uri): boolean {
-  return uri.path.endsWith(".tokens") || uri.path.endsWith(".tokens.json")
 }
 
 /**
@@ -323,7 +299,7 @@ function hasTokenExtension(uri: vscode.Uri): boolean {
  * other files cost nothing.
  */
 export function isTokenDocument(document: vscode.TextDocument): boolean {
-  if (hasTokenExtension(document.uri)) return true
+  if (hasTokenExtension(document.uri.path)) return true
   if (document.languageId !== "json" && document.languageId !== "jsonc")
     return false
   const text = document.getText()
@@ -349,7 +325,7 @@ export function tokenScopeAt(
 
 /** A DTCG resolver document (`resolver.ts`): JSON with a `resolutionOrder`. */
 export function isResolverDocument(document: vscode.TextDocument): boolean {
-  if (hasTokenExtension(document.uri)) return false
+  if (hasTokenExtension(document.uri.path)) return false
   if (document.languageId !== "json" && document.languageId !== "jsonc")
     return false
   return looksLikeResolver(document.getText())
@@ -365,22 +341,85 @@ export function isResolverDocument(document: vscode.TextDocument): boolean {
  * Scanned once; after that an edit or a write replaces only its own file's
  * entry, so typing never searches the workspace or reads it from disk.
  */
-export async function findTokenFiles(): Promise<
-  Array<{ uri: vscode.Uri; text: string }>
-> {
+export async function findTokenFiles(): Promise<ScannedFile[]> {
   return (await scanned()).files
 }
 
 /** Every DTCG resolver document in the workspace, found by the same scan. */
-export async function findResolverFiles(): Promise<
-  Array<{ uri: vscode.Uri; text: string }>
-> {
+export async function findResolverFiles(): Promise<ScannedFile[]> {
   return (await scanned()).resolvers
+}
+
+/** The path of the extension's own storage, set at registration. */
+let ownStorage: string | undefined
+
+/**
+ * A file in the extension's own storage, as the guide's example is: never
+ * the workspace's, even when a workspace folder (the home directory, say)
+ * holds that storage, so it is neither scanned nor reaches the workspace.
+ */
+function isOwnStorage(uri: vscode.Uri): boolean {
+  return ownStorage !== undefined && uri.path.startsWith(`${ownStorage}/`)
+}
+
+/** What an edit or a search covers: token files, resolvers, and code when `code`. */
+export interface Reach {
+  files: Array<{ uri: vscode.Uri }>
+  resolvers: Array<{ uri: vscode.Uri }>
+  code: boolean
+}
+
+/**
+ * How far a rename, a search or a count that starts in `document` reaches:
+ * the whole workspace, or only that file when the index cannot hold it, since
+ * a use of the same name in the workspace is then of another token. The index
+ * holds files of the workspace folders and of the packages listed, which may
+ * be installed above them; the old side of a diff has its file's path.
+ */
+export async function reachOf(document: vscode.TextDocument): Promise<Reach> {
+  const { uri } = document
+  const known =
+    !isOwnStorage(uri) &&
+    (vscode.workspace.getWorkspaceFolder(uri) ??
+      vscode.workspace.getWorkspaceFolder(vscode.Uri.file(uri.path)) ??
+      (await findPackageFiles()).find(f => f.uri.toString() === uri.toString()))
+  if (known)
+    return {
+      files: await findTokenFiles(),
+      resolvers: await findResolverFiles(),
+      code: true,
+    }
+  return isResolverDocument(document)
+    ? { files: [], resolvers: [document], code: false }
+    : { files: [document], resolvers: [], code: false }
+}
+
+/** The token files of the packages `tokenAtlas.packages` names, which no edit to the workspace reaches. */
+export async function findPackageFiles(): Promise<ScannedFile[]> {
+  return (await scanned()).packages
+}
+
+/** Kept with the files it came from, which a scan replaces. */
+const packageTokens = new WeakMap<ScannedFile[], Map<string, TokenNode>>()
+
+/** Those packages' tokens, each as its own package resolves it: what a
+ *  resolver's themes reach beyond the files it lists. */
+export async function findPackageTokens(): Promise<Map<string, TokenNode>> {
+  const { packages } = await scanned()
+  const tokens =
+    packageTokens.get(packages) ??
+    settledTokens(buildTokenIndex(packages.map(wholeFile)))
+  packageTokens.set(packages, tokens)
+  return tokens
 }
 
 function scanned(): Promise<Scanned> {
   if (fileCache && resolverCache) {
-    return Promise.resolve({ files: fileCache, resolvers: resolverCache })
+    return Promise.resolve({
+      files: fileCache,
+      resolvers: resolverCache,
+      packages: packageCache,
+    })
   }
   if (!scanning) {
     const scan = scanWorkspace()
@@ -395,7 +434,13 @@ function scanned(): Promise<Scanned> {
 async function scanWorkspace(): Promise<Scanned> {
   const gen = scanGeneration
   const uris = await discover()
-  if (!uris) return { files: [], resolvers: [] } // the search failed: try again next time
+  if (!uris) return { files: [], resolvers: [], packages: [] } // the search failed: try again next time
+  const packages: ScannedFile[] = []
+  for (const uri of await packageFiles()) {
+    const text = await readCapped(uri)
+    if (text !== undefined && classify(uri.path, text) === "tokens")
+      packages.push({ uri, text, good: text })
+  }
   const disk = new Map<string, string>()
   for (const uri of uris) {
     const text = await readCapped(uri)
@@ -409,7 +454,7 @@ async function scanWorkspace(): Promise<Scanned> {
     const text = openText(uri) ?? disk.get(uri.toString())
     if (text === undefined) continue
     const entry = { uri, text, good: text }
-    const kind = classify(uri, text)
+    const kind = classify(uri.path, text)
     if (kind === "tokens") files.push(entry)
     else if (kind === "resolver") resolvers.push(entry)
   }
@@ -417,9 +462,10 @@ async function scanWorkspace(): Promise<Scanned> {
     candidates = new Set(uris.map(u => u.toString()))
     fileCache = files
     resolverCache = resolvers
+    packageCache = packages
     syncResolution()
   }
-  return { files, resolvers }
+  return { files, resolvers, packages }
 }
 
 /**
@@ -440,7 +486,12 @@ async function discover(): Promise<vscode.Uri[] | undefined> {
         ),
       ),
     )
-    const unique = new Map(found.flat().map(u => [u.toString(), u]))
+    const unique = new Map(
+      found
+        .flat()
+        .filter(u => !isOwnStorage(u))
+        .map(u => [u.toString(), u]),
+    )
     // findFiles has no stable order, and the index is first-file-wins: without
     // a sort, a rescan can hand a shared path to a different file.
     // Code-point order, not localeCompare: collation differs by locale and the
@@ -464,17 +515,6 @@ function openText(uri: vscode.Uri): string | undefined {
   return vscode.workspace.textDocuments
     .find(d => d.uri.toString() === key)
     ?.getText()
-}
-
-/** Which list a discovered file belongs in, if either. */
-function classify(
-  uri: vscode.Uri,
-  text: string,
-): "tokens" | "resolver" | undefined {
-  if (hasTokenExtension(uri)) return "tokens"
-  if (looksLikeResolver(text)) return "resolver"
-  if (looksLikeTokens(text)) return "tokens"
-  return undefined
 }
 
 /** True for text that is not yet JSON again: a key half typed, a brace missing. */
@@ -507,7 +547,7 @@ function updateFile(uri: vscode.Uri, text: string | undefined): boolean {
         ? wasResolver
           ? "resolver"
           : "tokens"
-        : classify(uri, text)
+        : classify(uri.path, text)
   if (!was && !kind) return false
   fileCache = fileCache.filter(f => !same(f))
   resolverCache = resolverCache.filter(f => !same(f))
@@ -561,113 +601,70 @@ export function buildWorkspaceIndex(): Promise<Map<string, IndexedToken>> {
 }
 
 async function deriveIndex(): Promise<Map<string, IndexedToken>> {
-  const { files, resolvers } = await scanned()
+  const { files, resolvers, packages } = await scanned()
   // Nothing awaits from here on, so the index is built from the files as they
   // are now — an edit that landed during the scan included — and kept unless
   // a rescan has since thrown those files away.
-  const map = indexFrom(fileCache ?? files, resolverCache ?? resolvers)
+  const map = indexFrom(
+    fileCache ?? files,
+    resolverCache ?? resolvers,
+    fileCache ? packageCache : packages,
+  )
   if (fileCache) cache = map
   return map
 }
 
+const wholeFile = ({ uri, good }: ScannedFile) => ({
+  uri,
+  model: parseTokens(good),
+  label: vscode.workspace.asRelativePath(uri),
+})
+
 function indexFrom(
   files: ScannedFile[],
   resolvers: ScannedFile[],
+  packages: ScannedFile[],
 ): Map<string, IndexedToken> {
-  const map = new Map<string, IndexedToken>()
-  const extending: Extending[] = []
-  if (ordered) {
-    // A resolver resolution: its sources in order, each a file or part of one.
-    const known = [...files, ...resolvers]
-    for (const entry of active) {
-      const hash = entry.indexOf("#")
-      const key = hash === -1 ? entry : entry.slice(0, hash)
-      // Only files discovery already found, so tokenAtlas.exclude still holds.
-      const file = known.find(f => f.uri.toString() === key)
-      if (!file) continue
-      const { uri, good: text } = file
-      const target =
-        hash === -1
-          ? { text, path: [] }
-          : pointerTarget(text, entry.slice(hash + 1))
-      if (!target) continue
-      const model = parseTokens(target.text)
-      resolveAliases(model)
-      const label =
-        vscode.workspace.asRelativePath(uri) +
-        (hash === -1 ? "" : entry.slice(hash))
-      const base = target.path.length ? target.path : undefined
-      for (const [k, token] of indexTokens(model)) {
-        if (map.has(k)) continue
-        token.sourceFile = label
-        map.set(k, { token, uri, base })
-      }
-      if (hasExtends(model.root)) extending.push({ model, uri, label, base })
-    }
-    extendAcrossFiles(map, extending)
-    return map
-  }
-  for (const { uri, good: text } of files) {
-    if (!isActive(uri)) continue
-    const groups = activeGroupsFor(uri)
-    const model = parseTokens(text)
-    // Within-file resolution, so external tokens carry resolvedValue — scoped
-    // the same way, or a disabled set would leak in through a sibling's value.
-    resolveAliases(model, undefined, localScopeFor(uri))
-    const label = vscode.workspace.asRelativePath(uri)
-    for (const [key, token] of indexTokens(model)) {
-      // A theme's sets are this file's top-level groups; one it leaves out
-      // defines nothing as far as the rest of the workspace is concerned.
-      if (groups && !groups.includes(token.path[0])) continue
-      if (!map.has(key)) {
-        token.sourceFile = label
-        map.set(key, { token, uri })
-      }
-    }
-    if (hasExtends(model.root)) {
-      extending.push({ model, uri, label, groups, scope: localScopeFor(uri) })
-    }
-  }
-  extendAcrossFiles(map, extending)
-  return map
+  const own = ordered
+    ? resolutionParts([...files, ...resolvers, ...packages])
+    : files
+        .filter(({ uri }) => isActive(uri))
+        .map(file => ({
+          ...wholeFile(file),
+          groups: activeGroupsFor(file.uri),
+          scope: localScopeFor(file.uri),
+        }))
+  // Last, so any token of the workspace's own wins its path, and there
+  // whatever set is active: an installed package is not one of the choices.
+  return buildTokenIndex([...own, ...packages.map(wholeFile)])
 }
 
-interface Extending {
-  model: TokenDocumentModel
-  uri: vscode.Uri
-  label: string
-  base?: Array<string | number>
-  groups?: string[]
-  scope?: (key: string) => boolean
-}
-
-/**
- * A group extending one in another file (`$extends`) only fills in once that
- * file is indexed, so each such file is re-resolved against the rest of the
- * index, round after round while that adds tokens: a chain across several
- * files fills in whatever order they were scanned in.
- */
-function extendAcrossFiles(
-  map: Map<string, IndexedToken>,
-  files: Extending[],
-): void {
-  for (let round = 0; round < files.length; round++) {
-    let added = false
-    for (const f of files) {
-      const external = new Map<string, TokenNode>()
-      for (const [key, hit] of map)
-        if (hit.uri.toString() !== f.uri.toString())
-          external.set(key, hit.token)
-      for (const [key, token] of resolveAliases(f.model, external, f.scope)) {
-        if (!token.inheritedFrom || map.has(key)) continue
-        if (f.groups && !f.groups.includes(token.path[0])) continue
-        token.sourceFile = f.label
-        map.set(key, { token, uri: f.uri, base: f.base })
-        added = true
-      }
-    }
-    if (!added) break
-  }
+/** A resolver resolution's sources in order, each one of the `known` files or part of one. */
+function resolutionParts(known: ScannedFile[]) {
+  return active.flatMap(entry => {
+    const hash = entry.indexOf("#")
+    const key = hash === -1 ? entry : entry.slice(0, hash)
+    // Only files discovery already found, so tokenAtlas.exclude still holds.
+    const file = known.find(f => f.uri.toString() === key)
+    if (!file) return []
+    const { uri, good: text } = file
+    const target =
+      hash === -1
+        ? { text, path: [] }
+        : pointerTarget(text, entry.slice(hash + 1))
+    if (!target) return []
+    return [
+      {
+        uri,
+        model: parseTokens(target.text),
+        label:
+          vscode.workspace.asRelativePath(uri) +
+          (hash === -1 ? "" : entry.slice(hash)),
+        base: target.path.length ? target.path : undefined,
+        merged: true,
+      },
+    ]
+  })
 }
 
 /**
@@ -758,6 +755,9 @@ export function memberRange(
 export function registerIndexInvalidation(
   context: vscode.ExtensionContext,
 ): void {
+  ownStorage = (
+    context.globalStorageUri as vscode.Uri | undefined
+  )?.path.replace(/\/+$/, "")
   // The watchers are built from each folder's include globs, so they are
   // rebuilt whenever those or the folders change — otherwise a new glob's
   // files would never be seen. Those globs match every JSON file, so a write
@@ -773,14 +773,17 @@ export function registerIndexInvalidation(
   let watchers: vscode.FileSystemWatcher[] = []
   const created = new Set<string>()
   const written = async (uri: vscode.Uri, isNew = false) => {
+    if (isOwnStorage(uri)) return // never scanned, so never a reason to rescan
     if (candidates?.has(uri.toString())) {
       if (openText(uri) !== undefined) return // the open buffer speaks for it
       if (updateFile(uri, await readCapped(uri))) indexChanged(false)
       return
     }
-    const text = hasTokenExtension(uri) ? "" : ((await readCapped(uri)) ?? "")
+    const text = hasTokenExtension(uri.path)
+      ? ""
+      : ((await readCapped(uri)) ?? "")
     if (
-      hasTokenExtension(uri) ||
+      hasTokenExtension(uri.path) ||
       looksLikeTokens(text) ||
       looksLikeResolver(text)
     ) {
@@ -820,6 +823,7 @@ export function registerIndexInvalidation(
   watch()
   context.subscriptions.push(
     { dispose: () => watchers.forEach(w => w.dispose()) },
+    watchInstalls(invalidateWorkspaceIndex),
     { dispose: () => clearTimeout(pending) },
     invalidated,
     vscode.workspace.onDidChangeWorkspaceFolders(() => {

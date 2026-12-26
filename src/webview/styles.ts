@@ -120,13 +120,29 @@ export const css = `
   .seg button:hover { color: var(--vscode-foreground); background: var(--vscode-toolbar-hoverBackground); }
   .seg button.on { background: var(--vscode-button-secondaryBackground); color: var(--vscode-foreground); }
   table.tokens .cell.readonly { cursor: default; }
+  /* A mode the token writes no value for: what it follows instead. */
+  .value-cell.fallback > .cell { opacity: 0.6; }
   /* A mode's name as the resolver writes it: uppercase would garble darkHighContrast. */
   table.tokens th.mode-head { text-transform: none; letter-spacing: normal; }
 
   .table-wrap:focus { outline: none; }
   /* Tabbing in, before any row has focus, still shows where focus is. */
   .table-wrap:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
-  table.tokens { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  /* Wider than the view, the table scrolls the wrapper's box away, so the ring
+     is a layer over the view and the cells pinned in it, under the panel. */
+  .table-wrap:has(> .scrolls):focus-visible { outline: none; }
+  main:has(> .table-wrap:focus-visible > .scrolls)::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 4;
+    outline: 1px solid var(--vscode-focusBorder);
+    outline-offset: -1px;
+    pointer-events: none;
+  }
+  /* Separate borders: collapsed, two rows share one, and a group's first row
+     is half a pixel shorter than the rest, which the gaps would add up. */
+  table.tokens { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
   table.tokens th {
     position: sticky;
     top: 0;
@@ -139,8 +155,7 @@ export const css = `
     color: var(--vscode-descriptionForeground);
     padding: 6px 10px;
     background: var(--vscode-editor-background);
-    /* A shadow, not a border: in a collapsed-border table the border stays
-       behind with the rows when the cell sticks, leaving a 1px gap. */
+    /* Drawn inside the cell, so it sticks with it at any row height. */
     box-shadow: inset 0 -1px 0 var(--vscode-panel-border);
   }
   /* A fixed header height, so each group's heading can stick right under it. */
@@ -159,6 +174,9 @@ export const css = `
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  /* Moves the ellipsis off the heading, whose cell is as wide as the table,
+     onto the names, which stay in view when that is wider than the screen. */
+  table.tokens .section-path { overflow: hidden; text-overflow: ellipsis; }
   table.tokens tr.section .section-parent {
     font-weight: 400;
     color: var(--vscode-descriptionForeground);
@@ -196,7 +214,10 @@ export const css = `
     border-bottom: 1px solid color-mix(in srgb, var(--vscode-panel-border) 50%, transparent);
     vertical-align: middle;
   }
-  table.tokens tr.token { cursor: default; user-select: none; }
+  /* Stands in for the rows not drawn; its height is theirs. */
+  table.tokens tr.gap td { padding: 0; border: 0; }
+  /* A row brought into view stops clear of the two pinned headings. */
+  table.tokens tr.token { cursor: default; user-select: none; scroll-margin-top: 64px; }
   table.tokens tr.token:hover td { background: var(--vscode-list-hoverBackground); }
   table.tokens tr.token.active td {
     background: var(--vscode-list-activeSelectionBackground);
@@ -306,13 +327,14 @@ export const css = `
   table.tokens tr:hover button.edit, table.tokens tr.active button.edit, table.tokens button.edit:focus-visible { opacity: 0.8; }
 
   /* The detail panel floats over the table's right edge rather than taking
-     width from it, so the table keeps its columns readable. */
+     width from it, so the table keeps its columns readable. Above every
+     heading the table pins. */
   .panel {
     position: absolute;
     top: 0;
     right: 0;
     bottom: 0;
-    z-index: 3;
+    z-index: 5;
     overflow: auto;
     border-left: 1px solid var(--vscode-panel-border);
     background: var(--vscode-sideBar-background, var(--vscode-editor-background));
@@ -323,7 +345,7 @@ export const css = `
     position: absolute;
     top: 0;
     bottom: 0;
-    z-index: 4;
+    z-index: 6;
     width: 6px;
     margin-right: -3px;
     cursor: col-resize;
@@ -532,20 +554,90 @@ export const css = `
   }
   table.tokens .grip {
     display: inline-flex;
-    width: 14px;
+    justify-content: center;
+    width: 10px;
+    margin: 0 -8px;
     height: 16px;
     flex-shrink: 0;
     opacity: 0;
     cursor: grab;
     color: var(--vscode-foreground);
   }
-  table.tokens .grip svg { width: 14px; height: 14px; }
+  table.tokens .grip svg { width: 14px; height: 14px; flex-shrink: 0; }
+  /* The checkbox takes the 14px before the name and the grip sits in the
+     cell's padding, so a name lines up with the heading over it. */
+  table.tokens .pick, table.tokens .pick-gap { width: 14px; height: 14px; flex-shrink: 0; }
+  table.tokens .pick {
+    position: relative;
+    display: inline-flex;
+    padding: 0;
+    border: 1px solid var(--vscode-checkbox-border, currentColor);
+    border-radius: 3px;
+    color: transparent;
+    background: var(--vscode-checkbox-background, transparent);
+    opacity: 0;
+  }
+  /* The whole row height takes the click, not the box alone; the grip keeps its own. */
+  table.tokens .pick::after { content: ""; position: absolute; inset: -8px -4px -8px 0; }
+  table.tokens .pick svg { width: 12px; height: 12px; stroke-width: 2.2; }
+  table.tokens tr:hover .pick, table.tokens tr.active .pick, .table-wrap.picking .pick, table.tokens .pick:focus-visible { opacity: 1; }
+  table.tokens .pick[aria-checked="true"] {
+    color: var(--vscode-button-foreground);
+    background: var(--vscode-button-background);
+    border-color: var(--vscode-contrastBorder, transparent);
+  }
   table.tokens tr:hover .grip, table.tokens tr.active .grip { opacity: 0.45; }
   table.tokens .grip:hover { opacity: 0.9 !important; }
   table.tokens .grip:active { cursor: grabbing; }
   table.tokens tr.dragging td { opacity: 0.35; }
   table.tokens tr.drop-before td { box-shadow: inset 0 2px 0 var(--vscode-focusBorder); }
   table.tokens tr.drop-after td { box-shadow: inset 0 -2px 0 var(--vscode-focusBorder); }
+  /* More mode columns than fit: the table scrolls sideways under the Name
+     column. Stacked, lowest first: names, group headings, column headings, and
+     the Name heading, which both directions scroll under. */
+  table.tokens.scrolls tr.section th { z-index: 2; overflow: clip; }
+  table.tokens.scrolls thead th { z-index: 3; }
+  table.tokens.scrolls thead th:first-child,
+  table.tokens.scrolls tr.token td:first-child {
+    position: sticky;
+    left: 0;
+    border-right: 1px solid var(--vscode-panel-border);
+  }
+  table.tokens.scrolls thead th:first-child { z-index: 4; }
+  table.tokens.scrolls .section-path {
+    position: sticky;
+    left: 30px;
+    width: fit-content;
+    max-width: calc(var(--view-width) - 40px);
+  }
+  /* A theme's row colors can be see-through, so the row's own is laid over the
+     editor's: what scrolls under a name must not show. */
+  table.tokens.scrolls tr.token td:first-child {
+    z-index: 1;
+    background: var(--vscode-editor-background);
+  }
+  table.tokens.scrolls tr.token:hover td:first-child {
+    background-image: linear-gradient(var(--vscode-list-hoverBackground), var(--vscode-list-hoverBackground));
+  }
+  /* The name covers its end of the outline High Contrast draws around the row
+     (above), so it draws that part: top and left here, bottom as its border. */
+  table.tokens.scrolls tr.token.active td:first-child {
+    --outline: var(--vscode-contrastActiveBorder, transparent);
+    --selection: var(--vscode-list-activeSelectionBackground, transparent);
+    background-image:
+      linear-gradient(var(--outline), var(--outline)),
+      linear-gradient(var(--outline), var(--outline)),
+      linear-gradient(var(--selection), var(--selection));
+    background-size: 100% 1px, 1px 100%, auto;
+    background-repeat: no-repeat, no-repeat, repeat;
+    border-bottom-color: var(--vscode-contrastActiveBorder, color-mix(in srgb, var(--vscode-panel-border) 50%, transparent));
+  }
+  table.tokens.scrolls tr.dragging td:first-child { opacity: 1; }
+  table.tokens.scrolls tr.dragging .name-cell { opacity: 0.35; }
+  /* A control brought into view stops clear of the names. */
+  table.tokens.scrolls td:not(:first-child) :is(.cell, button, input) {
+    scroll-margin-left: calc(var(--name-width) + 10px);
+  }
   table.tokens .value-cell { display: flex; align-items: center; gap: 4px; min-width: 0; }
   table.tokens .value-cell .cell { flex: 0 1 auto; min-width: 0; }
   table.tokens .value-cell input.inline { flex: 1; min-width: 0; width: auto; }
@@ -579,6 +671,10 @@ export const css = `
      than the column. */
   table.tokens .name-cell .cell { flex: 0 0 auto; max-width: 100%; }
   table.tokens .name-cell input.inline { flex: 1; min-width: 0; width: auto; }
+  /* An image, not a color, so it is laid over a cell with a background of its own. */
+  table.tokens tr.token.picked:not(.active) td {
+    background-image: linear-gradient(var(--vscode-list-inactiveSelectionBackground), var(--vscode-list-inactiveSelectionBackground));
+  }
 
   .swatch {
     display: inline-block;
@@ -656,6 +752,41 @@ export const css = `
   .backdrop-switch button.active { opacity: 1; background: var(--vscode-toolbar-activeBackground, var(--vscode-toolbar-hoverBackground)); }
 
   .layer + .layer { border-top: 1px solid var(--vscode-panel-border); padding-top: 10px; margin-top: 10px; }
+
+  .selection-bar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 6px 12px;
+    border-top: 1px solid var(--vscode-panel-border);
+    background: var(--vscode-editorWidget-background);
+  }
+  .selection-bar .selection-count { margin-right: 4px; }
+  .selection-bar button:disabled { opacity: 0.5; cursor: default; }
+  .type-menu { position: relative; display: inline-flex; }
+  .type-list {
+    position: absolute;
+    bottom: calc(100% + 4px);
+    left: 0;
+    z-index: 10;
+    max-height: 70vh;
+    overflow-y: auto;
+    padding: 4px;
+    border: 1px solid var(--vscode-menu-border, var(--vscode-panel-border));
+    border-radius: 6px;
+    color: var(--vscode-menu-foreground);
+    background: var(--vscode-menu-background);
+    box-shadow: 0 2px 8px var(--vscode-widget-shadow, transparent);
+  }
+  .type-list button { width: 100%; gap: 6px; color: inherit; background: transparent; white-space: nowrap; }
+  .type-list button:hover, .type-list button:focus {
+    outline: 1px solid var(--vscode-menu-selectionBorder, transparent);
+    outline-offset: -1px;
+    color: var(--vscode-menu-selectionForeground);
+    background: var(--vscode-menu-selectionBackground);
+  }
+  .type-list hr { margin: 4px 0; border: 0; border-top: 1px solid var(--vscode-menu-separatorBackground); }
 
   .statusbar {
     border-top: 1px solid var(--vscode-panel-border);

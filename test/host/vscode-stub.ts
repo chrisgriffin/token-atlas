@@ -8,6 +8,8 @@
  * host registers and see the edit it makes, with `applyEditRefuses` standing
  * in for VS Code turning an edit down; `renameProviders` holds what F2 calls.
  */
+import { minimatch } from "minimatch"
+
 export class EventEmitter<T> {
   private listeners: Array<(e: T) => void> = []
   event = (listener: (e: T) => void) => {
@@ -286,6 +288,43 @@ export function openDocument(path: string, text: string, languageId = "json") {
       doc.isClosed = true
       workspace.textDocuments.splice(workspace.textDocuments.indexOf(doc), 1)
       emit("onDidCloseTextDocument", doc)
+    },
+  }
+}
+
+/** A code document with real lines, as much of `TextDocument` as the providers read. */
+export function codeDocument(
+  text: string,
+  languageId: string,
+  path = "/ws/app.css",
+) {
+  const starts = [0, ...[...text.matchAll(/\n/g)].map(m => m.index + 1)]
+  const offsetAt = (p: Position) => starts[p.line] + p.character
+  const positionAt = (offset: number) => {
+    const line = starts.filter(s => s <= offset).length - 1
+    return new Position(line, offset - starts[line])
+  }
+  return {
+    uri: Uri.file(path),
+    languageId,
+    getText: (range?: Range) =>
+      range
+        ? text.slice(
+            offsetAt(range.start as Position),
+            offsetAt(range.end as Position),
+          )
+        : text,
+    lineAt: (line: number) => ({ text: text.split("\n")[line] }),
+    offsetAt,
+    positionAt,
+    getWordRangeAtPosition(position: Position, regex: RegExp) {
+      const at = offsetAt(position)
+      for (const m of text.matchAll(new RegExp(regex.source, "g"))) {
+        const end = m.index + m[0].length
+        if (m.index <= at && at <= end)
+          return new Range(positionAt(m.index), positionAt(end))
+      }
+      return undefined
     },
   }
 }
@@ -712,13 +751,14 @@ export function reset(): void {
 
 const tick = () => new Promise(r => setImmediate(r))
 
-/** `**\/*.json`-style globs only: what the index's defaults and the tests use. */
-function matches(path: string, glob: string): boolean {
-  const alternatives = glob.replace(/^\{|\}$/g, "").split(",")
-  return alternatives.some(g => {
-    const m = /^\*\*\/\*(\.[\w.]+)$/.exec(g)
-    return m ? path.endsWith(m[1]) : path.endsWith(g.replace(/^\*\*\//, "/"))
-  })
+/** As VS Code reads a glob: a brace around one pattern is that pattern. */
+const matches = (path: string, glob: string) =>
+  minimatch(path, glob.replace(/^\{([^,]*)\}$/, "$1"), { dot: true })
+
+export enum FileType {
+  Unknown = 0,
+  File = 1,
+  Directory = 2,
 }
 
 export const workspace = {
@@ -746,14 +786,34 @@ export const workspace = {
     const base = typeof include === "string" ? "/" : `${include.baseUri.path}/`
     const glob = typeof include === "string" ? include : include.pattern
     return [...disk.keys()]
-      .filter(p => p.startsWith(base) && matches(p, glob))
+      .filter(p => {
+        const inside = p.startsWith(base) && p.slice(base.length)
+        return (
+          inside &&
+          matches(inside, glob) &&
+          !(exclude && matches(inside, exclude))
+        )
+      })
       .map(p => Uri.file(p))
   },
   fs: {
     async stat(uri: Uri) {
       const text = disk.get(uri.path)
-      if (text === undefined) throw new Error(`ENOENT ${uri.path}`)
-      return { size: text.length }
+      if (text !== undefined) return { size: text.length, type: FileType.File }
+      if ([...disk.keys()].some(p => p.startsWith(`${uri.path}/`)))
+        return { size: 0, type: FileType.Directory }
+      throw new Error(`ENOENT ${uri.path}`)
+    },
+    /** The files and folders directly in `uri`, as `disk` holds them. */
+    async readDirectory(uri: Uri): Promise<[string, FileType][]> {
+      const base = `${uri.path}/`
+      const inside = [...disk.keys()].filter(p => p.startsWith(base))
+      return [
+        ...new Set(inside.map(p => p.slice(base.length).split("/")[0])),
+      ].map(name => [
+        name,
+        disk.has(base + name) ? FileType.File : FileType.Directory,
+      ])
     },
     async readFile(uri: Uri) {
       stats.readFile++

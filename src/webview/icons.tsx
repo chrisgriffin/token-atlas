@@ -18,6 +18,11 @@ export const ArrowDown = () => (
     <path d="M8 3v10M4 9l4 4 4-4" />
   </svg>
 )
+export const Check = () => (
+  <svg {...base}>
+    <path d="M3.5 8.5l3 3 6-7" />
+  </svg>
+)
 export const Trash = () => (
   <svg {...base}>
     <path d="M3 4.5h10M6.5 4.5v-1h3v1M4.5 4.5l.7 8.5h5.6l.7-8.5M6.8 7v4M9.2 7v4" />

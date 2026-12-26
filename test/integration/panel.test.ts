@@ -634,18 +634,17 @@ describe("Visual editor", () => {
     await vscode.window.showTextDocument(light, {
       viewColumn: vscode.ViewColumn.One,
     })
+    // Whichever of the two VS Code calls active, press the other's button. In a
+    // window behind another app that is not always the one shown last.
+    const active = vscode.window.activeTextEditor?.document.uri.toString()
+    const [pressed, other] =
+      active === dark.toString() ? [light, dark] : [dark, light]
+    await vscode.commands.executeCommand("tokenAtlas.openCurrent", pressed)
     await waitFor(
-      () =>
-        vscode.window.activeTextEditor?.document.uri.toString() ===
-        light.toString(),
-      "light the active editor",
+      () => kinds(pressed).includes("visual"),
+      "the pressed file in the visual editor",
     )
-    await vscode.commands.executeCommand("tokenAtlas.openCurrent", dark)
-    await waitFor(
-      () => kinds(dark).includes("visual"),
-      "dark in the visual editor",
-    )
-    assert.deepEqual(kinds(light), ["text"])
+    assert.deepEqual(kinds(other), ["text"])
   })
 
   // Both starting points: the side bar closed, and the side bar open on

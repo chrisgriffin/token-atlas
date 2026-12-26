@@ -105,9 +105,16 @@ export function resolveAliases(
 ): Map<string, TokenNode> {
   expandExtends(model.root, external)
   const index = indexTokens(model)
-  const lookup = scopedLookup(index, external, localScope)
+  resolveTokens(index.values(), scopedLookup(index, external, localScope))
+  return index
+}
 
-  for (const token of index.values()) {
+/** Set `resolvedValue` and `resolvedType` on each token, references found by `lookup`. */
+export function resolveTokens(
+  tokens: Iterable<TokenNode>,
+  lookup: Lookup,
+): void {
+  for (const token of tokens) {
     if (token.isAlias && token.reference) {
       // Whole-$value alias: follow the chain to a concrete (possibly
       // composite, possibly itself containing references) value. With no
@@ -121,8 +128,6 @@ export function resolveAliases(
       token.resolvedType = token.type
     }
   }
-
-  return index
 }
 
 /**

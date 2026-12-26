@@ -7,7 +7,9 @@
  * Pure TS — no vscode, no DOM. The host wiring is src/host/hardcodedValues.ts.
  */
 import { toColor } from "./color"
+import { codeParts, isMarkup } from "./embedded"
 import { blankComments, exportName } from "./exportNames"
+import { referencesOf } from "./inlineModes"
 import type { TokenNode } from "./types"
 
 export interface Literal {
@@ -46,9 +48,16 @@ function opensIndentedBlock(text: string, at: number): boolean {
  * defines a custom property or Sass/Less variable — an exported token file is
  * nothing but those, and each one *is* the token. `languageId` `sass` reads
  * the indented syntax, where a newline ends a statement and indentation opens
- * a block.
+ * a block. A markup file is read in its `<style>` blocks only.
  */
 export function findLiterals(source: string, languageId?: string): Literal[] {
+  return codeParts(source, languageId)
+    .filter(part => !isMarkup(languageId) || part.languageId! in SIGILS)
+    .flatMap(part => literalsIn(part.text, part.languageId))
+    .sort((a, b) => a.start - b.start)
+}
+
+function literalsIn(source: string, languageId?: string): Literal[] {
   const text = blankComments(source, languageId)
   const indented = languageId === "sass"
   const out: Literal[] = []
@@ -77,7 +86,7 @@ export function findLiterals(source: string, languageId?: string): Literal[] {
   }
   scan(COLOR, "color")
   scan(DIMENSION, "dimension")
-  return out.sort((a, b) => a.start - b.start)
+  return out
 }
 
 /** The values literals are compared against, computed once per token set. */
@@ -104,6 +113,54 @@ function toPx(value: unknown, rootPx: number): number | undefined {
   if (unit === "px") return n
   if (unit === "rem") return n * rootPx
   return undefined
+}
+
+/**
+ * `tokens` without the tiers the project never ships as variables. A tier is
+ * one file's top-level group (`source` names the file). It is left out when
+ * no stylesheet names any of its own and a tier that ships builds on it,
+ * directly or through other unshipped tiers:
+ * primitives a build inlines into the semantic tokens, whose variable names
+ * would exist nowhere. A category built on only by unnamed groups (`color`
+ * under `shadow` in one file) stays. `named` holds every token some
+ * stylesheet names; while it is empty nothing says what ships, so every token stays.
+ */
+export function shippedTokens(
+  tokens: ReadonlyArray<[key: string, token: TokenNode, source: string]>,
+  named: ReadonlySet<string>,
+): [string, TokenNode][] {
+  const tiers = new Map(
+    tokens.map(([key, token, source]) => [key, `${source}#${token.path[0]}`]),
+  )
+  const shipped = new Set<string>()
+  for (const key of named) {
+    const tier = tiers.get(key)
+    if (tier !== undefined) shipped.add(tier)
+  }
+  const edges = new Map<string, Set<string>>()
+  for (const [key, token] of tokens)
+    for (const ref of referencesOf(token)) {
+      const from = tiers.get(key)!
+      const to = tiers.get(ref)
+      if (to === undefined || to === from) continue
+      if (!edges.has(from)) edges.set(from, new Set())
+      edges.get(from)!.add(to)
+    }
+  // Inlined: reached from a shipped tier through tiers that do not ship.
+  const inlined = new Set<string>()
+  const queue = [...shipped]
+  while (queue.length)
+    for (const to of edges.get(queue.pop()!) ?? [])
+      if (!shipped.has(to) && !inlined.has(to)) {
+        inlined.add(to)
+        queue.push(to)
+      }
+  return tokens
+    .filter(([key]) => {
+      const tier = tiers.get(key)!
+      return !named.size || shipped.has(tier) || !inlined.has(tier)
+    })
+    .map(([key, token]) => [key, token])
 }
 
 export function indexTokenValues(
@@ -155,11 +212,16 @@ export function matchingTokens(
   return keys.sort()
 }
 
+const SIGILS: Record<string, string> = {
+  css: "--",
+  scss: "$",
+  sass: "$",
+  less: "@",
+}
+
 /** The sigil a stylesheet language names its variables with. */
 export function sigilFor(languageId: string): string {
-  if (languageId === "scss" || languageId === "sass") return "$"
-  if (languageId === "less") return "@"
-  return "--"
+  return SIGILS[languageId]
 }
 
 /**

@@ -26,7 +26,7 @@ This is the design document behind Token Atlas — the scope, layered architectu
 
 ## 2. Layered architecture
 
-Even scoped to VS Code only, a three-layer split pays for itself in testability and keeps editor-mechanics bugs away from token logic.
+A three-layer split pays for itself in testability and keeps editor-mechanics bugs away from token logic.
 
 ```
 ┌─────────────────────────────────────────────┐
@@ -49,11 +49,13 @@ Even scoped to VS Code only, a three-layer split pays for itself in testability 
 - **Host adapter** — the thin VS Code shell: registers the custom editor, owns the `TextDocument`, applies edits, brokers the webview message channel. The only place `import vscode` appears.
 - **UI** — a React app that renders the core's model and emits _intent_ messages ("set this value", "create alias"). It never touches the filesystem and never serializes JSON itself.
 
+The `token-atlas` command (`src/cli/`, [how to use it](./rename-command.md)) sits where the host adapter does: it reads a folder with Node, asks core for the edits, and writes them. It has no UI and imports nothing from the host.
+
 **The rule that keeps this honest:** no `vscode` import outside the host adapter, and no DOM/React in the core. If the UI ever needs to "save", it sends an intent; it doesn't write a file.
 
 ### 2.1 `src/host/` — the file map
 
-The only vscode-aware code — all 18 files, alphabetical:
+The only vscode-aware code — every file, alphabetical:
 `activeSet.ts` (the status-bar chooser for which files a `{reference}`
 resolves against: DTCG resolver resolutions first, stepping through each
 modifier when there are more than 12, then Tokens Studio `$themes`),
@@ -107,6 +109,9 @@ landed in the document),
 identifiers in CSS/Sass/Less/JS/TS, matching via `src/core/exportNames.ts`,
 and an inlay hint with the resolved value after each `var(--token)` in
 CSS/Sass/Less, labelled by `src/core/inlay.ts`),
+`example.ts` (Open Example Token File, which the first-run guide's steps run:
+opens a practice copy of `examples/02-tiered/tokens.json` kept in the
+extension's own storage, as text or as the table),
 `hardcodedValues.ts` (the opt-in `tokenAtlas.hardcodedValues` check: a
 stylesheet literal equal to a token, with a replace quick fix, matching via
 `src/core/hardcoded.ts`),
@@ -117,13 +122,16 @@ hints with each alias's resolved value, labelled by `src/core/inlay.ts`),
 `"16px"` / `"200ms"` `$value` to its object form, per token or per file),
 `newTokenFile.ts` (the New Token File command: writes an empty
 `<name>.tokens.json` and opens it),
-`rename.ts` (F2 and the visual editor share its workspace-wide reference
-rewrite, which also re-spells the token's CSS/Sass/Less/JS/TS usages via
-`codeUsages.ts` and `core/exportNames.ts` `renameInIdentifier`, skipping
-generated files; with `tokenAtlas.deprecationWorkflow` on it keeps the old
+`packages.ts` (the token files of the installed packages
+`tokenAtlas.packages` names, read into the index and nowhere else),
+`rename.ts` (F2 and the visual editor share its workspace-wide rename, whose
+edits `core/rename.ts` works out: the references, and the token's
+CSS/Sass/Less/JS/TS usages from `codeUsages.ts`, skipping generated files; with `tokenAtlas.deprecationWorkflow` on it keeps the old
 name as a deprecated alias via `core/serialize.ts`
 `computeAliasRenameEdits`, offers Remove alias in the notification after,
 and backs the Rename Without Alias command),
+`themes.ts` (a token's value in every theme, for the hover card and for lint's
+color rules),
 `tokenEditorProvider.ts` (the Custom Text Editor provider and message bridge),
 `tokenTree.ts` (the Design Tokens panel — every token file in the workspace as
 a root, expanding into its groups and tokens),
@@ -131,7 +139,10 @@ a root, expanding into its groups and tokens),
 icons, kept free of `vscode` imports so vitest can check it),
 and `workspaceIndex.ts` (the workspace-wide token index behind cross-file
 completion, go-to-def, references and rename, and the scan that finds resolver
-documents, and `rowTarget`, the row a right-click menu command acts on).
+documents, `reachOf`, how far a rename or a search that starts in a file goes:
+only that file when it is outside every workspace folder or in the extension's
+own storage, which the scan skips too; and `rowTarget`, the
+row a right-click menu command acts on).
 
 ---
 
@@ -211,7 +222,7 @@ Each composite type needs a **dedicated editor** in the UI (a shadow editor, a t
 
 ### 4.4 Theming / modes
 
-**Update:** the DTCG has since published the [Resolver Module 2025.10](https://www.w3.org/community/reports/design-tokens/CG-FINAL-resolver-20251028/), a `.resolver.json` that composes token files into sets and modifiers (light/dark, sizes) with a defined order. Token Atlas reads it (spec 049): each resolution is a choice in the active-set picker, so the multi-file model below and the spec's own model are the same thing. Inline tokens and file fragments are read too (spec 053); remote URLs are skipped with a warning, because an editor extension fetching over the network is a trust decision the spec leaves optional. The original analysis follows.
+**Update:** the DTCG has since published the [Resolver Module 2025.10](https://www.w3.org/community/reports/design-tokens/CG-FINAL-resolver-20251028/), a `.resolver.json` that composes token files into sets and modifiers (light/dark, sizes) with a defined order. Token Atlas reads it (spec 049): each resolution is a choice in the active-set picker, so the multi-file model below and the spec's own model are the same thing. Inline tokens and file fragments are read too (spec 053); remote URLs are skipped with a warning, because an editor extension fetching over the network is a trust decision the spec leaves optional. Per-mode values written inside a token, `$extensions.mode` as Terrazzo reads it, are read too (`core/inlineModes.ts`): a reference in mode `dark` takes its target's `dark` value, or its `$value` when it has none, down the whole chain. Whichever way themes are written, a hover lists the token's value in all of them (`core/themes.ts`, `host/themes.ts`) and the visual editor gives each mode a column. The original analysis follows.
 
 When this was written, the **stable DTCG spec did not standardize modes/themes.** Tools solve it differently (separate files per theme; or a `$extensions` convention like Tokens Studio's). So "full DTCG support" technically means _the spec as written_ — theming is a decision **you** make on top:
 
@@ -247,22 +258,23 @@ right.
 - `setType { path, tokenType, starterValue? }` · `setDescription { path, description }` · `setDeprecated { path, deprecated, replacement? }`
 - `addToken { parentPath, name }` · `addGroup { parentPath, name }`
 - `deleteNode { path }` · `renameNode { path, newName }`
+- `setTypes { changes[] }` · `deprecateNodes { paths[] }` · `deleteNodes { paths[] }` — a change to several rows at once, each one undo step; each of `changes` is what `setType` carries
 - `moveNode { path, direction }` — the detail panel's move up/down · `reorderNodes { parentPath, order[] }` — the full new order under `parentPath`, from a drag-and-drop
 - `openAsText` — hand the file back to the text editor
 - `openReference { reference }` — open a Referenced by entry in another file: a token file in the Token Editor on that token, a code file as text at the use
 - `setScope { path }` — the table's group scope changed in the webview
 - `setColumnWidths { widths }` — a table column was resized; the host saves the widths for every token file
 - `setMode { context }` — make this context of the file's resolver modifier the active resolution
-- `setModeValue { context, path, value }` — write `$value` at `path` in `context`'s own file
+- `setModeValue { context, path, value }` — write the value `path` has in `context`: `$value` in the context's own file, or the token's own entry under `$extensions.mode` when the modes are inside the tokens
 - `setModeView { view }` — the toolbar's one-mode / side-by-side toggle (`single` or `sideBySide`); saved as `tokenAtlas.modeView`
 
 **Host → webview** — the host sends state.
 
-- `init` and `update`, both carrying the same payload: `{ uri, model, validation, externalTokens, settings, scope, selected?, columnWidths, modes? }`. `uri` is the document the right-click menu's commands act on. `modes` is set only when the file is a mode of a resolver modifier: its contexts, the one it owns, the active one, and each context's values. `init` is the first push; `update` is every later one, including a change typed into the raw JSON in a split pane — so reconciling an external edit is the same message as any other, not a separate one.
+- `init` and `update`, both carrying the same payload: `{ uri, model, validation, externalTokens, settings, scope, selected?, columnWidths, modes? }`. `uri` is the document the right-click menu's commands act on. `modes` is set only when the file is a mode of a resolver modifier, or its tokens write modes (`inline`): its contexts, the one it owns, the active one, and each context's values. `init` is the first push; `update` is every later one, including a change typed into the raw JSON in a split pane — so reconciling an external edit is the same message as any other, not a separate one.
 - `error { message }`
 - `scope { path, select? }` — the Tokens panel picked a group (or a token, via `select`)
 - `renamed { path, newName }` — a rename landed (a `renameNode` intent, or the Rename Without Alias command, from the text editor or a row's menu); a detail panel open on `path` (or inside it) follows the node to its new name
-- `deleted { path }` — a delete landed (a `deleteNode` intent, or the Remove Deprecated Token command, from either editor); a detail panel open on `path` (or inside it) closes
+- `deleted { path }` — a delete landed (a `deleteNode` intent, each token of a `deleteNodes` one, or the Remove Deprecated Token command, from either editor); a detail panel open on `path` (or inside it) closes
 - `references { path, references }` — Find All References from a row's menu: the detail panel opens on `path` with a Referenced by section, each entry a `TokenReference` (`uri`, `file`, `line`, `character`, and in a token file the referencing token's `path` and its resolved `value` and `type`)
 
 There is no `capabilities` handshake and no separate `validation` message —
@@ -294,9 +306,9 @@ than a message anyone sends.
 - **M4 — Aliasing.** Reference picker, resolved-value preview, cycle + dangling-ref detection.
 - **M5 — Validation & decorations.** Schema + semantic errors surfaced inline; color swatches in raw JSON.
 - **M6 — Structure & theming.** Group/token CRUD, rename, reorder, search/filter; implement the chosen multi-file theming model.
-- **M7 — Polish.** Theme-matched styling, large-file performance (virtualized tree), packaging, README, publish to Marketplace.
+- **M7 — Polish.** Theme-matched styling, large-file performance (only the rows on screen are drawn), packaging, README, publish to Marketplace.
 
-M0 to M6 have shipped, and so has most of M7, including the Marketplace publish. The virtualized tree has not (§10).
+All of M0 to M7 have shipped.
 
 A natural **first runnable target is M2** — it proves the whole loop (parse → render → edit → clean save → undo) end to end; everything after is breadth.
 
@@ -329,4 +341,3 @@ These were open before coding; each is now settled in the code.
   is reported on the losing file's token at `tokenAtlas.pathCollisions`
   severity (`information` by default), except paths the active document
   defines itself and paths shared only by one resolver modifier's files.
-- No virtualized tree in the visual editor (filter and panel scoping instead).
