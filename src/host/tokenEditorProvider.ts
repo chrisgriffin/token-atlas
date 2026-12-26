@@ -110,8 +110,9 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
    * again once it closes. VS Code itself often focuses only the frame around
    * the editor's page, and the page, told nothing, would leave the arrow keys
    * dead (#181); its `useTableFocus` does the rest. After the answer `next`
-   * the caller goes on and calls `focusEditor` once it is done, whether or not
-   * it asked anything more: focus coming late would close a prompt it opens.
+   * the caller goes on, and calls `focusEditor` only if it asks nothing more:
+   * focus coming late would close a prompt it opens, or take focus from where
+   * the user moved it as that prompt closed.
    */
   public static async ask<T extends string>(
     message: string,

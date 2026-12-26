@@ -287,7 +287,7 @@ describe("Delete", () => {
     run.mockRestore()
   })
 
-  it("#181 the keys return to the table after Deprecate instead, asked more or not", async () => {
+  it("#181 the keys return to the table after Deprecate instead asks nothing, and stay where a reason box left them", async () => {
     stub.settings.global.deprecationWorkflow = true
     const order: string[] = []
     const { send, doc, edit } = await open()
@@ -303,9 +303,12 @@ describe("Delete", () => {
       async id => void order.push(id),
     )
     const focus = "workbench.action.focusActiveEditorGroup"
-    // Focus comes only once the reason box has closed.
+    // A reason box closed, by Escape or by a click into the side bar: focus
+    // stays where it went, for the bulk Delete and the panel's alike.
     await send({ type: "deleteNodes", paths: paths("color.ink") })
-    expect(order.splice(0)).toEqual(["asked", "reason", focus])
+    expect(order.splice(0)).toEqual(["asked", "reason"])
+    await send({ type: "deleteNode", path: ["color", "ink"] })
+    expect(order.splice(0)).toEqual(["asked", "reason"])
     // Deprecated while the warning was open: no reason box, focus all the same.
     vi.mocked(stub.window.showWarningMessage).mockImplementationOnce(
       async () => {
