@@ -215,7 +215,7 @@ async function renameNode(arg?: unknown, newName?: unknown) {
 
 /** Asks before the menu deletes; replaceable by the integration tests. */
 let confirmDelete = async (message: string): Promise<boolean> =>
-  (await TokenEditorProvider.ask(message, "Delete")) === "Delete"
+  (await TokenEditorProvider.ask(message, ["Delete"])) === "Delete"
 
 /** Not a public API: lets `test/` answer the menu's delete prompt and see its text. */
 export function setMenuDeletePrompt(

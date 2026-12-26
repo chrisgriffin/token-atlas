@@ -267,17 +267,21 @@ describe("Delete", () => {
 
   it("#181 the keys return to the table: focuses the editor once VS Code's own warning closes", async () => {
     const order: string[] = []
+    const answers = [undefined, "Deprecate instead"]
     vi.spyOn(stub.window, "showWarningMessage").mockImplementation(async () => {
       order.push("asked")
-      return undefined
+      return answers.shift() as never
     })
     const run = vi
       .spyOn(stub.commands, "executeCommand")
       .mockImplementation(async id => void order.push(id))
     const { send } = await open()
     await send({ type: "deleteNodes", paths: paths("color.spare") })
-    run.mockRestore()
     expect(order).toEqual(["asked", "workbench.action.focusActiveEditorGroup"])
+    // Not when the reason is asked for next: focus coming late would close it.
+    await send({ type: "deleteNodes", paths: paths("color.spare") })
+    expect(order.slice(2)).toEqual(["asked"])
+    run.mockRestore()
   })
 })
 

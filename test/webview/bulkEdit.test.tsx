@@ -348,6 +348,36 @@ describe("#181 the keys return to the table", () => {
     expect(document.activeElement).toBe(filter)
   })
 
+  it("before a bulk action asks, as a dialog of the system's own gives focus back where it was", () => {
+    show(FILE, true, "update")
+    click(box("size.sm")!)
+    for (const button of [
+      bulkDelete(),
+      screen.getByRole("button", { name: "Deprecate…" }),
+    ]) {
+      act(() => button.focus())
+      fireEvent.click(button)
+      expect(document.activeElement).toBe(wrap())
+    }
+    expect(posted().map(msg => msg.type)).toEqual([
+      "deleteNodes",
+      "deprecateNodes",
+    ])
+  })
+
+  it("not while the panel waits for a rename to reach the file", () => {
+    fireEvent.doubleClick(row("color.red").querySelector("td")!)
+    const name = within(document.querySelector<HTMLElement>(".panel")!)
+    fireEvent.click(name.getByRole("button", { name: "red" }))
+    const input = name.getByDisplayValue("red")
+    fireEvent.change(input, { target: { value: "crimson" } })
+    fireEvent.keyDown(input, { key: "Enter" })
+    expect(posted()).toEqual([
+      { type: "renameNode", path: ["color", "red"], newName: "crimson" },
+    ])
+    expect(document.activeElement).not.toBe(wrap())
+  })
+
   it("not to a table with no rows left", () => {
     click(box("size.sm")!)
     act(() => bulkDelete().focus())

@@ -30,7 +30,7 @@ import { Braces, Close, ModeColumns, ModeSingle } from "./icons"
 import { listGroups } from "./lib/groups"
 import { keep, NONE } from "./lib/picked"
 import { scopeOf, sectionsOf } from "./lib/sections"
-import { useTableFocus } from "./lib/useTableFocus"
+import { focusTable, useTableFocus } from "./lib/useTableFocus"
 import { starterFor } from "./lib/defaults"
 import { SelectionBar } from "./components/SelectionBar"
 
@@ -185,7 +185,7 @@ export function App() {
       .filter(r => picked.keys.has(r.key))
       .map(r => r.node)
   }, [model, picked, scopePath, query])
-  useTableFocus(panelOpen && selected !== null, pickedTokens.length > 0)
+  useTableFocus(panelOpen, pickedTokens.length > 0)
   const aliasCandidates = useMemo(
     () => [...allTokens, ...externalTokens],
     [allTokens, externalTokens],
@@ -557,16 +557,20 @@ export function App() {
           }
           onDeprecate={
             settings().deprecationWorkflow
-              ? tokens =>
+              ? tokens => {
+                  focusTable()
                   post({
                     type: "deprecateNodes",
                     paths: tokens.map(t => t.path),
                   })
+                }
               : undefined
           }
-          onDelete={() =>
+          onDelete={() => {
+            // The system's own dialog gives focus back to where it was.
+            focusTable()
             post({ type: "deleteNodes", paths: pickedTokens.map(t => t.path) })
-          }
+          }}
           onClear={() => setPicked(NONE)}
         />
       )}
