@@ -343,7 +343,8 @@ describe("Visual editor writes", () => {
         const { before, after } = await apply(intent)
         assert.equal(after, expected(before))
         // From a text editor on the same file, which shares its undo steps: the
-        // command finds that one even while the window is not in front.
+        // command finds that one even while the window is not in front, since
+        // `.vscode-test.mjs` leaves no Chat input to take it.
         const doc = await vscode.workspace.openTextDocument(uri)
         await vscode.window.showTextDocument(doc)
         await vscode.commands.executeCommand("undo")
