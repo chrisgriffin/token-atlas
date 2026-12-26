@@ -7,6 +7,8 @@ src/**
 test/**
 fixtures/**
 examples/**
+# The first-run guide opens a copy of this one (src/host/example.ts).
+!examples/02-tiered/tokens.json
 node_modules/**
 **/*.ts
 **/*.tsx

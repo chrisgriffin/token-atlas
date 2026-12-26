@@ -19,6 +19,7 @@ import {
   registerIndexInvalidation,
 } from "./host/workspaceIndex"
 import { registerNewTokenFile } from "./host/newTokenFile"
+import { registerExample } from "./host/example"
 import { registerEditorMenu, setMenuDeletePrompt } from "./host/editorMenu"
 import { registerLegacyFix } from "./host/legacyFix"
 import {
@@ -131,6 +132,8 @@ export function activate(
   )
 
   registerNewTokenFile(context)
+  // The practice file behind the first-run guide (`contributes.walkthroughs`).
+  registerExample(context)
 
   return {
     tokenTree,

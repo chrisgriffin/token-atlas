@@ -37,11 +37,10 @@ import { TokenEditorProvider } from "./tokenEditorProvider"
 import {
   TOKEN_SELECTOR,
   buildWorkspaceIndex,
-  findResolverFiles,
-  findTokenFiles,
   isResolverDocument,
   isTokenDocument,
   keyRange,
+  reachOf,
   rowTarget,
   tokenScopeAt,
 } from "./workspaceIndex"
@@ -49,8 +48,8 @@ import {
 /**
  * Rename the node at `nodePath` in `document` (inside `scope` when it is an
  * inline resolver source), rewriting references in every token file and every
- * inline resolver source, and its usages in code. Throws a RefusedEditError
- * before anything is edited.
+ * inline resolver source, and its usages in code, as far as `reachOf` says.
+ * Throws a RefusedEditError before anything is edited.
  */
 async function buildRenameEdit(
   document: vscode.TextDocument,
@@ -80,17 +79,18 @@ async function buildRenameEdit(
     }
     return out
   }
+  const reach = await reachOf(document)
   const edits = renameEdits(
     [{ file: self, scope }],
     nodePath,
     newName,
-    await open(await findTokenFiles()),
-    await open(await findResolverFiles()),
+    await open(reach.files),
+    await open(reach.resolvers),
     keepAlias ? await buildWorkspaceIndex() : undefined,
   )
   const edit = new vscode.WorkspaceEdit()
   for (const [file, list] of edits) add(edit, file.document, list)
-  await addCodeUsages(edit, scope.text, nodePath, newName)
+  if (reach.code) await addCodeUsages(edit, scope.text, nodePath, newName)
   return edit
 }
 
