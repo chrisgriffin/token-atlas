@@ -12,13 +12,14 @@ import {
   within,
 } from "@testing-library/react"
 
-vi.mock("../../src/webview/vscodeApi", () => ({
-  post: vi.fn(),
-  getPanelWidth: vi.fn(),
-  getSelectedPath: vi.fn(),
-  setPanelWidthState: vi.fn(),
-  setSelectedPathState: vi.fn(),
-}))
+// Before the editor's modules load: VS Code gives its page this function.
+vi.hoisted(() =>
+  vi.stubGlobal("acquireVsCodeApi", () => ({
+    postMessage: () => {},
+    getState: () => undefined,
+    setState: () => {},
+  })),
+)
 
 import { validate } from "../../src/core"
 import { parseTokens } from "../../src/core/parse"
@@ -87,11 +88,15 @@ const use = (control: HTMLElement) => {
 }
 
 beforeEach(() => {
-  globalThis.ResizeObserver = class {
-    observe() {}
-    disconnect() {}
-    unobserve() {}
-  } as unknown as typeof ResizeObserver
+  vi.stubGlobal(
+    "ResizeObserver",
+    vi.fn(
+      class {
+        observe = vi.fn()
+        disconnect = vi.fn()
+      },
+    ),
+  )
   // jsdom says no when nothing is focused; a browser goes by the window.
   vi.spyOn(document, "hasFocus").mockReturnValue(true)
   render(<App />)
@@ -99,8 +104,8 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
-  vi.clearAllMocks()
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
 })
 
 describe("#185 keeps the keyboard's place: the alias picker", () => {
