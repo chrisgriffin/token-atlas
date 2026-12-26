@@ -16,6 +16,7 @@ import {
   type ValidationIssue,
 } from "../../core/types"
 import { replacementKey } from "../../core/validate"
+import { TextInput } from "../editors/fields"
 
 interface HeaderProps {
   name: string
@@ -234,7 +235,24 @@ export function DeprecatedField({
   replacements?: string[]
 }) {
   const on = value !== undefined && value !== false
-  const reason = typeof value === "string" ? value : ""
+  const stored = typeof value === "string" ? value : ""
+  // The reason last written, until the file has it. Any other change to the
+  // stored one, such as an undo, draws the box again with that.
+  const [sent, setSent] = useState<string | null>(null)
+  const [answered, setAnswered] = useState(stored)
+  const [box, setBox] = useState(0)
+  if (answered !== stored) {
+    setAnswered(stored)
+    setSent(null)
+    if (sent !== stored) setBox(box + 1)
+  }
+  const reason = sent ?? stored
+  const write = (text: string) => {
+    const next = text.trim()
+    if (next === reason) return
+    setSent(next)
+    onChange(next || true)
+  }
   const current = replacementKey(reason) ?? ""
   const options =
     current && replacements && !replacements.includes(current)
@@ -258,11 +276,11 @@ export function DeprecatedField({
         <span>Mark as deprecated</span>
       </label>
       {on && (
-        <input
-          key={reason}
-          defaultValue={reason}
+        <TextInput
+          key={box}
+          value={reason}
           placeholder="Reason or replacement, e.g. use {color.brand.primary}"
-          onBlur={e => onChange(e.target.value.trim() || true)}
+          onCommit={write}
         />
       )}
       {on && options && (

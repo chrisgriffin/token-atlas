@@ -34,6 +34,8 @@ Design choices already made for the visual editor (`src/webview/`). Keep them wh
 
 ## The detail panel
 
+**Its text and number fields write as you type**, once typing pauses, and closing the panel with Escape writes what is left. Escape discards only an unfinished rename, and raw JSON waits for its _Save value_.
+
 The header is still open to a better design. Until it gets one:
 
 - **Its actions look like buttons, never bare icons.** Without a button's shape they read as loose icons.
