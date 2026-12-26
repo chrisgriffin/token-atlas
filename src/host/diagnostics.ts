@@ -48,6 +48,7 @@ import {
 } from "../core"
 import {
   buildWorkspaceIndex,
+  decode,
   externalIndexFor,
   findResolverFiles,
   findTokenFiles,
@@ -257,7 +258,7 @@ function lintConfigIn(
     const uri = vscode.Uri.joinPath(folder.uri, LINT_CONFIG)
     hit = Promise.resolve(vscode.workspace.fs.readFile(uri)).then(
       bytes => {
-        const text = Buffer.from(bytes).toString("utf8")
+        const text = decode(bytes)
         return { uri, text, ...parseLintConfig(text) }
       },
       () => undefined, // no config file: lint is silent
@@ -539,6 +540,29 @@ async function deprecatedCodeDiagnostics(
   )
 }
 
+/**
+ * `file`, which the disk opens from `dir`, with each part in the letter case
+ * the disk has it in. A disk that ignores case opens the file by any other,
+ * but the index knows it by this one only. A folder that cannot be listed is
+ * taken as written.
+ */
+async function nameOnDisk(dir: vscode.Uri, file: string): Promise<string> {
+  const out: string[] = []
+  for (const part of file.split("/")) {
+    let names: string[] = []
+    try {
+      const folder = vscode.Uri.joinPath(dir, ...out)
+      const entries = await vscode.workspace.fs.readDirectory(folder)
+      names = entries.map(([name]) => name)
+    } catch {
+      /* no names to compare with */
+    }
+    const other = names.find(n => n.toLowerCase() === part.toLowerCase())
+    out.push(names.includes(part) || !other ? part : other)
+  }
+  return out.join("/")
+}
+
 /** A resolver document's problems, and a warning on every source that is not there. */
 async function resolverDiagnostics(
   document: vscode.TextDocument,
@@ -597,12 +621,12 @@ async function resolverDiagnostics(
     let problem: string | undefined
     let target = text
     if (source.file) {
+      const uri = vscode.Uri.joinPath(dir, source.file)
       try {
-        target = new TextDecoder().decode(
-          await vscode.workspace.fs.readFile(
-            vscode.Uri.joinPath(dir, source.file),
-          ),
-        )
+        target = decode(await vscode.workspace.fs.readFile(uri))
+        const named = await nameOnDisk(dir, source.file)
+        if (named !== source.file)
+          problem = `File not found: ${source.file}. The file is named ${named}, in different letter case.`
       } catch {
         problem = `File not found: ${source.file}`
       }

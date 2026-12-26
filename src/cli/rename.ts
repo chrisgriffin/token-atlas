@@ -18,6 +18,7 @@ import {
 } from "../core"
 import { readArgs, USAGE, UsageError, type RenameArgs } from "./args"
 import {
+  pathOnDisk,
   readSettings,
   readWorkspace,
   WorkspaceError,
@@ -196,15 +197,16 @@ function targetsOf(
     throw new Refusal(
       `No token or group is named "${key}" in the ${count(tokens.length + resolvers.length, "token file")} found.`,
     )
-  const wanted =
-    chosen === undefined
-      ? undefined
-      : new Set(
-          [root, here].map(from =>
-            relative(root, resolve(from, chosen)).replace(/\\/g, "/"),
-          ),
-        )
-  const targets = wanted ? defined.filter(t => wanted.has(t.file.uri)) : defined
+  let targets = defined
+  if (chosen !== undefined) {
+    const named = (as: (path: string) => string | undefined) => {
+      const wanted = [root, here].map(from => as(resolve(from, chosen)))
+      return defined.filter(t => wanted.includes(t.file.uri))
+    }
+    targets = named(path => relative(root, path).replace(/\\/g, "/"))
+    // By another name the disk opens it by: other letter case, or a link.
+    if (!targets.length) targets = named(path => pathOnDisk(root, path))
+  }
   if (!targets.length)
     throw new Refusal(`${chosen} does not define "${key}". These do:`, names)
   const inTargets = [...new Set(targets.map(t => t.file.uri))]

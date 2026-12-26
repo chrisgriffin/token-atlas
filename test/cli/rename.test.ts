@@ -210,9 +210,10 @@ describe("an alias kept for a token that is itself deprecated", () => {
   })
 })
 
+const LIGHT = json({ bg: { $type: "color", $value: "#ffffff" } })
+const DARK = json({ bg: { $type: "color", $value: "#000000" } })
+
 describe("a path two files define", () => {
-  const LIGHT = json({ bg: { $type: "color", $value: "#ffffff" } })
-  const DARK = json({ bg: { $type: "color", $value: "#000000" } })
   const CARD = json({ card: { $type: "color", $value: "{bg}" } })
   beforeEach(() =>
     put({ "light.json": LIGHT, "dark.json": DARK, "card.json": CARD }),
@@ -270,6 +271,53 @@ describe("a path two files define", () => {
     expect(contents()["packages/ds/dark.json"]).toBe(
       DARK.replace("bg", "surface"),
     )
+  })
+})
+
+describe("a file or settings as Windows leaves them (#176)", () => {
+  it("--file finds a file by another name the disk opens it by", () => {
+    put({ "ds/light.json": LIGHT, "ds/dark.json": DARK })
+    // As `DS/light.json` on a disk that ignores letter case, on any disk.
+    symlinkSync(join(root, "ds"), join(root, "Design"), "junction")
+    expect(cli("rename", "bg", "surface", "--file", "Design/light.json")).toBe(
+      0,
+    )
+    expect(contents()["ds/light.json"]).toBe(LIGHT.replace("bg", "surface"))
+    expect(contents()["ds/dark.json"]).toBe(DARK)
+  })
+
+  it("--file names no file: says which define the token", () => {
+    put({ "light.json": LIGHT, "dark.json": DARK })
+    expect(cli("rename", "bg", "surface", "--file", "gone.json")).toBe(1)
+    expect(complained).toBe(
+      'gone.json does not define "bg". These do:\n  dark.json\n  light.json\n',
+    )
+  })
+
+  it("--file takes the file by the name given before one the disk leads to", () => {
+    put({ "other.json": DARK, "sub/light.json": LIGHT })
+    symlinkSync(join(root, "other.json"), join(root, "light.json"))
+    expect(
+      run(
+        ["rename", "bg", "surface", "--cwd", "..", "--file", "light.json"],
+        join(root, "sub"),
+        () => {},
+        text => (complained = text),
+      ),
+    ).toBe(0)
+    expect(contents()["sub/light.json"]).toBe(LIGHT.replace("bg", "surface"))
+    expect(contents()["other.json"]).toBe(DARK)
+  })
+
+  it("reads settings that start with a byte order mark", () => {
+    put({
+      "a.json": LIGHT,
+      "b.json": DARK,
+      ".vscode/settings.json": `\uFEFF${json({ "tokenAtlas.exclude": ["b.json"] })}`,
+    })
+    expect(cli("rename", "bg", "surface")).toBe(0)
+    expect(contents()["a.json"]).toBe(LIGHT.replace("bg", "surface"))
+    expect(contents()["b.json"]).toBe(DARK)
   })
 })
 
