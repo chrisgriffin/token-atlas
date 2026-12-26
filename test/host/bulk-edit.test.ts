@@ -54,7 +54,7 @@ const answer = (with_: DeleteAnswer) => {
 
 /** The Token Editor on the file: what it takes and what it posts back. */
 async function open() {
-  const { doc } = stub.openDocument(PATH, TOKENS)
+  const { doc, edit } = stub.openDocument(PATH, TOKENS)
   const posted: HostToWebview[] = []
   let send!: (msg: WebviewToHost) => Promise<void>
   await new TokenEditorProvider({
@@ -84,6 +84,7 @@ async function open() {
   const edits = vi.spyOn(stub.workspace, "applyEdit")
   return {
     doc,
+    edit,
     send,
     edits,
     tokens: () => JSON.parse(doc.getText()),
@@ -307,6 +308,27 @@ describe("Deprecate", () => {
       ink: { $deprecated: "Retired; use {color.paper} instead" },
       old: { $deprecated: "Too light." },
       spare: { $deprecated: "Retired; use {color.paper} instead" },
+    })
+  })
+
+  it("keeps a reason one of them was given while the prompts were open", async () => {
+    stub.settings.global.deprecationWorkflow = true
+    stub.prompts.pickAnswer = { label: "No replacement", key: "" }
+    const { doc, edit, send, tokens } = await open()
+    // While the reason box is open, color.spare is deprecated in a text editor.
+    vi.spyOn(stub.window, "showInputBox").mockImplementationOnce(async () => {
+      const text = JSON.parse(doc.getText())
+      text.color.spare.$deprecated = "use C"
+      edit(json(text))
+      return "Retired"
+    })
+    await send({
+      type: "deprecateNodes",
+      paths: paths("color.ink", "color.spare"),
+    })
+    expect(tokens().color).toMatchObject({
+      ink: { $deprecated: "Retired" },
+      spare: { $deprecated: "use C" },
     })
   })
 

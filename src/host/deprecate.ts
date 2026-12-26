@@ -544,9 +544,10 @@ export async function deprecateAll(
         )
       : { reason, replacement }
   if (!asked) return false
-  // The prompts leave the file open to change: only what is still there.
-  const still = [...tokensAt(document, paths)].filter(([key]) =>
-    tokens.has(key),
+  // The prompts leave the file open to change: only what is still there and
+  // still not deprecated, so a reason written meanwhile is kept.
+  const still = [...tokensAt(document, paths)].filter(
+    ([key, token]) => tokens.has(key) && !deprecation(token),
   )
   const edit = new vscode.WorkspaceEdit()
   applyIn(
