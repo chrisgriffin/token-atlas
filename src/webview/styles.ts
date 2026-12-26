@@ -162,6 +162,9 @@ export const css = `
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  /* Moves the ellipsis off the heading, whose cell is as wide as the table,
+     onto the names, which stay in view when that is wider than the screen. */
+  table.tokens .section-path { overflow: hidden; text-overflow: ellipsis; }
   table.tokens tr.section .section-parent {
     font-weight: 400;
     color: var(--vscode-descriptionForeground);
@@ -552,6 +555,52 @@ export const css = `
   table.tokens tr.dragging td { opacity: 0.35; }
   table.tokens tr.drop-before td { box-shadow: inset 0 2px 0 var(--vscode-focusBorder); }
   table.tokens tr.drop-after td { box-shadow: inset 0 -2px 0 var(--vscode-focusBorder); }
+  /* More mode columns than fit: the table scrolls sideways under the Name
+     column. Stacked, lowest first: names, group headings, column headings, and
+     the Name heading, which both directions scroll under. */
+  table.tokens.scrolls tr.section th { z-index: 2; overflow: clip; }
+  table.tokens.scrolls thead th { z-index: 3; }
+  table.tokens.scrolls thead th:first-child,
+  table.tokens.scrolls tr.token td:first-child {
+    position: sticky;
+    left: 0;
+    border-right: 1px solid var(--vscode-panel-border);
+  }
+  table.tokens.scrolls thead th:first-child { z-index: 4; }
+  table.tokens.scrolls .section-path {
+    position: sticky;
+    left: 30px;
+    width: fit-content;
+    max-width: calc(var(--view-width) - 40px);
+  }
+  /* A theme's row colors can be see-through, so the row's own is laid over the
+     editor's: what scrolls under a name must not show. */
+  table.tokens.scrolls tr.token td:first-child {
+    z-index: 1;
+    background: var(--vscode-editor-background);
+  }
+  table.tokens.scrolls tr.token:hover td:first-child {
+    background-image: linear-gradient(var(--vscode-list-hoverBackground), var(--vscode-list-hoverBackground));
+  }
+  /* The name covers its end of the outline High Contrast draws around the row
+     (above), so it draws that part: top and left here, bottom as its border. */
+  table.tokens.scrolls tr.token.active td:first-child {
+    --outline: var(--vscode-contrastActiveBorder, transparent);
+    --selection: var(--vscode-list-activeSelectionBackground, transparent);
+    background-image:
+      linear-gradient(var(--outline), var(--outline)),
+      linear-gradient(var(--outline), var(--outline)),
+      linear-gradient(var(--selection), var(--selection));
+    background-size: 100% 1px, 1px 100%, auto;
+    background-repeat: no-repeat;
+    border-bottom-color: var(--vscode-contrastActiveBorder, color-mix(in srgb, var(--vscode-panel-border) 50%, transparent));
+  }
+  table.tokens.scrolls tr.dragging td:first-child { opacity: 1; }
+  table.tokens.scrolls tr.dragging .name-cell { opacity: 0.35; }
+  /* A control brought into view stops clear of the names. */
+  table.tokens.scrolls td:not(:first-child) :is(.cell, button, input) {
+    scroll-margin-left: calc(var(--name-width) + 10px);
+  }
   table.tokens .value-cell { display: flex; align-items: center; gap: 4px; min-width: 0; }
   table.tokens .value-cell .cell { flex: 0 1 auto; min-width: 0; }
   table.tokens .value-cell input.inline { flex: 1; min-width: 0; width: auto; }

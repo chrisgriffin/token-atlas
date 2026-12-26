@@ -8,6 +8,7 @@ Design choices already made for the visual editor (`src/webview/`). Keep them wh
 - **One section per group, as in Figma's variables table.** The heading shows the parent path dimmed and the group's own name in full, and sticks under the column header. A row shows only the token's own name.
 - **A group's own tokens come before its subgroups.** Each group then has one heading, so the order can differ from the file's.
 - **Group names keep their own case and can be edited.** They are never uppercased. Clicking a name in a heading opens the group's panel, where it is renamed.
+- **The Name column stays in place while the table scrolls sideways.** It scrolls only when there are more mode columns than fit: each keeps at least 180px, room for a swatch and a reference, instead of shrinking until neither can be read. Headings stay in view in both directions. A table that fits, and any table with one value column, looks as it did.
 - **A click anywhere in an editable cell starts the edit.** The text alone is too small a target.
 - **The dropdown arrow in a value cell sits right after the content**, not at the cell's far edge.
 
