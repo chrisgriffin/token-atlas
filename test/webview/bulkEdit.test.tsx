@@ -98,12 +98,15 @@ beforeEach(() => {
     disconnect() {}
     unobserve() {}
   } as unknown as typeof ResizeObserver
+  // jsdom says no when nothing is focused; a browser goes by the window.
+  vi.spyOn(document, "hasFocus").mockReturnValue(true)
   render(<App />)
   show(FILE)
 })
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
+  vi.restoreAllMocks()
 })
 
 describe("picking rows", () => {
@@ -305,6 +308,73 @@ describe("picking rows", () => {
     )
     expect(picked()).toEqual(["color.green", "size.sm"])
     expect(bar()!.textContent).toContain("2 selected")
+  })
+})
+
+describe("#181 the keys return to the table", () => {
+  const bulkDelete = () => screen.getByRole("button", { name: "Delete…" })
+  /** VS Code took focus for a prompt, and has now given the window it back. */
+  const promptClosed = () => {
+    act(() => (document.activeElement as HTMLElement).blur())
+    fireEvent.focus(window)
+  }
+
+  it("after a prompt, whether or not it changed the file", () => {
+    click(box("size.sm")!)
+    act(() => bulkDelete().focus())
+    promptClosed()
+    expect(document.activeElement).toBe(wrap())
+    press("ArrowUp")
+    expect(row("size.fresh").className).toContain("active")
+  })
+
+  it("after a prompt whose rows went while VS Code still had focus", () => {
+    click(box("size.sm")!)
+    act(() => bulkDelete().focus())
+    const has = vi.spyOn(document, "hasFocus").mockReturnValue(false)
+    const { sm: _, ...size } = FILE.size
+    show({ ...FILE, size }, false, "update")
+    has.mockRestore()
+    fireEvent.focus(window)
+    expect(document.activeElement).toBe(wrap())
+  })
+
+  it("not from a control that still has focus, nor before the editor is used", () => {
+    fireEvent.focus(window)
+    expect(document.activeElement).toBe(document.body)
+    const filter = screen.getByPlaceholderText("Filter tokens…")
+    act(() => filter.focus())
+    fireEvent.focus(window)
+    expect(document.activeElement).toBe(filter)
+  })
+
+  it("not to a table with no rows left", () => {
+    click(box("size.sm")!)
+    act(() => bulkDelete().focus())
+    show({}, false, "update")
+    promptClosed()
+    expect(document.activeElement).toBe(document.body)
+  })
+
+  it("after the panel deletes its token, or closes with focus in it", () => {
+    const inPanel = (name: string) =>
+      within(document.querySelector<HTMLElement>(".panel")!).getByRole(
+        "button",
+        { name },
+      )
+    fireEvent.doubleClick(row("color.red").querySelector("td")!)
+    act(() => inPanel("Delete").focus())
+    fireEvent.click(inPanel("Delete"))
+    fireEvent.click(inPanel("Delete"))
+    expect(posted()).toEqual([{ type: "deleteNode", path: ["color", "red"] }])
+    expect(document.querySelector(".panel")).toBeNull()
+    expect(document.activeElement).toBe(wrap())
+
+    fireEvent.doubleClick(row("color.green").querySelector("td")!)
+    act(() => inPanel("Move down").focus())
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" })
+    expect(document.querySelector(".panel")).toBeNull()
+    expect(document.activeElement).toBe(wrap())
   })
 })
 

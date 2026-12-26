@@ -354,11 +354,7 @@ function applyIn(
 
 /** Asks before removing a token that is still used; replaceable by the integration tests. */
 let confirmRemoval = async (message: string): Promise<boolean> =>
-  (await vscode.window.showWarningMessage(
-    message,
-    { modal: true },
-    "Remove",
-  )) === "Remove"
+  (await TokenEditorProvider.ask(message, "Remove")) === "Remove"
 
 /** Not a public API: lets `test/integration/` answer the removal prompt and see its text. */
 export function setRemovalPrompt(
@@ -405,11 +401,7 @@ let askDelete = async (
   message: string,
   buttons: string[] = [INSTEAD, ANYWAY],
 ): Promise<DeleteAnswer> => {
-  const picked = await vscode.window.showWarningMessage(
-    message,
-    { modal: true },
-    ...buttons,
-  )
+  const picked = await TokenEditorProvider.ask(message, ...buttons)
   if (picked === INSTEAD) return { action: "deprecate" }
   return picked === undefined ? undefined : { action: "delete" }
 }

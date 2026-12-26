@@ -105,6 +105,27 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
     return receive(msg)
   }
 
+  /**
+   * Ask in a modal about a token in the active editor, and focus that editor
+   * again once it closes. VS Code itself often focuses only the frame around
+   * the editor's page, and the page, told nothing, would leave the arrow keys
+   * dead (#181); its `useTableFocus` does the rest.
+   */
+  public static async ask<T extends string>(
+    message: string,
+    ...buttons: T[]
+  ): Promise<T | undefined> {
+    const picked = await vscode.window.showWarningMessage(
+      message,
+      { modal: true },
+      ...buttons,
+    )
+    await vscode.commands.executeCommand(
+      "workbench.action.focusActiveEditorGroup",
+    )
+    return picked
+  }
+
   /** Whether `receive` on `uri` has an editor to take the intent: the state
    *  `receive` itself reads, so a check of it cannot disagree with a send. */
   public static canReceive(uri: vscode.Uri): boolean {

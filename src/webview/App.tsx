@@ -30,6 +30,7 @@ import { Braces, Close, ModeColumns, ModeSingle } from "./icons"
 import { listGroups } from "./lib/groups"
 import { keep, NONE } from "./lib/picked"
 import { scopeOf, sectionsOf } from "./lib/sections"
+import { useTableFocus } from "./lib/useTableFocus"
 import { starterFor } from "./lib/defaults"
 import { SelectionBar } from "./components/SelectionBar"
 
@@ -184,6 +185,7 @@ export function App() {
       .filter(r => picked.keys.has(r.key))
       .map(r => r.node)
   }, [model, picked, scopePath, query])
+  useTableFocus(panelOpen && selected !== null, pickedTokens.length > 0)
   const aliasCandidates = useMemo(
     () => [...allTokens, ...externalTokens],
     [allTokens, externalTokens],
