@@ -45,7 +45,7 @@ describe("lint — the rule ids", () => {
   })
 })
 
-describe("lint — absent config is silence (FR-3)", () => {
+describe("lint — absent config is silence", () => {
   const doc = {
     a: { x: { ...srgb(0.5), $value: "{b.y}" } },
     b: { y: srgb(0.2), "Bad Name": srgb(0.1) },

@@ -26,7 +26,7 @@ export type WebviewToHost =
       replacement?: string
     }
   | ({ type: "setType" } & TypeChange)
-  /** The three bulk edits (spec 177), each one undo step. */
+  /** The three bulk edits (#177), each one undo step. */
   | { type: "setTypes"; changes: TypeChange[] }
   | { type: "deprecateNodes"; paths: string[][] }
   | { type: "deleteNodes"; paths: string[][] }
@@ -49,7 +49,7 @@ export type WebviewToHost =
   | { type: "setModeValue"; context: string; path: string[]; value: unknown }
   /** The toolbar's view toggle; saved as `tokenAtlas.modeView`. */
   | { type: "setModeView"; view: ModeView }
-  /** Open a Referenced by entry in another file (spec 83). */
+  /** Open a Referenced by entry in another file (#83). */
   | { type: "openReference"; reference: TokenReference }
 
 /** A new `$type` for one node; `undefined` takes its own out. */
@@ -60,7 +60,7 @@ export interface TypeChange {
   starterValue?: unknown
 }
 
-/** One place Find All References found a token used (spec 83). */
+/** One place Find All References found a token used (#83). */
 export interface TokenReference {
   /** The file it is in. */
   uri: string
@@ -117,7 +117,7 @@ export interface EditorSettings {
 }
 
 interface State {
-  /** The document's URI: the right-click menu's commands act on it (spec 022). */
+  /** The document's URI: the right-click menu's commands act on it. */
   uri: string
   model: TokenDocumentModel
   validation: ValidationResult

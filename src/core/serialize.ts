@@ -112,7 +112,7 @@ function meet(a: Edit, b: Edit): boolean {
 }
 
 /**
- * Several edits as one set, for one undo step (spec 177). It spells what the
+ * Several edits as one set, for one undo step (#177). It spells what the
  * steps would if each read the text the one before it left, which matters to
  * neighbors: two can move the same comma. What comes back is ranged edits
  * against `text` itself, and they leave every byte the steps left.
@@ -534,7 +534,7 @@ type Lookup = (key: string) => TokenNode | undefined
 const RENAMED = "Renamed"
 
 /**
- * Rename under the deprecation workflow (spec 019): rename as
+ * Rename under the deprecation workflow: rename as
  * computeRenameEdits does, and keep the old name as a deprecated alias of the
  * new one, so whatever still uses it keeps resolving. A group leaves a group
  * of aliases, one per token. The alias goes in right after the renamed
@@ -802,8 +802,8 @@ function renderAlias(
 
 /**
  * The `$deprecated` value for a reason and a replacement token. The
- * replacement is the reason's first `{reference}` (spec 015,
- * docs/adr/ADR-003-deprecation-replacement.md), so picking one swaps the
+ * replacement is the reason's first `{reference}`
+ * (docs/adr/ADR-003-deprecation-replacement.md), so picking one swaps the
  * reason's first reference for it, or adds `use {…} instead` when it has none;
  * `""` takes it out again. `undefined` keeps the reason as typed. No reason
  * and no replacement is plain `true`.

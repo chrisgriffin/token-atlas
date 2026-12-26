@@ -149,7 +149,7 @@ export function App() {
   useEffect(() => {
     setSelectedPathState(selectedPath)
   }, [selectedPath])
-  // The list holds until the panel moves to another token (spec 83 FR-003),
+  // The list holds until the panel moves to another token (#83),
   // then goes: coming back must not show it again, out of date.
   const selectedKey = selectedPath?.join(".") ?? null
   useEffect(() => {
@@ -300,7 +300,7 @@ export function App() {
         overflow: "hidden",
       }}
       // The right-click menu's commands act on this document; each row and
-      // group heading adds its own section and path (spec 022).
+      // group heading adds its own section and path.
       data-vscode-context={JSON.stringify({ uri })}
       onKeyDown={e => {
         if (e.key !== "Escape") return

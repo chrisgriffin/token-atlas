@@ -14,7 +14,6 @@
       "Bash(npm test:*)",
       "Bash(npx prettier:*)",
       "Bash(npx tsc:*)",
-      "Bash(node scripts/:*)",
       "Bash(git status:*)",
       "Bash(git diff:*)",
       "Bash(git log:*)",
