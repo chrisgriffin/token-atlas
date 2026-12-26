@@ -2,7 +2,7 @@
   "name": "token-atlas",
   "displayName": "Token Atlas: Visual Design Token Editor",
   "description": "Edit W3C/DTCG design tokens in VS Code: hovers, completion, go-to-definition, rename, color swatches and validation in token JSON and the CSS, Sass and JS built from it, plus an opt-in visual editor.",
-  "version": "1.1.2",
+  "version": "1.2.0",
   "publisher": "chrisgriffinio",
   "author": {
     "name": "Chris Griffin",
