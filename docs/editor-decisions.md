@@ -41,7 +41,7 @@ The header is still open to a better design. Until it gets one:
 - **Close sits alone in the top right corner, outlined.** It acts on the panel, so it stays out of the token's actions.
 - **No token action sits beside the breadcrumb**, which can grow long. The space under it keeps a short one clear of the buttons.
 - **No color swatch tile in the header.** It does not suit every token type.
-- **Focus in the panel stays in it** when it moves to another node, as from a breadcrumb, or its alias picker closes. Escape then closes the panel.
+- **Focus in the panel stays in it** when it moves to another node, as from a breadcrumb, or when its alias picker or rename box closes. Escape then closes the panel.
 
 ## Modes
 

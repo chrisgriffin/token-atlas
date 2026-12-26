@@ -16,6 +16,7 @@ import {
   type ValidationIssue,
 } from "../../core/types"
 import { replacementKey } from "../../core/validate"
+import { useHandBack } from "../lib/useTableFocus"
 
 interface HeaderProps {
   name: string
@@ -57,6 +58,7 @@ export function NodeHeader({
   onClose,
 }: HeaderProps) {
   const [renaming, setRenaming] = useState(false)
+  useHandBack(renaming)
   const [nameDraft, setNameDraft] = useState(name)
   const [bad, setBad] = useState(false)
   // Set once Enter or Escape has closed the box, so the blur that follows

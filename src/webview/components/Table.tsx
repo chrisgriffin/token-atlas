@@ -360,13 +360,15 @@ export function Table({
     const at = order.indexOf(currentKey ?? "")
     if (at >= 0) place.current = { order, at, view }
   }, [order, currentKey, view])
-  /** Where the arrow keys go on from without a current row: the first row left
-   *  of it and those that followed it, or the top in another scope or filter. */
-  const resumeAt = () => {
+  /** The row an arrow key goes to with no current row: on from where that was,
+   *  or the top in another scope or filter. */
+  const resume = (step: 1 | -1) => {
     const was = place.current
     if (was.view !== view) return 0
+    // It or, once deleted, the first row left of those that followed it.
     const next = was.order.slice(was.at).find(key => places.has(key))
-    return next === undefined ? rows.length : order.indexOf(next)
+    const at = next === undefined ? rows.length : order.indexOf(next)
+    return step === 1 && next !== was.order[was.at] ? at : at + step
   }
   // An inherited token has no key in this file, so no bulk edit takes one.
   const own = useMemo(
@@ -432,10 +434,10 @@ export function Table({
         onPick(all(picked, [...own]))
         break
       case "ArrowDown":
-        move(row ? i + 1 : resumeAt())
+        move(row ? i + 1 : resume(1))
         break
       case "ArrowUp":
-        move((row ? i : resumeAt()) - 1)
+        move(row ? i - 1 : resume(-1))
         break
       case "Home":
         move(0)
@@ -1146,7 +1148,6 @@ function AliasSelect({
     <span
       ref={wrap}
       className="alias-wrap"
-      onClick={stop}
       onMouseDown={stop}
       onDoubleClick={stop}
       onKeyDown={e => {
@@ -1171,6 +1172,8 @@ function AliasSelect({
           className="alias-popover"
           role="dialog"
           aria-label="Choose a token to alias"
+          // The button's click goes on to the row, which it makes the current one.
+          onClick={stop}
           style={{ top: pos.top, left: pos.left }}
         >
           <AliasPicker

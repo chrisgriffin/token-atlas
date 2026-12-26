@@ -123,6 +123,19 @@ describe("#185 keeps the keyboard's place: the alias picker", () => {
     expect(current()).toBe("blue")
   })
 
+  it("on the row it was opened on, though another was the current one", () => {
+    goTo("gray")
+    use(
+      within(row("red")).getByRole("button", {
+        name: "Alias to another token",
+      }),
+    )
+    expect(current()).toBe("red")
+    press("Escape")
+    press("ArrowDown")
+    expect(current()).toBe("green")
+  })
+
   it("in the panel, after a pick", () => {
     goTo("green")
     press("Enter")
@@ -169,6 +182,14 @@ describe("#185 keeps the keyboard's place: the panel", () => {
     expect(panel()).toBeNull()
     show(file(["ruby", ...COLORS.slice(1)]))
     expect(title()).toBe("ruby")
+    expect(document.activeElement).toBe(panel())
+  })
+
+  it("a canceled rename does too", () => {
+    openRed()
+    use(crumb("red"))
+    press("Escape")
+    expect(title()).toBe("red")
     expect(document.activeElement).toBe(panel())
   })
 
@@ -222,6 +243,19 @@ describe("#185 keeps the keyboard's place: a deleted row", () => {
   ])("%s at the end goes to the last row left", (key, to) => {
     goTo("teal")
     remove("teal")
+    press(key)
+    expect(current()).toBe(to)
+  })
+
+  it.each([
+    ["ArrowDown", "blue"],
+    ["ArrowUp", "red"],
+  ])("%s goes on from a row still there after a group was shown", (key, to) => {
+    goTo("green")
+    press("Enter")
+    use(within(panel()).getByRole("button", { name: "color" }))
+    press("Escape")
+    expect(current()).toBeUndefined()
     press(key)
     expect(current()).toBe(to)
   })
