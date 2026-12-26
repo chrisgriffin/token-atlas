@@ -30,6 +30,7 @@ function start() {
   return activate({
     subscriptions,
     extensionUri: stub.Uri.file("/ext"),
+    globalStorageUri: stub.Uri.file("/storage"),
     globalState: {
       get: (key: string) => globalState.get(key),
       update: async (key: string, value: unknown) =>

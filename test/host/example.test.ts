@@ -100,33 +100,104 @@ describe("opening the example", () => {
 
   it("opens where the example already is, never on top of the guide", async () => {
     const uri = stub.Uri.file(COPY)
-    const guide = { viewColumn: 1, tabs: [{ input: undefined }] }
     const text = { input: new stub.TabInputText(uri), isDirty: false }
+    // The guide's page has no input. The example behind it does not count.
+    const page = { input: undefined }
+    const guide = { viewColumn: 1, activeTab: page, tabs: [page, text] }
     const table = {
       input: new stub.TabInputCustom(uri, TokenEditorProvider.viewType),
     }
-    const groups = [guide, { viewColumn: 2, tabs: [text] as unknown[] }]
+    const side = { viewColumn: 2, activeTab: text as unknown, tabs: [text] }
+    const groups = [guide, side]
     vi.spyOn(stub.window.tabGroups, "all", "get").mockReturnValue(
       groups as never,
     )
     await open("table")
     expect(openWith).toEqual([[uri, TokenEditorProvider.viewType, 2]])
     expect(stub.closedTabs).toEqual([text])
-    groups[1].tabs = [table]
+    Object.assign(side, { activeTab: table, tabs: [table] })
     await open()
     expect(stub.textEditorsShown[0].options).toMatchObject({ viewColumn: 2 })
   })
 
-  it("keeps the changes made in it, the named token renamed included", async () => {
+  it("keeps the changes made in it, and offers a fresh copy once the token is gone", async () => {
     const mine = EXAMPLE.replace('"action":', '"cta":')
     stub.disk.set(COPY, mine)
     await open()
     expect(stub.disk.get(COPY)).toBe(mine)
+    const [doc] = stub.workspace.textDocuments
+    expect(doc.getText()).toBe(mine)
+    expect(stub.shown).toEqual([
+      'This example no longer has the "action" token. Start over with a fresh copy?',
+    ])
     expect(stub.textEditorsShown[0].options).toEqual({
       selection: undefined,
       preview: false,
       viewColumn: undefined,
     })
+  })
+})
+
+describe("starting over", () => {
+  beforeEach(() => {
+    stub.disk.set(COPY, "{}")
+    vi.spyOn(stub.window, "showInformationMessage").mockResolvedValue(
+      "Start Over" as never,
+    )
+  })
+
+  it("puts the example back as one edit, with the cursor on the token", async () => {
+    await open()
+    await vi.waitFor(() => expect(stub.textEditorsShown).toHaveLength(2))
+    expect(stub.workspace.textDocuments[0].getText()).toBe(EXAMPLE)
+    // The file on disk is the user's to save.
+    expect(stub.disk.get(COPY)).toBe("{}")
+    const { selection } = stub.textEditorsShown[1].options as {
+      selection?: stub.Range
+    }
+    expect(selection).toBeDefined()
+  })
+
+  it("leaves the file as it is when the edit is turned down", async () => {
+    stub.applyEditRefuses.value = true
+    const apply = vi.spyOn(stub.workspace, "applyEdit")
+    await open()
+    await vi.waitFor(() => expect(apply).toHaveBeenCalled())
+    await new Promise(r => setImmediate(r))
+    expect(stub.textEditorsShown).toHaveLength(1)
+  })
+})
+
+describe("the steps check themselves off", () => {
+  const steps = () =>
+    vi
+      .mocked(stub.commands.executeCommand)
+      .mock.calls.filter(([id]) => id === "setContext")
+      .map(([, ...args]) => args)
+
+  it("once a reference in the example is hovered", () => {
+    const { provider } = stub.providers.find(p => p.kind === "hover")!
+    const hover = (needle: string) =>
+      (
+        provider as { provideHover(doc: unknown, at: stub.Position): unknown }
+      ).provideHover(
+        stub.openDocument(COPY, EXAMPLE).doc,
+        new stub.Position(0, EXAMPLE.indexOf(needle) + 3),
+      )
+    expect(hover('"$description"')).toBeUndefined()
+    expect(steps()).toEqual([])
+    expect(hover('"{primitive.color.blue-500}"')).toBeUndefined()
+    expect(steps()).toEqual([["tokenAtlas.example.hovered", true]])
+  })
+
+  it("once the token is renamed in the example, and in no other file", () => {
+    const renamed = EXAMPLE.replace("{semantic.color.action}", "{x}")
+    stub.openDocument("/ws/other.json", EXAMPLE).edit(renamed)
+    const example = stub.openDocument(COPY, EXAMPLE)
+    example.edit(`${EXAMPLE}\n`)
+    expect(steps()).toEqual([])
+    example.edit(renamed)
+    expect(steps()).toEqual([["tokenAtlas.example.renamed", true]])
   })
 })
 
@@ -155,6 +226,20 @@ describe("a file outside the workspace", () => {
     const { doc } = stub.openDocument(COPY, EXAMPLE)
     const found = await references(doc)
     expect(found).toEqual([COPY])
+  })
+
+  it("reaches the workspace from a listed package installed above it", async () => {
+    const installed = "/node_modules/@acme/tokens/tokens.json"
+    stub.settings.global = { packages: ["@acme/tokens"] }
+    stub.disk.set(installed, EXAMPLE)
+    invalidateWorkspaceIndex()
+    registerLanguageFeatures({ subscriptions: [] } as never)
+    const { doc } = stub.openDocument(installed, EXAMPLE)
+    expect(await references(doc)).toEqual([
+      installed,
+      "/ws/mine.tokens.json",
+      "/ws/mine.css",
+    ])
   })
 
   it("lists a resolver's own inline references", async () => {

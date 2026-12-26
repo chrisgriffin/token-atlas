@@ -53,6 +53,19 @@ describe("the first-run guide", () => {
     ])
   })
 
+  it("checks the hover and the rename off when example.ts says they were done", () => {
+    const source = readFileSync("src/host/example.ts", "utf8")
+    for (const [id, key] of [
+      ["hoverReference", "hovered"],
+      ["renameToken", "renamed"],
+    ]) {
+      expect(step(id).completionEvents).toEqual([
+        `onContext:tokenAtlas.example.${key}`,
+      ])
+      expect(source).toContain(`done("${key}")`)
+    }
+  })
+
   it("names a reference and a token the example has", () => {
     const text = readFileSync(EXAMPLE, "utf8")
     const [, reference] = /``(\{[^}]+\})``/.exec(

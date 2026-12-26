@@ -534,7 +534,10 @@
                 "hcLight": "media/walkthrough/hover-light.png"
               },
               "altText": "The hover card for a reference to a blue"
-            }
+            },
+            "completionEvents": [
+              "onContext:tokenAtlas.example.hovered"
+            ]
           },
           {
             "id": "renameToken",
@@ -550,7 +553,7 @@
               "altText": "The rename box open on the token named action"
             },
             "completionEvents": [
-              "onCommand:editor.action.rename"
+              "onContext:tokenAtlas.example.renamed"
             ]
           },
           {

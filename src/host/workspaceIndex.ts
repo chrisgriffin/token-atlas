@@ -357,12 +357,18 @@ export interface Reach {
 
 /**
  * How far a rename, a search or a count that starts in `document` reaches:
- * the whole workspace, or, for a file outside every workspace folder, that
- * file. The index never holds such a file, so a reference or a code use in
- * the workspace with the same name is to another token.
+ * the whole workspace, or only that file when the index cannot hold it, since
+ * a use of the same name in the workspace is then of another token. The index
+ * holds files of the workspace folders and of the packages listed, which may
+ * be installed above them; the old side of a diff has its file's path.
  */
 export async function reachOf(document: vscode.TextDocument): Promise<Reach> {
-  if (vscode.workspace.getWorkspaceFolder(document.uri))
+  const { uri } = document
+  const known =
+    vscode.workspace.getWorkspaceFolder(uri) ??
+    vscode.workspace.getWorkspaceFolder(vscode.Uri.file(uri.path)) ??
+    (await findPackageFiles()).find(f => f.uri.toString() === uri.toString())
+  if (known)
     return {
       files: await findTokenFiles(),
       resolvers: await findResolverFiles(),
