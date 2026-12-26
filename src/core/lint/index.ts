@@ -15,7 +15,8 @@ import {
   wcagContrast,
 } from "../color"
 import { referencesOf } from "../inlineModes"
-import { indexTokens, resolveValue } from "../resolve"
+import { indexTokens, scopedLookup, type Lookup } from "../resolve"
+import { themesAcross, type ThemeSet } from "../themes"
 import type {
   GroupNode,
   TokenDocumentModel,
@@ -32,16 +33,21 @@ export * from "./config"
  * define. This document's own tokens win, as everywhere (invariant 4), except
  * those `localScope` rejects: a set the active theme disables defines nothing
  * — see `resolveAliases`.
+ *
+ * The two rules that compare colors do so in every theme: the modes written
+ * inside the tokens, and `contexts`, the resolver contexts the host read.
  */
 export function lintTokens(
   model: TokenDocumentModel,
   config: LintConfig,
   external?: Map<string, TokenNode>,
   localScope?: (key: string) => boolean,
+  contexts: readonly ThemeSet[] = [],
 ): ValidationIssue[] {
   const issues: ValidationIssue[] = []
   const local = indexTokens(model)
   const tokens = [...local.values()]
+  const lookup = scopedLookup(local, external, localScope)
   const emit = (code: LintRuleId) => {
     const level = config.rules[code] ?? "warn"
     if (level === "off" || config.silenced.has(code)) return undefined
@@ -61,20 +67,36 @@ export function lintTokens(
   if (vocab && config.vocabularies?.length)
     vocabularyRule(tokens, config, vocab)
   const ramp = emit("token-atlas/ramp-not-monotonic")
-  if (ramp && config.rampPaths?.length) rampRule(tokens, config.rampPaths, ramp)
+  if (ramp && config.rampPaths?.length)
+    rampRule(tokens, config.rampPaths, lookup, contexts, ramp)
   const name = emit("token-atlas/name-case")
   if (name && config.naming) nameRule(model.root, config, name)
   const contrast = emit("token-atlas/contrast-insufficient")
   if (contrast && config.contrastPairs?.length) {
-    const own = (key: string) =>
-      localScope && !localScope(key) ? undefined : local.get(key)
-    const lookup = (key: string) => own(key) ?? external?.get(key)
-    contrastRule(own, lookup, config.contrastPairs, contrast)
+    const own = scopedLookup(local, undefined, localScope)
+    contrastRule(own, lookup, contexts, config.contrastPairs, contrast)
   }
   return issues
 }
 
 type Emit = (path: string[], message: string) => void
+
+const list = new Intl.ListFormat("en")
+
+/** Where a finding holds, to follow it: ` in dark`, or nothing when the one
+ *  theme judged has no name. */
+const inThemes = (found: readonly string[], judged: number): string =>
+  found[0] === ""
+    ? ""
+    : ` in ${found.length === judged ? "every theme" : list.format(found)}`
+
+/** `items` under the key `of` gives each, in the order first met. */
+function groupBy<T>(items: readonly T[], of: (item: T) => string) {
+  const groups = new Map<string, T[]>()
+  for (const item of items)
+    groups.set(of(item), [...(groups.get(of(item)) ?? []), item])
+  return groups
+}
 
 /** A tier is a path's first segment; a mode suffix (`system/dark`) is not part of it. */
 function tierIndex(key: string, tiers: string[]): number {
@@ -146,46 +168,67 @@ function lightness(value: unknown): number | undefined {
  * Within a ramp, ordered by numeric step, lightness moves one way. The
  * direction is the one most steps take (ties go to the first change), so a
  * single bad first step is one finding, not a flag on every step after it.
- * Equal neighbours are a plateau, never a reversal.
+ * Equal neighbours are a plateau, never a reversal. Each theme is judged on
+ * its own, since a dark theme often runs its ramps the other way.
  */
-function rampRule(tokens: TokenNode[], rampPaths: string[], emit: Emit): void {
-  const ramps = new Map<
-    string,
-    Array<{ token: TokenNode; step: number; l: number }>
-  >()
-  for (const token of tokens) {
-    if (
-      (token.resolvedType ?? token.type) !== "color" ||
-      !/^\d+(\.\d+)?$/.test(token.name)
-    ) {
-      continue
-    }
-    const parent = token.path.slice(0, -1)
-    if (!rampPaths.some(p => pathMatches(p, parent))) continue
-    const l = lightness(token.resolvedValue ?? token.value)
-    if (l === undefined) continue
-    const key = parent.join(".")
-    ramps.set(key, [
-      ...(ramps.get(key) ?? []),
-      { token, step: Number(token.name), l },
-    ])
-  }
-
-  for (const steps of ramps.values()) {
-    steps.sort((a, b) => a.step - b.step)
-    const signs = steps.slice(1).map((s, i) => Math.sign(s.l - steps[i].l))
-    const total = signs.reduce((a, b) => a + b, 0)
-    const direction = Math.sign(total) || signs.find(s => s !== 0)
-    if (!direction) continue
-    signs.forEach((sign, i) => {
-      if (sign !== -direction) return
-      const { token } = steps[i + 1]
-      emit(
-        token.path,
-        `"${token.path.join(".")}" is ${direction > 0 ? "darker" : "lighter"} than the step before it, "${steps[i].token.path.join(".")}", reversing the ramp.`,
+function rampRule(
+  tokens: TokenNode[],
+  rampPaths: string[],
+  lookup: Lookup,
+  contexts: readonly ThemeSet[],
+  emit: Emit,
+): void {
+  const steps = tokens.filter(
+    token =>
+      (token.resolvedType ?? token.type) === "color" &&
+      /^\d+(\.\d+)?$/.test(token.name) &&
+      rampPaths.some(p => pathMatches(p, token.path.slice(0, -1))),
+  )
+  for (const ramp of groupBy(steps, t =>
+    t.path.slice(0, -1).join("."),
+  ).values()) {
+    ramp.sort((a, b) => Number(a.name) - Number(b.name))
+    const themes = themesAcross(ramp, lookup, contexts)
+    const found = themes.flatMap(({ name, at }) =>
+      reversals(ramp, token => lightness(at(token)?.resolvedValue)).map(r => ({
+        ...r,
+        theme: name,
+      })),
+    )
+    for (const same of groupBy(found, r => r.message).values()) {
+      const [{ token, message }] = same
+      const where = inThemes(
+        same.map(r => r.theme),
+        themes.length,
       )
-    })
+      emit(token.path, `${message}, reversing the ramp${where}.`)
+    }
   }
+}
+
+/** The steps of one ramp, in order, that run against the rest of it. */
+function reversals(
+  ramp: readonly TokenNode[],
+  lightnessOf: (token: TokenNode) => number | undefined,
+): { token: TokenNode; message: string }[] {
+  const steps = ramp.flatMap(token => {
+    const l = lightnessOf(token)
+    return l === undefined ? [] : [{ token, l }]
+  })
+  const signs = steps.slice(1).map((s, i) => Math.sign(s.l - steps[i].l))
+  const total = signs.reduce((a, b) => a + b, 0)
+  const direction = Math.sign(total) || signs.find(s => s !== 0)
+  if (!direction) return []
+  return signs.flatMap((sign, i) => {
+    if (sign !== -direction) return []
+    const { token } = steps[i + 1]
+    return [
+      {
+        token,
+        message: `"${token.path.join(".")}" is ${direction > 0 ? "darker" : "lighter"} than the step before it, "${steps[i].token.path.join(".")}"`,
+      },
+    ]
+  })
 }
 
 // A leading digit fits every case: t-shirt steps like `2xl` are not a defect.
@@ -223,50 +266,90 @@ function nameRule(root: GroupNode, config: LintConfig, emit: Emit): void {
 
 /**
  * Each declared pair is judged where its foreground is defined, on resolved
- * values, so an alias or a background in another file counts as what it is.
+ * values, so an alias or a background in another file counts as what it is,
+ * and in every theme that has both sides. However many themes a pair fails
+ * in, it is one finding.
  * A side that is not a color is reported rather than skipped: a typo in the
  * config would otherwise silence its pair for good. A foreground no file
  * defines has nowhere to be judged, so it is reported on the background.
  */
 function contrastRule(
-  own: (key: string) => TokenNode | undefined,
-  lookup: (key: string) => TokenNode | undefined,
+  own: Lookup,
+  lookup: Lookup,
+  contexts: readonly ThemeSet[],
   pairs: ContrastPair[],
   emit: Emit,
 ): void {
-  const colorOf = (key: string) => {
-    const token = lookup(key)
-    const value = token && resolveValue(token.value, lookup)
-    return toColor(value) ? value : undefined
-  }
   for (const { foreground, background, target } of pairs) {
-    const token =
-      own(foreground) ?? (lookup(foreground) ? undefined : own(background))
+    const fg = lookup(foreground)
+    const bg = lookup(background)
+    const token = own(foreground) ?? (fg ? undefined : own(background))
     if (!token) continue
-    const fg = colorOf(foreground)
-    const bg = colorOf(background)
-    const missing = !fg ? foreground : !bg ? background : undefined
-    const ratio = missing ? null : wcagContrast(fg, bg)
-    if (ratio === null) {
-      const why = missing
-        ? `"${missing}" does not resolve to a color`
+    const verdicts = verdictsOf(fg, bg, lookup, contexts)
+    const where = (some: Verdict[]) =>
+      inThemes(
+        some.map(v => v.theme),
+        verdicts.length,
+      )
+
+    const unchecked = verdicts.filter(v => v.ratio === null)
+    for (const [side, some] of groupBy(unchecked, v => v.missing ?? "")) {
+      const why = side
+        ? `"${side === "fg" ? foreground : background}" does not resolve to a color`
         : "both resolve to colors, but their contrast could not be computed"
       emit(
         token.path,
-        `Contrast of "${foreground}" on "${background}" could not be checked: ${why}.`,
+        `Contrast of "${foreground}" on "${background}" could not be checked${where(some)}: ${why}.`,
       )
-      continue
     }
+
     const named =
       typeof target === "number" ? undefined : CONTRAST_TARGETS[target]
     const min = named ? named.min : (target as number)
-    if (ratio >= min) continue
+    const low = verdicts.filter(v => v.ratio !== null && v.ratio < min)
+    if (!low.length) continue
     const wanted = named
       ? `WCAG ${named.label} (${min}:1)`
       : `the target ${min}:1`
+    const ratios = groupBy(low, v => `${v.ratio}:1`)
+    const ordered = low.map(v => v.ratio!).sort((a, b) => a - b)
+    // Every theme fails: the range says it, where a list would name them all.
+    const has =
+      ratios.size > 1 && low.length === verdicts.length
+        ? `${ordered[0]}:1 to ${ordered.at(-1)}:1${where(low)}`
+        : [...ratios].map(([ratio, some]) => ratio + where(some)).join(", ")
     emit(
       token.path,
-      `"${foreground}" on "${background}" has contrast ${ratio}:1, below ${wanted}.`,
+      `"${foreground}" on "${background}" has contrast ${has}, below ${wanted}.`,
     )
   }
+}
+
+interface Verdict {
+  theme: string
+  /** Null when it could not be worked out. */
+  ratio: number | null
+  /** The side that is not a color there. */
+  missing?: "fg" | "bg"
+}
+
+/** The contrast of `fg` on `bg` in each theme that has both. */
+function verdictsOf(
+  fg: TokenNode | undefined,
+  bg: TokenNode | undefined,
+  lookup: Lookup,
+  contexts: readonly ThemeSet[],
+): Verdict[] {
+  if (!fg || !bg) return [{ theme: "", ratio: null, missing: fg ? "bg" : "fg" }]
+  const judge = (themes: ReturnType<typeof themesAcross>) =>
+    themes.flatMap(({ name: theme, at }): Verdict[] => {
+      const [on, under] = [at(fg), at(bg)]
+      if (!on || !under) return []
+      const [a, b] = [on.resolvedValue, under.resolvedValue]
+      const missing = !toColor(a) ? "fg" : !toColor(b) ? "bg" : undefined
+      return [{ theme, missing, ratio: missing ? null : wcagContrast(a, b) }]
+    })
+  const verdicts = judge(themesAcross([fg, bg], lookup, contexts))
+  // Two tokens no theme has together are judged as the workspace has them.
+  return verdicts.length ? verdicts : judge(themesAcross([], lookup, []))
 }

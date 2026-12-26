@@ -1,7 +1,7 @@
 /**
- * A token's value in every theme, for the hover card: the modes it holds, the
- * contexts of each resolver that lists its file, or each file that defines the
- * same path.
+ * A token's value in every theme, for the hover card and lint: the modes it
+ * holds, the contexts of each resolver that lists its file, or, in the hover,
+ * each file that defines the same path.
  */
 import * as vscode from "vscode"
 import {
@@ -12,9 +12,12 @@ import {
   parseResolver,
   resolverFiles,
   themeGroup,
+  themeRows,
+  tokenIn,
   type Lookup,
   type ResolverModifier,
   type ThemeGroup,
+  type ThemeSet,
   type TokenNode,
 } from "../core"
 import {
@@ -28,27 +31,34 @@ import {
 
 type Index = Map<string, IndexedToken>
 
-/** A modifier's name, and every token of each of its contexts. */
+/** A modifier's name, and every token of each of its contexts, read on the
+ *  first call only: each context merges its files again. */
 interface ModifierThemes {
   name: string
-  contexts: [string, Map<string, TokenNode>][]
+  contexts: [string, () => Map<string, TokenNode>][]
 }
 
 interface ResolverThemes {
   uri: vscode.Uri
-  /** Every file it draws on, itself included for tokens written inline. */
-  files: Set<string>
-  /** The keys a token at `path` in the file `home` has in its contexts. */
+  /** Every file it draws on, with each name it has for it, itself included
+   *  (`""`) for tokens written inline. */
+  files: Map<string, string[]>
+  /** The keys a token at `path` in `home`, one of its files, has in its contexts. */
   keys(home: string, path: readonly string[]): string[]
-  /** Read on the first call only: each context merges its files again. */
-  modifiers(): ModifierThemes[]
+  modifiers: ModifierThemes[]
 }
 
 /**
  * Kept beside the index they were read with, which is rebuilt whenever a file
  * or the active set changes: a hover after the first is a lookup.
  */
-const read = new WeakMap<Index, Promise<ResolverThemes[]>>()
+const cache = new WeakMap<Index, Promise<ResolverThemes[]>>()
+
+function resolversOf(ws: Index): Promise<ResolverThemes[]> {
+  const resolvers = cache.get(ws) ?? readResolvers()
+  cache.set(ws, resolvers)
+  return resolvers
+}
 
 async function readResolvers(): Promise<ResolverThemes[]> {
   const texts = new Map(
@@ -74,22 +84,78 @@ async function readResolvers(): Promise<ResolverThemes[]> {
         input,
         packages,
       )
-    let modifiers: ModifierThemes[] | undefined
+    const files = new Map<string, string[]>()
+    for (const file of resolverFiles(resolver))
+      files.set(at(file), [...(files.get(at(file)) ?? []), file])
     return [
       {
         uri,
-        files: new Set(resolverFiles(resolver).map(at)),
+        files,
         keys: (home, path) =>
-          resolverFiles(resolver)
-            .filter(f => at(f) === home)
-            .flatMap(f => keysInResolver(resolver, f, path)),
-        modifiers: () =>
-          (modifiers ??= resolver.modifiers.map(m => ({
-            name: m.name,
-            contexts: [...m.contexts.keys()].map(c => [c, tokensIn(m, c)]),
-          }))),
+          files.get(home)!.flatMap(f => keysInResolver(resolver, f, path)),
+        modifiers: resolver.modifiers.map(m => ({
+          name: m.name,
+          contexts: [...m.contexts.keys()].map(c => {
+            let tokens: Map<string, TokenNode> | undefined
+            return [c, () => (tokens ??= tokensIn(m, c))]
+          }),
+        })),
       },
     ]
+  })
+}
+
+/** Where a token is written: its file, and its path there. */
+interface Home {
+  file: string
+  path: readonly string[]
+}
+
+/**
+ * Each modifier of `resolvers` as a set of themes. A token in a file its
+ * resolver does not list is the same in all of them: what `lookup` makes of it.
+ */
+function contextSets(
+  resolvers: readonly ResolverThemes[],
+  lookup: Lookup,
+  homeOf: (token: TokenNode) => Home,
+): ThemeSet[] {
+  return resolvers.flatMap(({ uri, files, keys, modifiers }) =>
+    modifiers.map(({ name, contexts }) => ({
+      title:
+        resolvers.length > 1
+          ? `${name}, ${vscode.workspace.asRelativePath(uri)}`
+          : name,
+      themes: contexts.map(([context, tokens]) => ({
+        name: context,
+        at: (token: TokenNode) => {
+          const { file, path } = homeOf(token)
+          if (!files.has(file)) return tokenIn(token, undefined, lookup)
+          // A file a source lists by pointer has its keys there less the pointer.
+          return keys(file, path)
+            .map(k => tokens().get(k))
+            .find(t => t)
+        },
+      })),
+    })),
+  )
+}
+
+/** Every resolver's themes, for lint on the token file `document`: its own
+ *  tokens are written there, any other where the index `ws` found it. */
+export async function resolverThemes(
+  document: vscode.Uri,
+  lookup: Lookup,
+  ws: Index,
+): Promise<ThemeSet[]> {
+  return contextSets(await resolversOf(ws), lookup, token => {
+    const hit = ws.get(token.path.join("."))
+    return hit?.token === token
+      ? {
+          file: hit.uri.toString(),
+          path: [...(hit.base ?? []).map(String), ...token.path],
+        }
+      : { file: document.toString(), path: token.path }
   })
 }
 
@@ -103,35 +169,14 @@ export async function themesOf(
 ): Promise<ThemeGroup[]> {
   const key = token.path.join(".")
   const file = String(home)
-  const resolvers = read.get(ws) ?? readResolvers()
-  read.set(ws, resolvers)
   // One that does not list the file has another token at this path, if any.
-  const listed = (await resolvers).filter(r => r.files.has(file))
-  const groups = [modeGroup(token, lookup)]
-  for (const { uri, keys, modifiers } of listed) {
-    // A file a source lists by pointer has its keys there less the pointer.
-    const there = keys(file, token.path)
-    for (const { name, contexts } of modifiers())
-      groups.push(
-        themeGroup(
-          listed.length > 1
-            ? `${name}, ${vscode.workspace.asRelativePath(uri)}`
-            : name,
-          contexts.flatMap(([context, tokens]) => {
-            const hit = there.map(k => tokens.get(k)).find(t => t)
-            return hit
-              ? [
-                  {
-                    name: context,
-                    value: hit.value,
-                    resolved: hit.resolvedValue,
-                  },
-                ]
-              : []
-          }),
-        ),
-      )
-  }
+  const listed = (await resolversOf(ws)).filter(r => r.files.has(file))
+  const groups = [
+    modeGroup(token, lookup),
+    ...contextSets(listed, lookup, () => ({ file, path: token.path })).map(
+      set => themeGroup(set.title, themeRows(set, token)),
+    ),
+  ]
   if (!listed.length) {
     const definitions = definitionsOf(ws, key)
     if (definitions.some(d => d.uri.toString() === file))

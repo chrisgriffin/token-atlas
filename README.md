@@ -165,6 +165,8 @@ Token Atlas can check your own naming and tiering conventions. Put a `token-atla
 
 Each rule is `"off"`, `"warn"` (the default), or `"error"`. Findings show up in Problems on save.
 
+The contrast and color ramp rules check every theme, whether it is a mode written inside the tokens or a context of a resolver, and the message names the ones that fail.
+
 ## DTCG support
 
 Token Atlas targets the Design Tokens Format Module **2025.10**, the first stable release: groups, `$type` inheritance, `{alias}` and `$ref` references, `$extends`, validation of every value type, and color math through [colorjs.io](https://colorjs.io). Color values are objects (`{ "colorSpace": "srgb", "components": [0.231, 0.51, 0.965] }`) and dimensions are `{ "value": 16, "unit": "px" }`. The quick fix in the editor upgrades older string values for you.
