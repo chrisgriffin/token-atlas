@@ -1,40 +1,60 @@
 import { useEffect, useLayoutEffect } from "react"
 
+/** Whether the control that last had focus was in the detail panel. */
+let inPanel = false
+
 /** In place: the table's own box may be scrolled out of view. */
-export function focusTable() {
-  document
-    .querySelector<HTMLElement>(".table-wrap")
-    ?.focus({ preventScroll: true })
-}
+const focusOn = (selector: string) =>
+  document.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true })
 
-/** Focus left on nothing goes to the table, so the arrow keys carry on there. */
+export const focusTable = () => focusOn(".table-wrap")
+
+/** Focus left on nothing goes back where it was: to the panel while that is
+ *  open, or else to the table, so the arrow keys carry on there. */
 function catchFocus() {
-  if (document.activeElement === document.body) focusTable()
+  if (document.activeElement !== document.body) return
+  if (inPanel && document.querySelector(".panel")) focusOn(".panel")
+  else focusTable()
 }
 
-/** Hands the keys back to the table when the window gets focus back with none
- *  of its controls focused, as after a prompt (#181), and when the panel or
- *  the selection bar closes with the focused control in it. */
-export function useTableFocus(panelOpen: boolean, barShown: boolean) {
+/** Not while another editor has focus: that would take it from there. */
+const catchIfHere = () => {
+  if (document.hasFocus()) catchFocus()
+}
+
+/**
+ * Catches focus when the window gets it back with none of its controls
+ * focused, as after a prompt (#181); when the panel or the selection bar
+ * closes with the focused control in it; and when the panel moves to another
+ * node, which replaces every control in it (#185). `panelNode` is the node the
+ * panel shows, null while it waits for a rename to reach the file.
+ */
+export function useTableFocus(
+  panelOpen: boolean,
+  panelNode: string | null,
+  barShown: boolean,
+) {
   useEffect(() => {
-    const back = () => window.addEventListener("focus", catchFocus)
-    // Not before a control has been used: Tab then starts at the toolbar.
-    document.addEventListener("focusin", back, { once: true })
+    inPanel = false
+    const note = (e: FocusEvent) => {
+      inPanel = !!(e.target as Element).closest(".panel")
+      // Not before a control has been used: Tab then starts at the toolbar.
+      window.addEventListener("focus", catchFocus)
+    }
+    document.addEventListener("focusin", note)
     return () => {
-      document.removeEventListener("focusin", back)
+      document.removeEventListener("focusin", note)
       window.removeEventListener("focus", catchFocus)
     }
   }, [])
   useHandBack(panelOpen)
   useHandBack(barShown)
+  useLayoutEffect(() => {
+    if (panelNode !== null && inPanel) catchIfHere()
+  }, [panelNode])
 }
 
-function useHandBack(shown: boolean) {
-  useLayoutEffect(() => {
-    if (!shown) return
-    return () => {
-      // Not while another editor has focus: that would take it from there.
-      if (document.hasFocus()) catchFocus()
-    }
-  }, [shown])
+/** Catches the focus that goes with something `shown` when it closes. */
+export function useHandBack(shown: boolean) {
+  useLayoutEffect(() => (shown ? catchIfHere : undefined), [shown])
 }

@@ -19,6 +19,7 @@ import { all, extend, NONE, toggle, type Picked } from "../lib/picked"
 import { scopeOf, sectionsOf } from "../lib/sections"
 import { rowWindow } from "../lib/rowWindow"
 import { useBand, useRowHeights } from "../lib/useBand"
+import { useHandBack } from "../lib/useTableFocus"
 import { InlineCell } from "./InlineCell"
 import { DeprecatedPill, InheritedPill } from "./shared"
 import { AliasPicker } from "./AliasPicker"
@@ -352,6 +353,21 @@ export function Table({
   }, [empty])
 
   const order = useMemo(() => rows.map(r => r.key), [rows])
+  /** The current row's place, kept for when that row is deleted. */
+  const place = useRef({ order, at: 0, view: "" })
+  const view = JSON.stringify([scopePath, q])
+  useEffect(() => {
+    const at = order.indexOf(currentKey ?? "")
+    if (at >= 0) place.current = { order, at, view }
+  }, [order, currentKey, view])
+  /** Where the arrow keys go on from without a current row: the first row left
+   *  of it and those that followed it, or the top in another scope or filter. */
+  const resumeAt = () => {
+    const was = place.current
+    if (was.view !== view) return 0
+    const next = was.order.slice(was.at).find(key => places.has(key))
+    return next === undefined ? rows.length : order.indexOf(next)
+  }
   // An inherited token has no key in this file, so no bulk edit takes one.
   const own = useMemo(
     () => new Set(rows.flatMap(r => (r.node.inheritedFrom ? [] : [r.key]))),
@@ -416,10 +432,10 @@ export function Table({
         onPick(all(picked, [...own]))
         break
       case "ArrowDown":
-        move(i + 1)
+        move(row ? i + 1 : resumeAt())
         break
       case "ArrowUp":
-        move(i - 1)
+        move((row ? i : resumeAt()) - 1)
         break
       case "Home":
         move(0)
@@ -1067,6 +1083,7 @@ function AliasSelect({
   onPick: (reference: string) => void
 }) {
   const [open, setOpen] = useState(false)
+  useHandBack(open)
   const [pos, setPos] = useState<{ top: number; left: number }>({
     top: 0,
     left: 0,

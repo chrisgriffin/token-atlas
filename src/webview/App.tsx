@@ -185,7 +185,11 @@ export function App() {
       .filter(r => picked.keys.has(r.key))
       .map(r => r.node)
   }, [model, picked, scopePath, query])
-  useTableFocus(panelOpen, pickedTokens.length > 0)
+  useTableFocus(
+    panelOpen,
+    panelOpen && selected ? selected.path.join(".") : null,
+    pickedTokens.length > 0,
+  )
   const aliasCandidates = useMemo(
     () => [...allTokens, ...externalTokens],
     [allTokens, externalTokens],
@@ -440,7 +444,12 @@ export function App() {
           />
         )}
         {panelOpen && selected?.kind === "group" && (
-          <aside className="panel" style={{ width: panelCss }}>
+          <aside
+            className="panel"
+            aria-label={selected.path.join(".")}
+            tabIndex={-1}
+            style={{ width: panelCss }}
+          >
             <GroupDetail
               key={selected.path.join(".")}
               group={selected}
@@ -478,7 +487,12 @@ export function App() {
           </aside>
         )}
         {panelOpen && selected?.kind === "token" && (
-          <aside className="panel" style={{ width: panelCss }}>
+          <aside
+            className="panel"
+            aria-label={selected.path.join(".")}
+            tabIndex={-1}
+            style={{ width: panelCss }}
+          >
             <Detail
               key={selected.path.join(".")}
               token={selected}
