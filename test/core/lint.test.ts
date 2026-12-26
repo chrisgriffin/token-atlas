@@ -6,6 +6,7 @@ import { resolveAliases } from "../../src/core/resolve"
 import { indexTokens } from "../../src/core/resolve"
 import { lintTokens, parseLintConfig, LINT_RULE_IDS } from "../../src/core/lint"
 import type { TokenNode } from "../../src/core/types"
+import { lintDoc } from "./lint-run"
 
 // No real color makes colorjs throw, so the uncomputable case is a stub.
 const contrast = vi.hoisted(() => ({ fails: false }))
@@ -18,18 +19,12 @@ vi.mock("../../src/core/color", async importOriginal => {
   }
 })
 
-function lint(
+const lint = (
   doc: Record<string, unknown>,
   config: Record<string, unknown>,
   external?: Map<string, TokenNode>,
   localScope?: (key: string) => boolean,
-) {
-  const model = parseTokens(JSON.stringify(doc))
-  resolveAliases(model, external, localScope)
-  const parsed = parseLintConfig(JSON.stringify(config))
-  expect(parsed.issues).toEqual([])
-  return lintTokens(model, parsed.config, external, localScope)
-}
+) => lintDoc(doc, config, external, localScope)
 const codes = (issues: ReturnType<typeof lint>) => issues.map(i => i.code)
 
 const color = (space: string, components: number[]) => ({

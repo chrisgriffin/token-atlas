@@ -70,7 +70,7 @@ class TokenTreeProvider implements vscode.TreeDataProvider<Item> {
     for (const [key, hit] of await buildWorkspaceIndex())
       workspace.set(key, hit.token)
 
-    const sources = [...found]
+    const sources: { uri: vscode.Uri; text: string }[] = [...found]
     // A token file outside the include globs (or never saved) is still worth
     // showing while it is the one open.
     if (doc && !sources.some(f => f.uri.toString() === this.active)) {

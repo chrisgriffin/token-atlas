@@ -14,6 +14,7 @@ export {
   modeLookup,
   modeNames,
   referencesOf,
+  tokenIn,
   tokenValues,
 } from "./inlineModes"
 export { expandExtends } from "./extends"
@@ -41,7 +42,13 @@ export {
   keysInResolver,
   resolverFiles,
 } from "./modes"
-export { modeGroup, themeGroup, type ThemeGroup } from "./themes"
+export {
+  modeGroup,
+  themeGroup,
+  themeRows,
+  type ThemeGroup,
+  type ThemeSet,
+} from "./themes"
 export {
   resolveAliases,
   scopedLookup,
