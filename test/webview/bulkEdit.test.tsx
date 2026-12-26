@@ -92,6 +92,16 @@ function click(el: Element, init = {}) {
   fireEvent.click(el, init)
 }
 
+/** The bar's Delete is focused, then its row goes while another window has focus. */
+function deleteUnseen() {
+  click(box("size.sm")!)
+  act(() => screen.getByRole("button", { name: "Delete…" }).focus())
+  const has = vi.spyOn(document, "hasFocus").mockReturnValue(false)
+  const { sm: _, ...size } = FILE.size
+  show({ ...FILE, size }, false, "update")
+  has.mockRestore()
+}
+
 beforeEach(() => {
   globalThis.ResizeObserver = class {
     observe() {}
@@ -329,12 +339,7 @@ describe("#181 the keys return to the table", () => {
   })
 
   it("after a prompt whose rows went while VS Code still had focus", () => {
-    click(box("size.sm")!)
-    act(() => bulkDelete().focus())
-    const has = vi.spyOn(document, "hasFocus").mockReturnValue(false)
-    const { sm: _, ...size } = FILE.size
-    show({ ...FILE, size }, false, "update")
-    has.mockRestore()
+    deleteUnseen()
     fireEvent.focus(window)
     expect(document.activeElement).toBe(wrap())
   })
@@ -384,6 +389,19 @@ describe("#181 the keys return to the table", () => {
     show({}, false, "update")
     promptClosed()
     expect(document.activeElement).toBe(document.body)
+  })
+
+  it("when an update takes the panel's token with focus in the panel", () => {
+    fireEvent.doubleClick(row("color.red").querySelector("td")!)
+    act(() =>
+      within(document.querySelector<HTMLElement>(".panel")!)
+        .getByRole("button", { name: "Delete" })
+        .focus(),
+    )
+    const { red: _, ...color } = FILE.color
+    show({ ...FILE, color }, false, "update")
+    expect(document.querySelector(".panel")).toBeNull()
+    expect(document.activeElement).toBe(wrap())
   })
 
   it("after the panel deletes its token, or closes with focus in it", () => {
@@ -448,12 +466,7 @@ describe("the bar", () => {
   })
 
   it("takes no focus while another editor has it", () => {
-    click(box("size.sm")!)
-    act(() => screen.getByRole("button", { name: "Delete…" }).focus())
-    const has = vi.spyOn(document, "hasFocus").mockReturnValue(false)
-    const { sm: _, ...size } = FILE.size
-    show({ ...FILE, size }, false, "update")
-    has.mockRestore()
+    deleteUnseen()
     expect(document.activeElement).toBe(document.body)
   })
 

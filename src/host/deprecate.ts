@@ -439,8 +439,10 @@ export async function mayDelete(
     `"${key}" still has ${uses} ${uses === 1 ? "use" : "uses"}. Deprecate it instead?`,
   )
   if (answer?.action === "delete") return true
-  if (answer?.action === "deprecate")
+  if (answer?.action === "deprecate") {
     await deprecate(document.uri, path, answer.reason, answer.replacement)
+    await TokenEditorProvider.focusEditor()
+  }
   return false
 }
 
@@ -495,8 +497,11 @@ export async function mayDeleteAll(
       (n ? ` ${which} ${n} ${n === 1 ? "use" : "uses"}.` : ""),
     !n ? ["Delete"] : uses.length ? [INSTEAD, ANYWAY] : [ANYWAY],
   )
-  if (answer?.action === "deprecate")
+  if (answer?.action === "deprecate") {
+    // It may return before asking anything, so the editor is focused after.
     await deprecateAll(document, paths, answer.reason, answer.replacement)
+    await TokenEditorProvider.focusEditor()
+  }
   return answer?.action === "delete"
 }
 

@@ -14,8 +14,9 @@ function catchFocus() {
 
 /** Hands the keys back to the table when the window gets focus back with none
  *  of its controls focused, as after a prompt (#181), and when the panel or
- *  the selection bar closes with the focused control in it. */
-export function useTableFocus(panelOpen: boolean, barShown: boolean) {
+ *  the selection bar closes, or goes with its token, with the focused control
+ *  in it. */
+export function useTableFocus(panelShown: boolean, barShown: boolean) {
   useEffect(() => {
     const back = () => window.addEventListener("focus", catchFocus)
     // Not before a control has been used: Tab then starts at the toolbar.
@@ -25,7 +26,7 @@ export function useTableFocus(panelOpen: boolean, barShown: boolean) {
       window.removeEventListener("focus", catchFocus)
     }
   }, [])
-  useHandBack(panelOpen)
+  useHandBack(panelShown)
   useHandBack(barShown)
 }
 
