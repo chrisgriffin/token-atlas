@@ -171,32 +171,54 @@ describe("a table with more mode columns than fit (#171)", () => {
     expect(saved).toHaveBeenCalledExactlyOnceWith({ name: 230 })
   })
 
-  it("brings a control the keyboard reaches clear of the names, and leaves the names and a pressed button", () => {
-    const into = vi.fn()
+  it("counts Type as wide as it is drawn, whatever another file's resize saved", () => {
+    // Type resizes, and takes its saved width, only beside a Description.
+    renderTable(SEVEN, { type: 300 })
+    expect(asked()).toEqual(["1606px", "196px"])
+    cleanup()
+    view = 1000
+    renderTable(["light", "dark"], { name: 400, type: 300 })
+    expect(asked()).toEqual(["1280px", "400px"])
+  })
+
+  it("brings a control the keyboard reaches clear of the names, and moves nothing under a press", () => {
     renderTable(SEVEN)
-    const [name, value] = document.querySelectorAll<HTMLElement>(
-      "tr.token.active .cell[tabindex]",
-    )
     const edit = $("tr.token.active button.edit")
-    for (const el of [name, value, edit]) el.scrollIntoView = into
-    const visible = (is: boolean) =>
-      vi.spyOn(Element.prototype, "matches").mockImplementation(function (
-        this: Element,
-        selector,
-      ) {
-        expect(selector).toBe("td :focus-visible")
-        return is && this === edit
-      })
-    visible(false)
+    const name = $("tr.token.active .cell")
+    const into = (edit.scrollIntoView = name.scrollIntoView = vi.fn())
+    fireEvent.pointerDown(edit)
     fireEvent.focus(edit)
+    fireEvent.keyDown(edit, { key: "Tab" })
+    fireEvent.focus(name)
     expect(into).not.toHaveBeenCalled()
-    visible(true)
     fireEvent.focus(edit)
     expect(into).toHaveBeenCalledExactlyOnceWith({
       block: "nearest",
       inline: "nearest",
     })
     expect(getComputedStyle(edit).scrollMarginLeft).toContain("--name-width")
+  })
+
+  it("stays where it is scrolled to when an edit ends", () => {
+    renderTable(SEVEN)
+    const focus = vi.spyOn($(".table-wrap"), "focus")
+    fireEvent.focus($("tr.token.active .value-cell .cell"))
+    fireEvent.keyDown($("input.inline"), { key: "Escape" })
+    expect(focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true })
+  })
+
+  it("keeps the detail panel over every pinned heading", () => {
+    renderTable(SEVEN)
+    const layer = (className: string) => {
+      const el = document.body.appendChild(document.createElement("div"))
+      el.className = className
+      const { zIndex } = getComputedStyle(el)
+      el.remove()
+      return Number(zIndex)
+    }
+    const top = Number(getComputedStyle($("thead th")).zIndex)
+    expect(layer("panel")).toBeGreaterThan(top)
+    expect(layer("panel-resizer")).toBeGreaterThan(layer("panel"))
   })
 })
 

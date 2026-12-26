@@ -128,6 +128,18 @@ export const css = `
   .table-wrap:focus { outline: none; }
   /* Tabbing in, before any row has focus, still shows where focus is. */
   .table-wrap:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+  /* Wider than the view, the table scrolls the wrapper's box away, so the ring
+     is a layer over the view and the cells pinned in it, under the panel. */
+  .table-wrap:has(> .scrolls):focus-visible { outline: none; }
+  main:has(> .table-wrap:focus-visible > .scrolls)::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 4;
+    outline: 1px solid var(--vscode-focusBorder);
+    outline-offset: -1px;
+    pointer-events: none;
+  }
   /* Separate borders: collapsed, two rows share one, and a group's first row
      is half a pixel shorter than the rest, which the gaps would add up. */
   table.tokens { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
@@ -315,13 +327,14 @@ export const css = `
   table.tokens tr:hover button.edit, table.tokens tr.active button.edit, table.tokens button.edit:focus-visible { opacity: 0.8; }
 
   /* The detail panel floats over the table's right edge rather than taking
-     width from it, so the table keeps its columns readable. */
+     width from it, so the table keeps its columns readable. Above every
+     heading the table pins. */
   .panel {
     position: absolute;
     top: 0;
     right: 0;
     bottom: 0;
-    z-index: 3;
+    z-index: 5;
     overflow: auto;
     border-left: 1px solid var(--vscode-panel-border);
     background: var(--vscode-sideBar-background, var(--vscode-editor-background));
@@ -332,7 +345,7 @@ export const css = `
     position: absolute;
     top: 0;
     bottom: 0;
-    z-index: 4;
+    z-index: 6;
     width: 6px;
     margin-right: -3px;
     cursor: col-resize;
@@ -592,7 +605,7 @@ export const css = `
       linear-gradient(var(--outline), var(--outline)),
       linear-gradient(var(--selection), var(--selection));
     background-size: 100% 1px, 1px 100%, auto;
-    background-repeat: no-repeat;
+    background-repeat: no-repeat, no-repeat, repeat;
     border-bottom-color: var(--vscode-contrastActiveBorder, color-mix(in srgb, var(--vscode-panel-border) 50%, transparent));
   }
   table.tokens.scrolls tr.dragging td:first-child { opacity: 1; }

@@ -52,6 +52,7 @@ const MIN: Record<Column, number> = { name: 80, value: 80, type: 64 }
  *  Description is hidden) keeps at least this much, so with one value column a
  *  resize never makes the table scroll sideways. */
 const EDIT_WIDTH = 40
+const TYPE_WIDTH = 110
 const FLEX_MIN = 120
 /** Side by side, the mode columns and Description keep this much each: room for
  *  a swatch and a reference. Past that the table scrolls sideways under the
@@ -64,7 +65,7 @@ const KEY_STEP = 16
  *  percentages the colgroup falls back to. */
 function defaultWidth(col: Column, w: number, narrowName: boolean): number {
   if (col === "name") return w * (narrowName ? 0.24 : 0.36)
-  return col === "value" ? w * 0.34 : 110
+  return col === "value" ? w * 0.34 : TYPE_WIDTH
 }
 
 interface TableEdits {
@@ -210,6 +211,8 @@ export function Table({
   const [focusKey, setFocusKey] = useState<string | null>(null)
   const [drag, setDrag] = useState<Drag | null>(null)
   const wrapRef = useRef<HTMLDivElement>(null)
+  /** Whether the last input was a key press, not a pointer's. */
+  const byKey = useRef(true)
   const [width, setWidth] = useState(Infinity)
   const valueColumns = modes?.shown.length ?? 1
   const sideBySide = valueColumns > 1
@@ -254,12 +257,13 @@ export function Table({
     resizable.includes(col) && saved[col] !== undefined
       ? clamp(col, saved[col]!)
       : fallback
+  const nameWidth = clamp("name", px("name"))
   /** What the columns need side by side; wider than the view, it scrolls. */
   const needed = !sideBySide
     ? 0
-    : clamp("name", px("name")) +
+    : nameWidth +
       MODE_MIN * (valueColumns + Number(showDescription)) +
-      (showType ? clamp("type", px("type")) : 0) +
+      (showType ? Number(colWidth("type", TYPE_WIDTH)) : 0) +
       EDIT_WIDTH
   const scrolls = needed > width
   const resize = (col: Column) => ({
@@ -507,11 +511,17 @@ export function Table({
       className="table-wrap"
       tabIndex={0}
       onKeyDown={onKeyDown}
+      onPointerDownCapture={() => (byKey.current = false)}
+      onKeyDownCapture={() => (byKey.current = true)}
       onFocus={e => {
         setHeldKey(e.target.closest<HTMLElement>("tr.token")?.dataset.key)
-        // To the browser a control under the names is in view already. Keyboard
-        // focus only: a pressed button must not move before its click.
-        if (scrolls && e.target.matches("td :focus-visible"))
+        // To the browser a control under the names is in view already. Not on a
+        // press: the table would move between it and its release.
+        if (
+          scrolls &&
+          byKey.current &&
+          e.target.closest("td:not(:first-child)")
+        )
           e.target.scrollIntoView?.({ block: "nearest", inline: "nearest" })
       }}
       onBlur={() => {
@@ -526,7 +536,7 @@ export function Table({
             ? ({
                 minWidth: needed,
                 "--view-width": `${width}px`,
-                "--name-width": `${clamp("name", px("name"))}px`,
+                "--name-width": `${nameWidth}px`,
               } as CSSProperties)
             : undefined
         }
@@ -551,7 +561,7 @@ export function Table({
               }}
             />
           )}
-          {showType && <col style={{ width: colWidth("type", 110) }} />}
+          {showType && <col style={{ width: colWidth("type", TYPE_WIDTH) }} />}
           {showDescription && <col />}
           <col style={{ width: EDIT_WIDTH }} />
         </colgroup>
