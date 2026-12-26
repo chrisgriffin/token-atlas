@@ -335,23 +335,17 @@ export function isResolverDocument(document: vscode.TextDocument): boolean {
  * Scanned once; after that an edit or a write replaces only its own file's
  * entry, so typing never searches the workspace or reads it from disk.
  */
-export async function findTokenFiles(): Promise<
-  Array<{ uri: vscode.Uri; text: string }>
-> {
+export async function findTokenFiles(): Promise<ScannedFile[]> {
   return (await scanned()).files
 }
 
 /** Every DTCG resolver document in the workspace, found by the same scan. */
-export async function findResolverFiles(): Promise<
-  Array<{ uri: vscode.Uri; text: string }>
-> {
+export async function findResolverFiles(): Promise<ScannedFile[]> {
   return (await scanned()).resolvers
 }
 
 /** The token files of the packages `tokenAtlas.packages` names, which no edit to the workspace reaches. */
-export async function findPackageFiles(): Promise<
-  Array<{ uri: vscode.Uri; text: string }>
-> {
+export async function findPackageFiles(): Promise<ScannedFile[]> {
   return (await scanned()).packages
 }
 

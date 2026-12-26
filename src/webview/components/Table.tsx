@@ -4,6 +4,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type KeyboardEvent,
   type MouseEvent,
 } from "react"
@@ -51,17 +52,23 @@ const LABELS: Record<Column, string> = {
 /** Narrowest a resized column may go. */
 const MIN: Record<Column, number> = { name: 80, value: 80, type: 64 }
 /** The edit column is fixed; the flexible column (Description, or Value when
- *  Description is hidden) keeps at least this much, so a resize never makes
- *  the table scroll sideways. */
+ *  Description is hidden) keeps at least this much, so with one value column a
+ *  resize never makes the table scroll sideways. */
 const EDIT_WIDTH = 40
+const TYPE_WIDTH = 110
 const FLEX_MIN = 120
+/** Side by side, the mode columns and Description keep this much each: room for
+ *  a swatch and a reference. Past that the table scrolls sideways under the
+ *  Name column, which is then no narrower than `SIDE_NAME_MIN` by default. */
+const MODE_MIN = 180
+const SIDE_NAME_MIN = 160
 const KEY_STEP = 16
 
-/** A column's default width in px at table width `w`, mirroring the
+/** A column's default width in px in a view `w` wide, mirroring the
  *  percentages the colgroup falls back to. */
 function defaultWidth(col: Column, w: number, narrowName: boolean): number {
   if (col === "name") return w * (narrowName ? 0.24 : 0.36)
-  return col === "value" ? w * 0.34 : 110
+  return col === "value" ? w * 0.34 : TYPE_WIDTH
 }
 
 interface TableEdits {
@@ -205,6 +212,8 @@ export function Table({
   const [focusKey, setFocusKey] = useState<string | null>(null)
   const [drag, setDrag] = useState<Drag | null>(null)
   const wrapRef = useRef<HTMLDivElement>(null)
+  /** Whether the last input was a key press, not a pointer's. */
+  const byKey = useRef(true)
   const [width, setWidth] = useState(Infinity)
   const valueColumns = modes?.shown.length ?? 1
   const sideBySide = valueColumns > 1
@@ -224,7 +233,12 @@ export function Table({
   /** A column being dragged: its live width, saved on release. */
   const [live, setLive] = useState<ColumnWidths>({})
   const saved = { ...columnWidths, ...live }
-  const px = (col: Column) => saved[col] ?? defaultWidth(col, width, narrowName)
+  const px = (col: Column) =>
+    saved[col] ??
+    Math.max(
+      defaultWidth(col, width, narrowName),
+      col === "name" && sideBySide ? SIDE_NAME_MIN : 0,
+    )
   const maxWidth = (col: Column) => {
     const others = (["name", "value", "type"] as Column[])
       .filter(
@@ -244,6 +258,15 @@ export function Table({
     resizable.includes(col) && saved[col] !== undefined
       ? clamp(col, saved[col]!)
       : fallback
+  const nameWidth = clamp("name", px("name"))
+  /** What the columns need side by side; wider than the view, it scrolls. */
+  const needed = !sideBySide
+    ? 0
+    : nameWidth +
+      MODE_MIN * (valueColumns + Number(showDescription)) +
+      (showType ? Number(colWidth("type", TYPE_WIDTH)) : 0) +
+      EDIT_WIDTH
+  const scrolls = needed > width
   const resize = (col: Column) => ({
     live: (w: number) => setLive({ [col]: clamp(col, w) }),
     commit: (w: number) => {
@@ -256,7 +279,7 @@ export function Table({
       const { [col]: _, ...rest } = columnWidths
       onColumnWidths(rest)
     },
-    current: px(col),
+    current: clamp(col, px(col)),
     min: MIN[col],
     max: maxWidth(col),
   })
@@ -486,22 +509,46 @@ export function Table({
       className={`table-wrap${picked.keys.size ? " picking" : ""}`}
       tabIndex={0}
       onKeyDown={onKeyDown}
-      onFocus={e =>
+      onPointerDownCapture={() => (byKey.current = false)}
+      onKeyDownCapture={() => (byKey.current = true)}
+      onFocus={e => {
         setHeldKey(e.target.closest<HTMLElement>("tr.token")?.dataset.key)
-      }
+        // To the browser a control under the names is in view already. Not on a
+        // press: the table would move between it and its release.
+        if (
+          scrolls &&
+          byKey.current &&
+          e.target.closest("td:not(:first-child)")
+        )
+          e.target.scrollIntoView?.({ block: "nearest", inline: "nearest" })
+      }}
       onBlur={() => {
         setFocusKey(null)
         setHeldKey(undefined)
       }}
     >
       <table
-        className="tokens"
+        className={scrolls ? "tokens scrolls" : "tokens"}
+        style={
+          scrolls
+            ? ({
+                minWidth: needed,
+                "--view-width": `${width}px`,
+                "--name-width": `${nameWidth}px`,
+              } as CSSProperties)
+            : undefined
+        }
         // The header, then every heading and token, drawn or not.
         aria-rowcount={1 + rows.length + sections.filter(s => s.heading).length}
       >
         <colgroup>
           <col
-            style={{ width: colWidth("name", narrowName ? "24%" : "36%") }}
+            style={{
+              // A percentage would be of the whole table, not of the view.
+              width: scrolls
+                ? "var(--name-width)"
+                : colWidth("name", narrowName ? "24%" : "36%"),
+            }}
           />
           {sideBySide ? (
             modes!.shown.map(c => <col key={c} />)
@@ -512,9 +559,9 @@ export function Table({
               }}
             />
           )}
-          {showType && <col style={{ width: colWidth("type", 110) }} />}
+          {showType && <col style={{ width: colWidth("type", TYPE_WIDTH) }} />}
           {showDescription && <col />}
-          <col style={{ width: 40 }} />
+          <col style={{ width: EDIT_WIDTH }} />
         </colgroup>
         <thead>
           <tr aria-rowindex={1}>
@@ -573,37 +620,39 @@ export function Table({
                     ])}
                     colSpan={columns}
                   >
-                    {group.map((seg, i) => {
-                      // Each name opens its group's panel. Not a Tab stop, as
-                      // the row controls outside the selected row are not.
-                      const name = (
-                        <button
-                          className="section-name"
-                          tabIndex={-1}
-                          data-vscode-context={headingContext(root, [
-                            ...scopeRoot.path,
-                            ...group.slice(0, i + 1),
-                          ])}
-                          title={`Open ${[...scopeRoot.path, ...group.slice(0, i + 1)].join(".")}`}
-                          onClick={() =>
-                            onOpen([
+                    <div className="section-path">
+                      {group.map((seg, i) => {
+                        // Each name opens its group's panel. Not a Tab stop, as
+                        // the row controls outside the selected row are not.
+                        const name = (
+                          <button
+                            className="section-name"
+                            tabIndex={-1}
+                            data-vscode-context={headingContext(root, [
                               ...scopeRoot.path,
                               ...group.slice(0, i + 1),
-                            ])
-                          }
-                        >
-                          {seg}
-                        </button>
-                      )
-                      return i < group.length - 1 ? (
-                        <span key={i} className="section-parent">
-                          {name}
-                          <span className="section-sep">/</span>
-                        </span>
-                      ) : (
-                        <span key={i}>{name}</span>
-                      )
-                    })}
+                            ])}
+                            title={`Open ${[...scopeRoot.path, ...group.slice(0, i + 1)].join(".")}`}
+                            onClick={() =>
+                              onOpen([
+                                ...scopeRoot.path,
+                                ...group.slice(0, i + 1),
+                              ])
+                            }
+                          >
+                            {seg}
+                          </button>
+                        )
+                        return i < group.length - 1 ? (
+                          <span key={i} className="section-parent">
+                            {name}
+                            <span className="section-sep">/</span>
+                          </span>
+                        ) : (
+                          <span key={i}>{name}</span>
+                        )
+                      })}
+                    </div>
                   </th>
                 </tr>
               )}

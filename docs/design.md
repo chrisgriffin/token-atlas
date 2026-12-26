@@ -127,7 +127,8 @@ CSS/Sass/Less/JS/TS usages from `codeUsages.ts`, skipping generated files; with 
 name as a deprecated alias via `core/serialize.ts`
 `computeAliasRenameEdits`, offers Remove alias in the notification after,
 and backs the Rename Without Alias command),
-`themes.ts` (a token's value in every theme, for the hover card),
+`themes.ts` (a token's value in every theme, for the hover card and for lint's
+color rules),
 `tokenEditorProvider.ts` (the Custom Text Editor provider and message bridge),
 `tokenTree.ts` (the Design Tokens panel — every token file in the workspace as
 a root, expanding into its groups and tokens),

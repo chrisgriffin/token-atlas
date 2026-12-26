@@ -38,6 +38,7 @@ import {
   referencesOf,
   parseTokens,
   resolveAliases,
+  scopedLookup,
   tokenUsages,
   validate,
   type DeprecatedReference,
@@ -59,6 +60,7 @@ import {
 } from "./workspaceIndex"
 import { codeUsages, onDidChangeCodeUsages } from "./codeUsages"
 import { codeLanguage } from "./exportFeatures"
+import { resolverThemes } from "./themes"
 
 export function registerDiagnostics(context: vscode.ExtensionContext): void {
   const collection = vscode.languages.createDiagnosticCollection("token-atlas")
@@ -449,9 +451,10 @@ async function computeDiagnostics(
 ): Promise<vscode.Diagnostic[]> {
   const text = document.getText()
   const external = await externalIndexFor(document.uri)
+  const scope = localScopeFor(document.uri)
   const model = parseTokens(text)
-  const index = resolveAliases(model, external, localScopeFor(document.uri))
-  const { issues } = validate(model, external, localScopeFor(document.uri))
+  const index = resolveAliases(model, external, scope)
+  const { issues } = validate(model, external, scope)
   const lint = await lintConfigFor(document.uri)
   if (lint) {
     // A token a group has through `$extends` has no key here; its origin
@@ -463,7 +466,12 @@ async function computeDiagnostics(
         model,
         lint.config,
         external,
-        localScopeFor(document.uri),
+        scope,
+        await resolverThemes(
+          document.uri,
+          scopedLookup(index, external, scope),
+          await buildWorkspaceIndex(),
+        ),
       ).filter(i => !inherited(i.path)),
     )
   }
@@ -471,8 +479,8 @@ async function computeDiagnostics(
   const root = parseTree(text)
   return [
     ...issues.map(issue => toDiagnostic(document, root, issue)),
-    ...deprecatedReferences(model, external, localScopeFor(document.uri)).map(
-      ref => deprecatedDiagnostic(document, root, ref),
+    ...deprecatedReferences(model, external, scope).map(ref =>
+      deprecatedDiagnostic(document, root, ref),
     ),
   ]
 }
