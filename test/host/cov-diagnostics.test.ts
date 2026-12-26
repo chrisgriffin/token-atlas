@@ -682,6 +682,25 @@ describe("unused tokens", () => {
     )
   })
 
+  it("counts a file outside the workspace for itself only, and the workspace not at all for it (#174)", async () => {
+    stub.settings.global.unusedTokens = "hint"
+    stub.disk.set("/ws/site.scss", ".a { color: var(--c); }\n")
+    register()
+    const uses = (value: string) =>
+      json({
+        c: { $type: "number", $value: 1 },
+        own: { $type: "number", $value: 1 },
+        user: { $type: "number", $value: value },
+      })
+    stub.openDocument("/ws/t.json", uses("{c}"))
+    stub.openDocument("/elsewhere/example.json", uses("{own}"))
+    const hinted = (path: string) =>
+      published("token-atlas-unused", path)?.map(d => d.message.split('"')[1])
+    await waitFor(() => !!hinted("/elsewhere/example.json"), "the hints")
+    expect(hinted("/ws/t.json")).toEqual(["own", "user"])
+    expect(hinted("/elsewhere/example.json")).toEqual(["c", "user"])
+  })
+
   it("refreshes once a code file changes while the hint is on, and not while it is off", async () => {
     stub.settings.global.unusedTokens = "hint"
     stub.disk.set("/ws/site.scss", ".a {}\n")

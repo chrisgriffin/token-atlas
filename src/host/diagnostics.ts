@@ -56,6 +56,7 @@ import {
   isResolverDocument,
   isTokenDocument,
   keyRange,
+  reachOf,
   localScopeFor,
   onDidInvalidateWorkspaceIndex,
 } from "./workspaceIndex"
@@ -392,6 +393,19 @@ function unusedTokensMode(): string {
   )
 }
 
+/** Every token defined in `texts`, and every token one of them references. */
+function referencedIn(texts: string[]) {
+  const keys = new Set<string>()
+  const used = new Set<string>()
+  for (const text of texts) {
+    for (const [key, token] of indexTokens(parseTokens(text))) {
+      keys.add(key)
+      for (const ref of referencesOf(token)) used.add(ref)
+    }
+  }
+  return { keys, used }
+}
+
 async function refreshUnused(
   unused: vscode.DiagnosticCollection,
 ): Promise<void> {
@@ -403,25 +417,20 @@ async function refreshUnused(
     unused.clear()
     return
   }
-  const files = await findTokenFiles()
-  const referenced = new Set<string>()
-  const keys = new Set<string>()
+  // A file the index cannot hold neither uses the workspace's tokens nor has
+  // its own used there (`reachOf`): such files count only for each other.
+  const known = new Set<vscode.TextDocument>()
+  for (const d of open) if ((await reachOf(d)).code) known.add(d)
+  const texts = (of: vscode.TextDocument[]) => of.map(d => d.getText())
   const inline = (await findResolverFiles()).flatMap(f => inlineSources(f.text))
-  for (const text of [
-    ...files.map(f => f.text),
-    ...open.map(d => d.getText()),
+  const { keys, used } = referencedIn([
+    ...(await findTokenFiles()).map(f => f.text),
+    ...texts([...known]),
     ...inline.map(s => s.text),
-  ]) {
-    for (const [key, token] of indexTokens(parseTokens(text))) {
-      keys.add(key)
-      for (const ref of referencesOf(token)) referenced.add(ref)
-    }
-  }
-  const used = new Set(
-    [...(await codeUsages(keys))]
-      .filter(([, usages]) => usages.some(u => !u.declaration))
-      .map(([key]) => key),
-  )
+  ])
+  for (const [key, usages] of await codeUsages(keys))
+    if (usages.some(u => !u.declaration)) used.add(key)
+  const outside = referencedIn(texts(open.filter(d => !known.has(d))))
   const severity =
     mode === "information"
       ? vscode.DiagnosticSeverity.Information
@@ -429,8 +438,9 @@ async function refreshUnused(
   unused.clear()
   for (const document of open) {
     const diags: vscode.Diagnostic[] = []
+    const inUse = known.has(document) ? used : outside.used
     for (const [key, token] of indexTokens(parseTokens(document.getText()))) {
-      if (referenced.has(key) || used.has(key)) continue
+      if (inUse.has(key)) continue
       const range =
         keyRange(document, token.path) ?? new vscode.Range(0, 0, 0, 0)
       const d = new vscode.Diagnostic(

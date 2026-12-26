@@ -43,14 +43,13 @@ import {
   localScopeFor,
   buildWorkspaceIndex,
   definitionLocation,
-  findResolverFiles,
-  findTokenFiles,
   isResolverDocument,
   isTokenDocument,
   keyRange,
   memberRange,
   onDidInvalidateWorkspaceIndex,
   originLocation,
+  reachOf,
   tokenScopeAt,
   TOKEN_SELECTOR as SELECTOR,
   type IndexedToken,
@@ -363,7 +362,8 @@ class TokenReferenceProvider implements vscode.ReferenceProvider {
 
     if (isTokenDocument(document)) scan(document)
     // Every token file, not just index winners — same enumeration rename uses.
-    for (const { uri } of await findTokenFiles()) {
+    const reach = await reachOf(document)
+    for (const { uri } of reach.files) {
       if (cancel.isCancellationRequested) return
       if (uri.toString() === document.uri.toString()) continue
       try {
@@ -373,7 +373,7 @@ class TokenReferenceProvider implements vscode.ReferenceProvider {
       }
     }
     // Tokens written inline in a resolver: never a token file, so not above.
-    for (const { uri } of await findResolverFiles()) {
+    for (const { uri } of reach.resolvers) {
       if (cancel.isCancellationRequested) return
       try {
         const doc = await vscode.workspace.openTextDocument(uri)
@@ -382,6 +382,7 @@ class TokenReferenceProvider implements vscode.ReferenceProvider {
         /* skip */
       }
     }
+    if (!reach.code) return locations
     // Exported code: `--color-brand-primary`, `colorBrandPrimary`, … matched
     // against the same keys hover and go-to-definition use there.
     const keys = new Set([
