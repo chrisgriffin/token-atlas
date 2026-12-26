@@ -417,6 +417,20 @@ export function setDeletePrompt(
   }
 }
 
+/** How many reason boxes askDeprecation has opened. */
+let reasonBoxes = 0
+
+/**
+ * Run the deprecate flow after the delete prompt's Deprecate instead, then
+ * focus the editor only if it asked nothing: a reason box hands focus back as
+ * it closes, or leaves it where the user moved it, as in the side bar (#181).
+ */
+async function focusUnlessAsked(run: () => Promise<unknown>) {
+  const before = reasonBoxes
+  await run()
+  if (reasonBoxes === before) await TokenEditorProvider.focusEditor()
+}
+
 /**
  * Whether deleting the node at `path` from the visual editor may go ahead. A
  * deprecated token still in use asks as mayRemove does, setting or not. With
@@ -440,8 +454,9 @@ export async function mayDelete(
   )
   if (answer?.action === "delete") return true
   if (answer?.action === "deprecate") {
-    await deprecate(document.uri, path, answer.reason, answer.replacement)
-    await TokenEditorProvider.focusEditor()
+    await focusUnlessAsked(() =>
+      deprecate(document.uri, path, answer.reason, answer.replacement),
+    )
   }
   return false
 }
@@ -498,9 +513,9 @@ export async function mayDeleteAll(
     !n ? ["Delete"] : uses.length ? [INSTEAD, ANYWAY] : [ANYWAY],
   )
   if (answer?.action === "deprecate") {
-    // It may return before asking anything, so the editor is focused after.
-    await deprecateAll(document, paths, answer.reason, answer.replacement)
-    await TokenEditorProvider.focusEditor()
+    await focusUnlessAsked(() =>
+      deprecateAll(document, paths, answer.reason, answer.replacement),
+    )
   }
   return answer?.action === "delete"
 }
@@ -573,6 +588,7 @@ async function askDeprecation(
   current = "",
 ): Promise<{ reason: string; replacement: string } | undefined> {
   const what = named([...tokens.keys()])
+  reasonBoxes++
   const reason = await vscode.window.showInputBox({
     title: `Deprecate ${what}`,
     placeHolder: "Deprecation reason (optional)…",
