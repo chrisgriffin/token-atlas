@@ -60,6 +60,9 @@ export function App() {
   const selectedRef = useRef(selectedPath)
   selectedRef.current = selectedPath
   const [panelOpen, setPanelOpen] = useState(false)
+  // A rename posted and not yet in the file: the panel's token is missing
+  // from the model meanwhile, but the panel has not gone.
+  const [renaming, setRenaming] = useState(false)
   // The rows picked for a bulk edit, beside the one row the panel shows.
   const [picked, setPicked] = useState(NONE)
   const [query, setQuery] = useState("")
@@ -100,6 +103,7 @@ export function App() {
         // column back to the width saved before it.
         if (msg.type === "init") setColumnWidths(msg.columnWidths ?? {})
         pendingNames.current.clear()
+        setRenaming(false)
         setUri(msg.uri)
         setModel(msg.model)
         setValidation(msg.validation)
@@ -134,6 +138,7 @@ export function App() {
         setPanelOpen(true)
       } else if (msg.type === "error") {
         setError(msg.message)
+        setRenaming(false)
       }
     }
     window.addEventListener("message", handler)
@@ -186,7 +191,7 @@ export function App() {
       .map(r => r.node)
   }, [model, picked, scopePath, query])
   useTableFocus(
-    panelOpen,
+    panelOpen && (!!selected || renaming),
     panelOpen && selected ? selected.path.join(".") : null,
     pickedTokens.length > 0,
   )
@@ -286,6 +291,7 @@ export function App() {
       return false
     post({ type: "renameNode", path, newName })
     setSelectedPath([...parentPath, newName])
+    setRenaming(true)
     return true
   }
 

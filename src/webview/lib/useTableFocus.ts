@@ -25,12 +25,13 @@ const catchIfHere = () => {
 /**
  * Catches focus when the window gets it back with none of its controls
  * focused, as after a prompt (#181); when the panel or the selection bar
- * closes with the focused control in it; and when the panel moves to another
- * node, which replaces every control in it (#185). `panelNode` is the node the
- * panel shows, null while it waits for a rename to reach the file.
+ * closes, or goes with its token, with the focused control in it; and when the
+ * panel moves to another node, which replaces every control in it (#185).
+ * `panelNode` is the node the panel shows, null while it waits for a rename to
+ * reach the file.
  */
 export function useTableFocus(
-  panelOpen: boolean,
+  panelShown: boolean,
   panelNode: string | null,
   barShown: boolean,
 ) {
@@ -47,7 +48,7 @@ export function useTableFocus(
       window.removeEventListener("focus", catchFocus)
     }
   }, [])
-  useHandBack(panelOpen)
+  useHandBack(panelShown)
   useHandBack(barShown)
   useLayoutEffect(() => {
     if (panelNode !== null && inPanel) catchIfHere()

@@ -278,10 +278,56 @@ describe("Delete", () => {
     const { send } = await open()
     await send({ type: "deleteNodes", paths: paths("color.spare") })
     expect(order).toEqual(["asked", "workbench.action.focusActiveEditorGroup"])
-    // Not when the reason is asked for next: focus coming late would close it.
+    // The setting off: Deprecate instead goes on to ask nothing.
     await send({ type: "deleteNodes", paths: paths("color.spare") })
-    expect(order.slice(2)).toEqual(["asked"])
+    expect(order.slice(2)).toEqual([
+      "asked",
+      "workbench.action.focusActiveEditorGroup",
+    ])
     run.mockRestore()
+  })
+
+  it("#181 the keys return to the table after Deprecate instead, asked more or not", async () => {
+    stub.settings.global.deprecationWorkflow = true
+    const order: string[] = []
+    const { send, doc, edit } = await open()
+    vi.spyOn(stub.window, "showWarningMessage").mockImplementation(async () => {
+      order.push("asked")
+      return "Deprecate instead" as never
+    })
+    vi.spyOn(stub.window, "showInputBox").mockImplementation(async () => {
+      order.push("reason")
+      return undefined
+    })
+    vi.spyOn(stub.commands, "executeCommand").mockImplementation(
+      async id => void order.push(id),
+    )
+    const focus = "workbench.action.focusActiveEditorGroup"
+    // Focus comes only once the reason box has closed.
+    await send({ type: "deleteNodes", paths: paths("color.ink") })
+    expect(order.splice(0)).toEqual(["asked", "reason", focus])
+    // Deprecated while the warning was open: no reason box, focus all the same.
+    vi.mocked(stub.window.showWarningMessage).mockImplementationOnce(
+      async () => {
+        order.push("asked")
+        edit(
+          doc.getText().replace('"#000000"', '"#000000", "$deprecated": true'),
+        )
+        return "Deprecate instead" as never
+      },
+    )
+    await send({ type: "deleteNodes", paths: paths("color.ink") })
+    expect(order.splice(0)).toEqual(["asked", focus])
+    // The panel's Delete, the setting turned off while the warning was open.
+    vi.mocked(stub.window.showWarningMessage).mockImplementationOnce(
+      async () => {
+        order.push("asked")
+        stub.settings.global.deprecationWorkflow = false
+        return "Deprecate instead" as never
+      },
+    )
+    await send({ type: "deleteNode", path: ["color", "paper"] })
+    expect(order.splice(0)).toEqual(["asked", focus])
   })
 })
 

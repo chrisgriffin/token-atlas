@@ -109,8 +109,9 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
    * Ask in a modal about a token in the active editor, and focus that editor
    * again once it closes. VS Code itself often focuses only the frame around
    * the editor's page, and the page, told nothing, would leave the arrow keys
-   * dead (#181); its `useTableFocus` does the rest. The answer `next` opens
-   * another prompt, which focus coming late to the editor would close.
+   * dead (#181); its `useTableFocus` does the rest. After the answer `next`
+   * the caller goes on and calls `focusEditor` once it is done, whether or not
+   * it asked anything more: focus coming late would close a prompt it opens.
    */
   public static async ask<T extends string>(
     message: string,
@@ -123,10 +124,15 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
       ...buttons,
     )
     if (picked === undefined || picked !== next)
-      await vscode.commands.executeCommand(
-        "workbench.action.focusActiveEditorGroup",
-      )
+      await TokenEditorProvider.focusEditor()
     return picked
+  }
+
+  /** Focus the active editor, for its page to take the keys back (#181). */
+  public static async focusEditor() {
+    await vscode.commands.executeCommand(
+      "workbench.action.focusActiveEditorGroup",
+    )
   }
 
   /** Whether `receive` on `uri` has an editor to take the intent: the state
