@@ -135,12 +135,7 @@ export function NodeHeader({
           ) : (
             // The name is a button, so Tab reaches it and Enter or Space renames.
             <h2 onClick={startRename}>
-              <button
-                className="node-name"
-                title="Click to rename"
-                // Back from the box, closed with Enter or Escape.
-                autoFocus={closed.current}
-              >
+              <button className="node-name" title="Click to rename">
                 {name}
               </button>
             </h2>

@@ -37,8 +37,13 @@ function useLiveDraft(value: string, commit: (draft: string) => void) {
   const latestCommit = useRef(commit)
   latestCommit.current = commit
 
+  /** How many commits `value` has not answered yet. */
+  const sent = useRef(0)
   useEffect(() => {
-    if (!typing.current) setDraft(value)
+    // The answer to the first of two is older than the draft.
+    const late = sent.current > 1
+    sent.current = 0
+    if (!typing.current && !late) setDraft(value)
   }, [value])
 
   const flush = () => {
@@ -46,6 +51,7 @@ function useLiveDraft(value: string, commit: (draft: string) => void) {
     if (pending.current === undefined) return
     const d = pending.current
     pending.current = undefined
+    sent.current++
     latestCommit.current(d)
   }
 

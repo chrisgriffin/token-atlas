@@ -215,6 +215,43 @@ describe("#185 keeps the keyboard's place: the panel", () => {
     expect(document.activeElement).toBe(document.body)
   })
 
+  it("a rename that Tab leaves the box with does too", async () => {
+    await openRed()
+    await use(crumb("red"))
+    type("ruby")
+    await does(() =>
+      fireEvent.focusOut(document.activeElement!, {
+        relatedTarget: crumb("Move up"),
+      }),
+    )
+    expect(panel()).toBeNull()
+    await show(file(["ruby", ...COLORS.slice(1)]))
+    expect(title()).toBe("ruby")
+    expect(document.activeElement).toBe(panel())
+  })
+
+  it("the rename box, closed by a visit to another editor, gives the name focus", async () => {
+    await openRed()
+    await use(crumb("red"))
+    vi.mocked(document.hasFocus).mockReturnValue(false)
+    await does(() => (document.activeElement as HTMLElement).blur())
+    expect(document.activeElement).toBe(document.body)
+    vi.mocked(document.hasFocus).mockReturnValue(true)
+    fireEvent.focus(window)
+    expect(document.activeElement).toBe(crumb("red"))
+  })
+
+  it("the Enter that closes the rename box does not press the name", async () => {
+    await openRed()
+    await use(crumb("red"))
+    await press("Enter")
+    expect(document.activeElement).toBe(crumb("red"))
+    // False: the browser is told not to go on to the click.
+    expect(fireEvent.keyPress(crumb("red"), { key: "Enter" })).toBe(false)
+    await press("Enter")
+    expect(fireEvent.keyPress(crumb("red"), { key: "Enter" })).toBe(true)
+  })
+
   it("a rename the file never gets gives the keys back to the table", async () => {
     await openRed()
     await use(crumb("red"))
@@ -398,8 +435,13 @@ describe("#185 keeps the keyboard's place: a control that goes away", () => {
 
   it("Remove on the last stop, which goes to the one before", async () => {
     await open("fade")
+    await press("Enter")
     await use(button("Remove stop 3"))
     expect(document.activeElement).toBe(button("Remove stop 2"))
+    // Enter still held down repeats, and removes no other.
+    const held = { key: "Enter", repeat: true }
+    fireEvent.keyDown(button("Remove stop 2"), held)
+    expect(fireEvent.keyPress(button("Remove stop 2"), held)).toBe(false)
   })
 
   it.each([

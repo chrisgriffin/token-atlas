@@ -72,6 +72,26 @@ describe("TextInput", () => {
     expect(onCommit.mock.calls).toEqual([["half"]])
   })
 
+  it("#185 after Enter follows the value, but not the answer to what was typed before", () => {
+    const onCommit = vi.fn()
+    const { rerender } = render(<TextInput value="" onCommit={onCommit} />)
+    const input = screen.getByRole("textbox") as HTMLInputElement
+    const answer = (value: string) =>
+      rerender(<TextInput value={value} onCommit={onCommit} />)
+    act(() => input.focus())
+    fireEvent.change(input, { target: { value: "ab" } })
+    pause()
+    fireEvent.change(input, { target: { value: "abc" } })
+    fireEvent.keyDown(input, { key: "Enter" })
+    expect(onCommit.mock.calls).toEqual([["ab"], ["abc"]])
+    expect(document.activeElement).toBe(input)
+    answer("ab")
+    expect(input.value).toBe("abc")
+    answer("abc")
+    answer("undone")
+    expect(input.value).toBe("undone")
+  })
+
   it("does not commit an unchanged value", () => {
     const onCommit = vi.fn()
     render(<TextInput value="same" onCommit={onCommit} />)
