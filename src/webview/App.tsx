@@ -26,7 +26,7 @@ import { modeLabel, Table, type TableModes } from "./components/Table"
 import { Detail } from "./components/Detail"
 import { GroupDetail } from "./components/GroupDetail"
 import { Issues } from "./components/Issues"
-import { reasonWritten, type SentReason } from "./components/shared"
+import { reasonWritten, type Sent, type Waiting } from "./components/shared"
 import { Braces, Close, ModeColumns, ModeSingle } from "./icons"
 import { listGroups } from "./lib/groups"
 import { keep, NONE } from "./lib/picked"
@@ -81,9 +81,14 @@ export function App() {
   // read this model, so the reason box knows which ones the file answers.
   const writes = useRef(0)
   const [wrote, setWrote] = useState(0)
-  // The reasons no model has answered yet, kept here because the panel's box
-  // goes when it moves to another token: one opened again starts from them.
-  const [waiting, setWaiting] = useState<(SentReason & { key: string })[]>([])
+  // The same for every edit of a value or a description, the table's included.
+  const edits = useRef(0)
+  const [edited, setEdited] = useState(0)
+  // The writes no model has answered yet, kept here because the panel's fields
+  // go when it moves to another token: those opened again start from them.
+  const [waiting, setWaiting] = useState<
+    (Sent<unknown> & { key: string; field: keyof Waiting })[]
+  >([])
   // Names + Token and + Group have posted that no model has shown yet, by
   // parent path, so a second click before the host answers picks a new one.
   const pendingNames = useRef(new Map<string, Set<string>>())
@@ -115,7 +120,12 @@ export function App() {
         setUri(msg.uri)
         setModel(msg.model)
         setWrote(msg.wrote)
-        setWaiting(was => was.filter(w => w.write > msg.wrote))
+        setEdited(msg.edited)
+        setWaiting(was =>
+          was.filter(
+            w => w.write > (w.field === "reason" ? msg.wrote : msg.edited),
+          ),
+        )
         setValidation(msg.validation)
         setExternalTokens(msg.externalTokens)
         // Which of its own tokens' modes shows is this editor's state, and holds.
@@ -234,6 +244,24 @@ export function App() {
   // The cap keeps the table usable however wide the panel was dragged.
   const panelCss = `clamp(${PANEL_MIN}px, ${panelWidth}px, ${PANEL_MAX_SHARE * 100}vw)`
 
+  /** Keeps a write until the file has it. */
+  const keepWaiting = (
+    path: string[],
+    field: keyof Waiting,
+    write: number,
+    to: unknown,
+  ) => {
+    setWaiting(was => [...was, { key: path.join("."), field, write, to }])
+    return write
+  }
+  const setValue = (path: string[], value: unknown) => {
+    post({ type: "setValue", path, value })
+    return keepWaiting(path, "value", ++edits.current, value)
+  }
+  const setDescription = (path: string[], description: string) => {
+    post({ type: "setDescription", path, description })
+    return keepWaiting(path, "description", ++edits.current, description)
+  }
   const writeDeprecated = (
     path: string[],
     deprecated: boolean | string | undefined,
@@ -241,13 +269,18 @@ export function App() {
   ) => {
     const write = ++writes.current
     post({ type: "setDeprecated", path, deprecated, replacement, write })
-    if (deprecated) {
-      const reason = reasonWritten(deprecated, replacement)
-      setWaiting(was => [...was, { key: path.join("."), write, reason }])
-    }
-    return write
+    const reason = deprecated
+      ? reasonWritten(deprecated, replacement)
+      : undefined
+    return keepWaiting(path, "reason", write, reason)
   }
-  const waitingHere = waiting.filter(w => w.key === selectedKey)
+  const here = (field: keyof Waiting) =>
+    waiting.filter(w => w.key === selectedKey && w.field === field)
+  const waitingHere = {
+    value: here("value"),
+    description: here("description"),
+    reason: here("reason"),
+  } as Waiting
 
   const open = (path: string[]) => {
     setSelectedPath(path)
@@ -445,10 +478,8 @@ export function App() {
             onOpen={open}
             edits={{
               rename,
-              setValue: (path, value) =>
-                post({ type: "setValue", path, value }),
-              setDescription: (path, description) =>
-                post({ type: "setDescription", path, description }),
+              setValue,
+              setDescription,
               reorder: (parentPath, order) =>
                 post({ type: "reorderNodes", parentPath, order }),
             }}
@@ -484,11 +515,7 @@ export function App() {
               onClose={() => setPanelOpen(false)}
               onOpenPath={open}
               onChangeDescription={description =>
-                post({
-                  type: "setDescription",
-                  path: selected.path,
-                  description,
-                })
+                setDescription(selected.path, description)
               }
               onRename={newName => rename(selected.path, newName)}
               onDelete={() => {
@@ -500,6 +527,7 @@ export function App() {
                 post({ type: "moveNode", path: selected.path, direction })
               }
               wrote={wrote}
+              edited={edited}
               waiting={waitingHere}
               onChangeDeprecated={deprecated =>
                 writeDeprecated(selected.path, deprecated)
@@ -541,15 +569,9 @@ export function App() {
               }
               onClose={() => setPanelOpen(false)}
               onOpenPath={open}
-              onChangeValue={value =>
-                post({ type: "setValue", path: selected.path, value })
-              }
+              onChangeValue={value => setValue(selected.path, value)}
               onChangeDescription={description =>
-                post({
-                  type: "setDescription",
-                  path: selected.path,
-                  description,
-                })
+                setDescription(selected.path, description)
               }
               onRename={newName => rename(selected.path, newName)}
               onDelete={() => {
@@ -561,6 +583,7 @@ export function App() {
                 post({ type: "moveNode", path: selected.path, direction })
               }
               wrote={wrote}
+              edited={edited}
               waiting={waitingHere}
               onChangeDeprecated={(deprecated, replacement) =>
                 writeDeprecated(selected.path, deprecated, replacement)

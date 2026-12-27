@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react"
 import type { TokenNode, TokenType, ValidationIssue } from "../../core/types"
+import { aliasTarget } from "../../core/parse"
 import type { TokenReference } from "../../shared/protocol"
 import { getEditor } from "../editors/registry"
 import { summarize } from "../lib/css"
@@ -16,7 +17,8 @@ import {
   Problems,
   Section,
   TypeSelect,
-  type SentReason,
+  useSent,
+  type Waiting,
 } from "./shared"
 import { starterFor } from "../lib/defaults"
 
@@ -25,8 +27,9 @@ interface DetailProps {
   allTokens: TokenNode[]
   externalTokens: TokenNode[]
   issues?: ValidationIssue[]
-  onChangeValue: (value: unknown) => void
-  onChangeDescription: (description: string) => void
+  /** Both write, and return the write's number. */
+  onChangeValue: (value: unknown) => number
+  onChangeDescription: (description: string) => number
   onRename: (newName: string) => void
   onDelete: () => void
   onMove: (direction: "up" | "down") => void
@@ -35,8 +38,10 @@ interface DetailProps {
   onOpenPath?: (path: string[]) => void
   /** The last deprecation write `token` answers. */
   wrote: number
-  /** The reasons still on their way to `token`. */
-  waiting?: SentReason[]
+  /** How many edits of a value or description `token` answers. */
+  edited?: number
+  /** The writes still on their way to `token`. */
+  waiting?: Waiting
   onChangeDeprecated: (
     deprecated: boolean | string | undefined,
     replacement?: string,
@@ -60,6 +65,7 @@ export function Detail({
   onClose,
   onOpenPath,
   wrote,
+  edited,
   waiting,
   onChangeDeprecated,
   onChangeType,
@@ -72,18 +78,18 @@ export function Detail({
   const [picking, setPicking] = useState(false)
   // Two edits can be sent before the host answers the first (a field's blur
   // commit, then the click that caused it), so the editors build on the value
-  // last sent until the host's next update replaces it.
-  const [sent, setSent] = useState<{ value: unknown } | null>(null)
-  const [answered, setAnswered] = useState(token)
-  if (answered !== token) {
-    setAnswered(token)
-    setSent(null)
-  }
-  const value = sent ? sent.value : token.value
-  const changeValue = (next: unknown) => {
-    setSent({ value: next })
-    onChangeValue(next)
-  }
+  // last sent until the host is done with it.
+  const [sent, send] = useSent(token, edited, waiting?.value)
+  const value = sent ? sent.to : token.value
+  const changeValue = (next: unknown) => send(next, onChangeValue(next))
+  // What a reference on its way resolves to comes with the update.
+  const reference = sent ? aliasTarget(sent.to) : token.reference
+  const isAlias = sent ? reference !== undefined : token.isAlias
+  const [description, sendDescription] = useSent(
+    token,
+    edited,
+    waiting?.description,
+  )
   const referenceCandidates = useMemo(
     () => [...allTokens, ...externalTokens],
     [allTokens, externalTokens],
@@ -100,7 +106,7 @@ export function Detail({
     return [...new Set(keys)].sort()
   }, [referenceCandidates, token])
 
-  const TypeEditor = token.isAlias ? undefined : getEditor(token.type)
+  const TypeEditor = isAlias ? undefined : getEditor(token.type)
   const resolvedType = token.resolvedType ?? token.type
   const resolvedText =
     token.resolvedValue === undefined
@@ -112,10 +118,10 @@ export function Detail({
     !token.type && token.isAlias ? token.resolvedType : undefined
 
   const unresolved = token.resolvedValue === undefined
-  const linkButton = token.isAlias ? (
+  const linkButton = isAlias ? (
     <button
       className="ghost"
-      disabled={unresolved}
+      disabled={unresolved || !!sent}
       title={
         unresolved
           ? "Unresolved: there is no value to unlink to"
@@ -147,7 +153,7 @@ export function Detail({
         tokens={referenceCandidates}
         currentPath={token.path}
         currentType={token.type}
-        selectedRef={token.reference}
+        selectedRef={reference}
         autoFocus
         onPick={reference => {
           onChangeValue(`{${reference}}`)
@@ -188,7 +194,7 @@ export function Detail({
       <Preview token={token} />
 
       <Section label="Value" aside={linkButton}>
-        {token.isAlias ? (
+        {isAlias ? (
           <>
             <div className="ref-row">
               <button
@@ -196,9 +202,9 @@ export function Detail({
                 title="Pick a different token"
                 onClick={() => setPicking(p => !p)}
               >
-                <code>{token.reference}</code>
+                <code>{reference}</code>
               </button>
-              {token.resolvedValue !== undefined ? (
+              {sent ? null : token.resolvedValue !== undefined ? (
                 <span className="resolved mono" title={resolvedText}>
                   <span className="arrow">→</span>
                   <Glyph value={token.resolvedValue} type={resolvedType} />
@@ -242,16 +248,16 @@ export function Detail({
       <Section label="Description">
         <TextInput
           key={token.path.join(".")}
-          value={token.description ?? ""}
+          value={description?.to ?? token.description ?? ""}
           placeholder="Optional $description"
-          onCommit={onChangeDescription}
+          onCommit={text => sendDescription(text, onChangeDescription(text))}
         />
       </Section>
 
       <DeprecatedField
         node={token}
         wrote={wrote}
-        waiting={waiting}
+        waiting={waiting?.reason}
         onChange={onChangeDeprecated}
         replacements={replacements}
       />

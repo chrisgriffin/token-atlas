@@ -39,11 +39,15 @@ function useLiveDraft(value: string, commit: (draft: string) => void) {
 
   /** How many commits `value` has not answered yet. */
   const sent = useRef(0)
+  /** Whether `value` changed with nothing typed since, as when a write is
+   *  refused: the field shows it once it is left. */
+  const behind = useRef(false)
   useEffect(() => {
     // The answer to the first of two is older than the draft.
     const late = sent.current > 1
     sent.current = 0
-    if (!typing.current && !late) setDraft(value)
+    if (typing.current) behind.current = !late && pending.current === undefined
+    else if (!late) setDraft(value)
   }, [value])
 
   const flush = () => {
@@ -65,6 +69,7 @@ function useLiveDraft(value: string, commit: (draft: string) => void) {
       value: draft,
       onChange: (e: ChangeEvent<HTMLInputElement>) => {
         typing.current = true
+        behind.current = false
         setDraft(e.target.value)
         pending.current = e.target.value
         clearTimeout(timer.current)
@@ -75,6 +80,8 @@ function useLiveDraft(value: string, commit: (draft: string) => void) {
     done: () => {
       typing.current = false
       flush()
+      if (behind.current) setDraft(value)
+      behind.current = false
     },
   }
 }

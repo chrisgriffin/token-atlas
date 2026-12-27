@@ -439,6 +439,25 @@ describe("edit intents", () => {
     })
   })
 
+  it("counts the values and descriptions it is done with, landed or not (#224)", async () => {
+    const { send, posted } = await openEditor()
+    const path = ["color", "ink"]
+    const counts = () =>
+      posted.flatMap(m => ("edited" in m ? [[m.type, m.edited]] : []))
+    await send({ type: "ready" })
+    await send({ type: "setValue", path, value: "#111111" })
+    stub.applyEditRefuses.value = true
+    await send({ type: "setDescription", path, description: "Body text" })
+    await send({ type: "setDeprecated", path, deprecated: true, write: 1 })
+    await send({ type: "ready" })
+    expect(counts()).toEqual([
+      ["init", 0],
+      ["update", 2],
+      ["update", 2],
+      ["init", 0],
+    ])
+  })
+
   describe("an edit VS Code does not make (#223)", () => {
     const INK = { path: ["color", "ink"] }
     const setValue = { type: "setValue", ...INK, value: "#111111" } as const

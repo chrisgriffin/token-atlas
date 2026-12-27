@@ -253,11 +253,13 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
 
     // The panel's last `setDeprecated` write done with (`State.wrote`).
     let wrote = 0
+    // How many edits of a value or description are done with (`State.edited`).
+    let edited = 0
     const pushModel = async (type: "init" | "update") => {
       try {
         const external = await externalIndexFor(document.uri)
         const model = parseTokens(document.getText())
-        const read = wrote // with the text, before anything is awaited
+        const read = { wrote, edited } // with the text, before anything is awaited
         const scope = localScopeFor(document.uri)
         const tokens = resolveAliases(model, external, scope)
         const validation = validate(model, external, scope)
@@ -267,7 +269,7 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
           model,
           validation,
           externalTokens: [...external.values()],
-          wrote: read,
+          ...read,
           settings: editorSettings(document.uri),
           scope: TokenEditorProvider.scopes.get(key)?.path ?? [],
           selected: type === "init" ? takeSelection(key) : undefined,
@@ -333,7 +335,7 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
     const writeField = async (
       path: string[],
       edits: () => Edit[],
-      write?: number,
+      done: () => void,
     ) => {
       let written = false
       try {
@@ -341,7 +343,7 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
           (await this.materialize(document, path)) &&
           (await this.applyEdits(document, edits()))
       } finally {
-        wrote = write ?? wrote
+        done()
       }
       if (!written) await pushModel("update")
     }
@@ -349,22 +351,33 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
     const handle = async (msg: WebviewToHost): Promise<void> => {
       switch (msg.type) {
         case "ready":
-          wrote = 0 // a page that loads again counts from the start
+          wrote = edited = 0 // a page that loads again counts from the start
           await pushModel("init")
           break
         case "setValue":
-          await writeField(msg.path, () =>
-            computeSetEdits(document.getText(), msg.path, "$value", msg.value),
+          await writeField(
+            msg.path,
+            () =>
+              computeSetEdits(
+                document.getText(),
+                msg.path,
+                "$value",
+                msg.value,
+              ),
+            () => edited++,
           )
           break
         case "setDescription":
-          await writeField(msg.path, () =>
-            computeSetEdits(
-              document.getText(),
-              msg.path,
-              "$description",
-              msg.description.length ? msg.description : undefined,
-            ),
+          await writeField(
+            msg.path,
+            () =>
+              computeSetEdits(
+                document.getText(),
+                msg.path,
+                "$description",
+                msg.description.length ? msg.description : undefined,
+              ),
+            () => edited++,
           )
           break
         case "setType":
@@ -391,7 +404,7 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
                     typeof msg.deprecated === "string" ? msg.deprecated : "",
                     msg.replacement,
                   ),
-            msg.write,
+            () => (wrote = msg.write ?? wrote),
           )
           break
         case "addToken":
