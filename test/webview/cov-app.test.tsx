@@ -456,6 +456,24 @@ describe("#192 a deprecation reason is written", () => {
       expect(written()).toEqual(["Newer", "Newer, too"])
     })
   })
+
+  it("and the box stays while a reason written twice is answered one write at a time", () => {
+    show(["size", "sm"])
+    for (const reason of ["Old. y", "Old. x", "Old. y"]) {
+      text(reason)
+      pause()
+    }
+    const typing = box()
+    text("Old. y, too")
+    answer("Old. y", 1)
+    answer("Old. x", 2)
+    answer("Old. y", 3)
+    expect(box()).toBe(typing)
+    expect(document.activeElement).toBe(typing)
+    expect(typing.value).toBe("Old. y, too")
+    pause()
+    expect(written().at(-1)).toBe("Old. y, too")
+  })
 })
 
 describe("App table edits", () => {
