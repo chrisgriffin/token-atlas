@@ -22,7 +22,7 @@ import {
   type Dimension,
   type Duration,
 } from "./fields"
-import { CubicBezierEditor, FontWeightEditor } from "./primitive"
+import { CubicBezierEditor, FontWeightEditor, writeFamily } from "./primitive"
 import { buildFromHex, isDtcgColor, toHex } from "./color"
 import { STROKE_KEYWORDS } from "../lib/css"
 import { settings } from "../lib/settings"
@@ -96,13 +96,15 @@ function ColorSubField({
     const space = isDtcgColor(value)
       ? value.colorSpace
       : settings().defaultColorSpace
-    const next = buildFromHex(text, space)
-    if (!next) return
+    const built = buildFromHex(text, space)
+    if (!built) return false
     const keep =
       isDtcgColor(value) && text.slice(7) === hex.slice(7)
         ? value.alpha
         : undefined
-    onChange(keep === undefined ? next : { ...next, alpha: keep })
+    const next = keep === undefined ? built : { ...built, alpha: keep }
+    onChange(next)
+    return toHex(next) !== hex
   }
   return (
     <Row>
@@ -122,25 +124,20 @@ export function TypographyEditor({ value, onChange, resolved }: EditorProps) {
   const r = obj(resolved)
   const set = (k: string, val: unknown) => onChange({ ...v, [k]: val })
   const field = fieldsOf(v, r, set)
+  const family = Array.isArray(v.fontFamily)
+    ? (v.fontFamily as string[]).join(", ")
+    : String(v.fontFamily ?? "")
   return (
     <div>
       {field(
         "fontFamily",
         "Font family",
         <TextInput
-          value={
-            Array.isArray(v.fontFamily)
-              ? (v.fontFamily as string[]).join(", ")
-              : String(v.fontFamily ?? "")
-          }
+          value={family}
           placeholder="Inter, sans-serif"
-          onCommit={s => {
-            const parts = s
-              .split(",")
-              .map(p => p.trim())
-              .filter(Boolean)
-            set("fontFamily", parts.length > 1 ? parts : (parts[0] ?? ""))
-          }}
+          onCommit={typed =>
+            writeFamily(typed, family, f => set("fontFamily", f))
+          }
         />,
       )}
       {field(

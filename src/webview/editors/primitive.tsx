@@ -43,21 +43,32 @@ export function ColorEditor({ value, onChange }: EditorProps) {
   }
 
   const changeHex = (h: string) => {
-    const next = buildFromHex(h, color.colorSpace)
-    if (next) onChange({ ...next, alpha: color.alpha })
+    const built = buildFromHex(h, color.colorSpace)
+    if (!built) return false
+    const next = { ...built, alpha: color.alpha }
+    onChange(next)
+    return toHex(next) !== hex
   }
 
   const changeComponent = (i: number, n: number) => {
     const comps = [...color.components]
     comps[i] = n
     const next = buildFromComponents(color.colorSpace, comps, color.alpha)
-    if (next) onChange(next)
+    if (!next) return false
+    onChange(next)
+    return next.components[i] !== color.components[i]
   }
 
   const changeAlpha = (a: number) => {
     const c = toColor(color)
-    if (c)
-      onChange(buildFromColor(c, color.colorSpace, Math.max(0, Math.min(1, a))))
+    if (!c) return false
+    const next = buildFromColor(
+      c,
+      color.colorSpace,
+      Math.max(0, Math.min(1, a)),
+    )
+    onChange(next)
+    return (next.alpha ?? 1) !== (color.alpha ?? 1)
   }
 
   return (
@@ -132,6 +143,21 @@ export function DurationEditor({ value, onChange }: EditorProps) {
   )
 }
 
+/** Writes a typed font stack, an array when it has fallbacks. False when it
+ *  shows as the same text as `shown`. */
+export function writeFamily(
+  typed: string,
+  shown: string,
+  onChange: (family: string | string[]) => void,
+): boolean {
+  const parts = typed
+    .split(",")
+    .map(s => s.trim())
+    .filter(Boolean)
+  onChange(parts.length > 1 ? parts : (parts[0] ?? ""))
+  return parts.join(", ") !== shown
+}
+
 export function FontFamilyEditor({ value, onChange }: EditorProps) {
   // DTCG allows a string or an array of strings (fallback stack).
   const isList = Array.isArray(value)
@@ -145,13 +171,7 @@ export function FontFamilyEditor({ value, onChange }: EditorProps) {
       <TextInput
         value={text}
         placeholder="Inter, system-ui, sans-serif"
-        onCommit={v => {
-          const parts = v
-            .split(",")
-            .map(s => s.trim())
-            .filter(Boolean)
-          onChange(parts.length > 1 ? parts : (parts[0] ?? ""))
-        }}
+        onCommit={typed => writeFamily(typed, text, onChange)}
       />
       <div style={{ fontSize: "0.8em", opacity: 0.6, marginTop: 3 }}>
         Comma-separated for a fallback stack (stored as an array).
@@ -207,6 +227,7 @@ export function CubicBezierEditor({ value, onChange }: EditorProps) {
     // DTCG 2025.10 bounds the x coordinates to [0, 1]; y may overshoot.
     next[i] = i % 2 === 0 ? Math.max(0, Math.min(1, n)) : n
     onChange(next)
+    return next[i] !== arr[i]
   }
   return (
     <div style={{ display: "flex", gap: 8 }}>

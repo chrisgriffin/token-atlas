@@ -21,7 +21,8 @@ export const COMMIT_DELAY_MS = 400
 
 /**
  * Draft state for an input that commits while typing. `commit` receives the
- * draft and decides whether it is worth writing: false says it wrote nothing.
+ * draft and decides whether it is worth writing: false says `value` will not
+ * change to answer it, as nothing was written, or what was shows as before.
  *
  * While you type, the draft is left alone when `value` changes: the change is
  * usually this input's own commit coming back, and resyncing would rewrite
@@ -218,7 +219,7 @@ export function TextInput({
   mono,
 }: {
   value: string
-  /** False says the text was not worth writing. */
+  /** False says `value` will not change to answer it. */
   onCommit: (v: string) => boolean | void
   placeholder?: string
   mono?: boolean
@@ -249,7 +250,8 @@ export function NumberInput({
   width,
 }: {
   value: number
-  onCommit: (v: number) => void
+  /** False says `value` will not change to answer it. */
+  onCommit: (v: number) => boolean | void
   step?: number
   min?: number
   max?: number
@@ -263,7 +265,7 @@ export function NumberInput({
   const live = useLiveDraft(String(value), d => {
     const n = parse(d)
     if (Number.isNaN(n) || n === latest.current) return false
-    onCommit(n)
+    return onCommit(n)
   })
   const done = () => {
     live.done()
