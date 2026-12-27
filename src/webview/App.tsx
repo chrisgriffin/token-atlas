@@ -26,6 +26,7 @@ import { modeLabel, Table, type TableModes } from "./components/Table"
 import { Detail } from "./components/Detail"
 import { GroupDetail } from "./components/GroupDetail"
 import { Issues } from "./components/Issues"
+import { reasonWritten, type SentReason } from "./components/shared"
 import { Braces, Close, ModeColumns, ModeSingle } from "./icons"
 import { listGroups } from "./lib/groups"
 import { keep, NONE } from "./lib/picked"
@@ -80,6 +81,9 @@ export function App() {
   // read this model, so the reason box knows which ones the file answers.
   const writes = useRef(0)
   const [wrote, setWrote] = useState(0)
+  // The reasons no model has answered yet, kept here because the panel's box
+  // goes when it moves to another token: one opened again starts from them.
+  const [waiting, setWaiting] = useState<(SentReason & { key: string })[]>([])
   // Names + Token and + Group have posted that no model has shown yet, by
   // parent path, so a second click before the host answers picks a new one.
   const pendingNames = useRef(new Map<string, Set<string>>())
@@ -111,6 +115,7 @@ export function App() {
         setUri(msg.uri)
         setModel(msg.model)
         setWrote(msg.wrote)
+        setWaiting(was => was.filter(w => w.write > msg.wrote))
         setValidation(msg.validation)
         setExternalTokens(msg.externalTokens)
         // Which of its own tokens' modes shows is this editor's state, and holds.
@@ -236,8 +241,13 @@ export function App() {
   ) => {
     const write = ++writes.current
     post({ type: "setDeprecated", path, deprecated, replacement, write })
+    if (deprecated) {
+      const reason = reasonWritten(deprecated, replacement)
+      setWaiting(was => [...was, { key: path.join("."), write, reason }])
+    }
     return write
   }
+  const waitingHere = waiting.filter(w => w.key === selectedKey)
 
   const open = (path: string[]) => {
     setSelectedPath(path)
@@ -490,6 +500,7 @@ export function App() {
                 post({ type: "moveNode", path: selected.path, direction })
               }
               wrote={wrote}
+              waiting={waitingHere}
               onChangeDeprecated={deprecated =>
                 writeDeprecated(selected.path, deprecated)
               }
@@ -550,6 +561,7 @@ export function App() {
                 post({ type: "moveNode", path: selected.path, direction })
               }
               wrote={wrote}
+              waiting={waitingHere}
               onChangeDeprecated={(deprecated, replacement) =>
                 writeDeprecated(selected.path, deprecated, replacement)
               }

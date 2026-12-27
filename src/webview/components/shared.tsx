@@ -233,6 +233,24 @@ const reasonOf = ({ deprecated }: Deprecatable) =>
       ? deprecated
       : ""
 
+/** A reason written that the file has not answered yet. */
+export interface SentReason {
+  write: number
+  reason: string
+}
+
+/** The reason the file has once a deprecation is written. */
+export function reasonWritten(
+  deprecated: true | string,
+  replacement?: string,
+): string {
+  const value = deprecatedValue(
+    deprecated === true ? "" : deprecated,
+    replacement,
+  )
+  return value === true ? "" : value
+}
+
 /** `$deprecated` editor: a checkbox, and an optional reason once checked.
  *  DTCG allows `true` or a string explaining what to use instead. Given
  *  `replacements`, a token can also name the one its uses should move to: the
@@ -240,6 +258,7 @@ const reasonOf = ({ deprecated }: Deprecatable) =>
 export function DeprecatedField({
   node,
   wrote,
+  waiting = [],
   onChange,
   replacements,
 }: {
@@ -247,6 +266,8 @@ export function DeprecatedField({
   node: Deprecatable
   /** The last write the host was done with when it read `node`. */
   wrote: number
+  /** The reasons already on their way when this opens, from an earlier visit. */
+  waiting?: SentReason[]
   /** Writes the deprecation; returns the write's number. */
   onChange: (next: boolean | string | undefined, replacement?: string) => number
   /** Dotted paths of the tokens that may replace this one. */
@@ -259,7 +280,7 @@ export function DeprecatedField({
   // none left the file should hold the last one written, or what it held before.
   // Anything else is a change from elsewhere, such as an undo: it draws a new
   // box, and the old box's unwritten draft is dropped, not written over it.
-  const [sent, setSent] = useState<{ write: number; reason: string }[]>([])
+  const [sent, setSent] = useState(waiting)
   const [answered, setAnswered] = useState(node)
   const [box, setBox] = useState(0)
   const shown = useRef(box)
@@ -283,8 +304,7 @@ export function DeprecatedField({
   // The host puts the replacement in the reason. The box has that text at
   // once, so what is typed next builds on it.
   const replace = (key: string) => {
-    const next = deprecatedValue(reason, key)
-    send(next === true ? "" : next, onChange(reason, key))
+    send(reasonWritten(reason, key), onChange(reason, key))
   }
   const current = replacementKey(reason) ?? ""
   const options =

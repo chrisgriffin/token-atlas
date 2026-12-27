@@ -375,6 +375,59 @@ describe("#192 a deprecation reason is written", () => {
     })
   })
 
+  describe("and is still in the box when the panel comes back (#217)", () => {
+    const open = (path: string[]) =>
+      message({ type: "scope", path: [], select: path })
+    /** Types a reason on `path` and opens another token before the update. */
+    const typeAndLeave = (path: string[]) => {
+      show(path)
+      text("Newer.")
+      open(["size", "md"])
+      expect(panelName()).toBe("md")
+      expect(written()).toEqual(["Newer."])
+    }
+
+    it.each([
+      ["token", ["size", "sm"]],
+      ["group", ["size"]],
+    ])("to a %s before the update", (_, path) => {
+      typeAndLeave(path)
+      open(path)
+      expect(box().value).toBe("Newer.")
+      const typing = box()
+      answer("Newer.")
+      expect(box()).toBe(typing)
+      expect(written()).toEqual(["Newer."])
+    })
+
+    it("and a replacement picked then is added to it", () => {
+      typeAndLeave(["size", "sm"])
+      open(["size", "sm"])
+      fireEvent.change(screen.getByRole("combobox", { name: "Replacement" }), {
+        target: { value: "size.md" },
+      })
+      expect(posts("setDeprecated").at(-1)).toMatchObject({
+        deprecated: "Newer.",
+        replacement: "size.md",
+      })
+      // The pick is kept the same way.
+      open(["size", "md"])
+      open(["size", "sm"])
+      expect(box().value).toBe("Newer; use {size.md} instead")
+    })
+
+    it.each([
+      ["before", "Old."],
+      ["after", "Other."],
+    ])("unless an update %s that has another reason", (when, reason) => {
+      typeAndLeave(["size", "sm"])
+      if (when === "before") answer(reason)
+      open(["size", "sm"])
+      if (when === "after") answer(reason)
+      expect(box().value).toBe(reason)
+    })
+  })
+
   it.each([
     ["Old.", "size.md", "Old; use {size.md} instead"],
     ["use {size.md} instead", "", true],

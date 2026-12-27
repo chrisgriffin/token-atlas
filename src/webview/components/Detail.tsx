@@ -16,6 +16,7 @@ import {
   Problems,
   Section,
   TypeSelect,
+  type SentReason,
 } from "./shared"
 import { starterFor } from "../lib/defaults"
 
@@ -34,6 +35,8 @@ interface DetailProps {
   onOpenPath?: (path: string[]) => void
   /** The last deprecation write `token` answers. */
   wrote: number
+  /** The reasons still on their way to `token`. */
+  waiting?: SentReason[]
   onChangeDeprecated: (
     deprecated: boolean | string | undefined,
     replacement?: string,
@@ -57,6 +60,7 @@ export function Detail({
   onClose,
   onOpenPath,
   wrote,
+  waiting,
   onChangeDeprecated,
   onChangeType,
   references,
@@ -247,6 +251,7 @@ export function Detail({
       <DeprecatedField
         node={token}
         wrote={wrote}
+        waiting={waiting}
         onChange={onChangeDeprecated}
         replacements={replacements}
       />

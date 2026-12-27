@@ -8,6 +8,7 @@ import {
   Problems,
   Section,
   TypeSelect,
+  type SentReason,
 } from "./shared"
 
 interface GroupDetailProps {
@@ -22,6 +23,8 @@ interface GroupDetailProps {
   onOpenPath?: (path: string[]) => void
   /** The last deprecation write `group` answers. */
   wrote: number
+  /** The reasons still on their way to `group`. */
+  waiting?: SentReason[]
   onChangeDeprecated: (deprecated: boolean | string | undefined) => number
   onChangeType: (type: TokenType | undefined, starterValue?: unknown) => void
 }
@@ -41,6 +44,7 @@ export function GroupDetail({
   onClose,
   onOpenPath,
   wrote,
+  waiting,
   onChangeDeprecated,
   onChangeType,
 }: GroupDetailProps) {
@@ -98,6 +102,7 @@ export function GroupDetail({
       <DeprecatedField
         node={group}
         wrote={wrote}
+        waiting={waiting}
         onChange={onChangeDeprecated}
       />
     </div>
