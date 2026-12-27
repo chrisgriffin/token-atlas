@@ -16,6 +16,7 @@ import {
   type TokenType,
   type ValidationIssue,
 } from "../../core/types"
+import { deprecatedValue } from "../../core/serialize"
 import { replacementKey } from "../../core/validate"
 import { TextInput } from "../editors/fields"
 
@@ -274,6 +275,13 @@ export function DeprecatedField({
     setSent(s => [...s, next])
     onChange(next || true)
   }
+  // The host puts the replacement in the reason. The box has that text at
+  // once, so what is typed next builds on it.
+  const replace = (key: string) => {
+    const next = deprecatedValue(reason, key)
+    setSent(s => [...s, next === true ? "" : next])
+    onChange(reason, key)
+  }
   const current = replacementKey(reason) ?? ""
   const options =
     current && replacements && !replacements.includes(current)
@@ -310,7 +318,7 @@ export function DeprecatedField({
           title="The token its uses should move to, written as the reason's first {reference}"
           value={current}
           style={{ marginTop: 6 }}
-          onChange={e => onChange(reason, e.target.value)}
+          onChange={e => replace(e.target.value)}
         >
           <option value="">No replacement</option>
           {options.map(key => (
