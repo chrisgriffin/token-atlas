@@ -40,6 +40,7 @@ import {
   isGeneratedCode,
   nodePath,
   parseTokens,
+  replacementKey,
   retargetIdentifier,
   tokenReferences,
   tokenUsages,
@@ -602,13 +603,20 @@ async function askDeprecation(
   let candidates = [...all.values()]
   for (const [key, token] of tokens)
     candidates = aliasCandidates(candidates, key, token.type, all)
+  // The list opens on its first item (`picked` counts only in a multi-select
+  // list), so the token the reason names leads: Enter keeps what was typed.
+  const own = replacementKey(reason)
+  const item = (key: string, type?: string) => ({
+    label: key,
+    description: type,
+    key,
+  })
   const items: Array<vscode.QuickPickItem & { key: string }> = [
+    ...(own === undefined ? [] : [item(own, all.get(own)?.type)]),
     { label: "No replacement", key: "" },
-    ...candidates.map(t => ({
-      label: t.path.join("."),
-      description: t.type,
-      key: t.path.join("."),
-    })),
+    ...candidates
+      .map(t => item(t.path.join("."), t.type))
+      .filter(i => i.key !== own),
   ]
   const picked = await vscode.window.showQuickPick(items, {
     title: `Replace ${what} with`,
