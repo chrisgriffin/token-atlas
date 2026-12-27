@@ -1,5 +1,5 @@
 /**
- * Carrying a deprecation out (spec 015), the write side of what diagnostics.ts
+ * Carrying a deprecation out (#28), the write side of what diagnostics.ts
  * reads: deprecate a token with a reason and a replacement, move one use at a
  * time onto that replacement with a quick fix, list every use that is left,
  * and say how many remain before removing the token.
@@ -11,8 +11,8 @@
  * third matcher decides what counts. A quick fix is per use on purpose: a
  * replacement need not be value-identical, so nothing here sweeps a workspace.
  *
- * The write side is behind `tokenAtlas.deprecationWorkflow`, off by default
- * (spec 019): with it off the commands refuse and the quick fix is not
+ * The write side is behind `tokenAtlas.deprecationWorkflow`, off by default:
+ * with it off the commands refuse and the quick fix is not
  * offered. Reading `$deprecated` — the hover, the strike-through — is not,
  * and neither is the visual editor's removal guard on an already-deprecated
  * token: `mayDelete` runs `mayRemove` before it reads the setting.
@@ -192,7 +192,7 @@ async function deprecatedUses(
 
 /**
  * Every use of the tokens `keys` defined in `document`, deprecated or not: the
- * delete prompt's count (spec 019). The same readers as deprecatedUses, with
+ * delete prompt's count. The same readers as deprecatedUses, with
  * every reference rather than only the deprecated ones; a file that defines
  * a key itself resolves its references to its own token (invariant 4), so
  * they are not uses of this one.
@@ -354,11 +354,7 @@ function applyIn(
 
 /** Asks before removing a token that is still used; replaceable by the integration tests. */
 let confirmRemoval = async (message: string): Promise<boolean> =>
-  (await vscode.window.showWarningMessage(
-    message,
-    { modal: true },
-    "Remove",
-  )) === "Remove"
+  (await TokenEditorProvider.ask(message, ["Remove"])) === "Remove"
 
 /** Not a public API: lets `test/integration/` answer the removal prompt and see its text. */
 export function setRemovalPrompt(
@@ -405,11 +401,7 @@ let askDelete = async (
   message: string,
   buttons: string[] = [INSTEAD, ANYWAY],
 ): Promise<DeleteAnswer> => {
-  const picked = await vscode.window.showWarningMessage(
-    message,
-    { modal: true },
-    ...buttons,
-  )
+  const picked = await TokenEditorProvider.ask(message, buttons, INSTEAD)
   if (picked === INSTEAD) return { action: "deprecate" }
   return picked === undefined ? undefined : { action: "delete" }
 }
@@ -425,11 +417,25 @@ export function setDeletePrompt(
   }
 }
 
+/** How many reason boxes askDeprecation has opened. */
+let reasonBoxes = 0
+
+/**
+ * Run the deprecate flow after the delete prompt's Deprecate instead, then
+ * focus the editor only if it asked nothing: a reason box hands focus back as
+ * it closes, or leaves it where the user moved it, as in the side bar (#181).
+ */
+async function focusUnlessAsked(run: () => Promise<unknown>) {
+  const before = reasonBoxes
+  await run()
+  if (reasonBoxes === before) await TokenEditorProvider.focusEditor()
+}
+
 /**
  * Whether deleting the node at `path` from the visual editor may go ahead. A
  * deprecated token still in use asks as mayRemove does, setting or not. With
  * the deprecation workflow on, a token that is not deprecated and still has
- * uses offers Deprecate instead / Delete anyway / Cancel (spec 019); Cancel,
+ * uses offers Deprecate instead / Delete anyway / Cancel; Cancel,
  * and Deprecate instead, leave it in place.
  */
 export async function mayDelete(
@@ -447,8 +453,11 @@ export async function mayDelete(
     `"${key}" still has ${uses} ${uses === 1 ? "use" : "uses"}. Deprecate it instead?`,
   )
   if (answer?.action === "delete") return true
-  if (answer?.action === "deprecate")
-    await deprecate(document.uri, path, answer.reason, answer.replacement)
+  if (answer?.action === "deprecate") {
+    await focusUnlessAsked(() =>
+      deprecate(document.uri, path, answer.reason, answer.replacement),
+    )
+  }
   return false
 }
 
@@ -470,7 +479,7 @@ const named = (keys: string[]) =>
 
 /**
  * Whether deleting the tokens at `paths` from the visual editor's table may go
- * ahead (spec 177). It always asks, once, with the number going and the uses
+ * ahead (#177). It always asks, once, with the number going and the uses
  * mayDelete would name, leaving out a use inside a token that is going too.
  * Where mayDelete offers to deprecate instead, so does this, for all of them.
  */
@@ -503,8 +512,11 @@ export async function mayDeleteAll(
       (n ? ` ${which} ${n} ${n === 1 ? "use" : "uses"}.` : ""),
     !n ? ["Delete"] : uses.length ? [INSTEAD, ANYWAY] : [ANYWAY],
   )
-  if (answer?.action === "deprecate")
-    await deprecateAll(document, paths, answer.reason, answer.replacement)
+  if (answer?.action === "deprecate") {
+    await focusUnlessAsked(() =>
+      deprecateAll(document, paths, answer.reason, answer.replacement),
+    )
+  }
   return answer?.action === "delete"
 }
 
@@ -522,7 +534,7 @@ function tokenRanges(document: vscode.TextDocument, tokens: TokenNode[]) {
 
 /**
  * Deprecate every token at `paths` with one reason and one replacement, as one
- * undo step (spec 177). One already deprecated keeps the reason it has.
+ * undo step (#177). One already deprecated keeps the reason it has.
  */
 export async function deprecateAll(
   document: vscode.TextDocument,
@@ -576,6 +588,7 @@ async function askDeprecation(
   current = "",
 ): Promise<{ reason: string; replacement: string } | undefined> {
   const what = named([...tokens.keys()])
+  reasonBoxes++
   const reason = await vscode.window.showInputBox({
     title: `Deprecate ${what}`,
     placeHolder: "Deprecation reason (optional)…",

@@ -161,7 +161,7 @@ export const css = `
   /* A fixed header height, so each group's heading can stick right under it. */
   table.tokens thead th { height: 28px; box-sizing: border-box; }
   /* One heading per group, its path below the scope: parents dim, the group
-     itself in full (spec 061). Indented to line up with the names under it. */
+     itself in full. Indented to line up with the names under it. */
   table.tokens tr.section th {
     top: 28px;
     text-transform: none;
@@ -339,6 +339,12 @@ export const css = `
     border-left: 1px solid var(--vscode-panel-border);
     background: var(--vscode-sideBar-background, var(--vscode-editor-background));
     box-shadow: -6px 0 12px -6px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.36));
+  }
+  .panel:focus { outline: none; }
+  .panel:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+  /* Its pinned header covers the ring there, so it draws that part itself. */
+  .panel:focus-visible .node-header {
+    box-shadow: inset 1px 1px var(--vscode-focusBorder), inset -1px 0 var(--vscode-focusBorder);
   }
   /* Straddles the panel's left border; \`right\` is set to the panel width. */
   .panel-resizer {

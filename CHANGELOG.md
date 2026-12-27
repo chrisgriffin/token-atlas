@@ -2,6 +2,26 @@
 
 All notable changes to Token Atlas are documented here.
 
+## [1.2.1](https://github.com/chrisgriffin/token-atlas/compare/v1.2.0...v1.2.1) (2026-12-26)
+
+### Bug Fixes
+
+* a key that takes a control away does not press the next one ([3c9f069](https://github.com/chrisgriffin/token-atlas/commit/3c9f0695088e77d97b640f95373f2a25d7f25385))
+* go on from the row the alias picker was opened on ([81631f1](https://github.com/chrisgriffin/token-atlas/commit/81631f1c065afd5d085ef2eb2663a8767e284040))
+* hand the keys back after Deprecate instead and a vanished panel ([52a8431](https://github.com/chrisgriffin/token-atlas/commit/52a84310af0e259cf9900c73eef4a0453506c543))
+* keep focus when any control that has it goes away or is disabled ([1515177](https://github.com/chrisgriffin/token-atlas/commit/1515177be2b83a49126743a92a0a62e8b041a347))
+* keep focus where it belongs around a rename and a system dialog ([cfa08f0](https://github.com/chrisgriffin/token-atlas/commit/cfa08f0b380a1c7ab5f1de5be6b18d6ad0a3ebaf))
+* keep the arrow keys working in the table after a prompt or a closed panel ([69a783f](https://github.com/chrisgriffin/token-atlas/commit/69a783f752289fa2bb8e864d78a89050192af7e7))
+* keep the keyboard's place after the alias picker, a breadcrumb or a deleted row ([7df70a8](https://github.com/chrisgriffin/token-atlas/commit/7df70a8a209a89388f4506aee5fac75b339506dc))
+* leave focus where a reason box left it after Deprecate instead ([53df43f](https://github.com/chrisgriffin/token-atlas/commit/53df43fd22e24909258cee0284b0a9b735c492ce))
+
+### Documentation
+
+* **release:** say what each Marketplace failure leaves to do ([#182](https://github.com/chrisgriffin/token-atlas/issues/182)) ([0fa4ffc](https://github.com/chrisgriffin/token-atlas/commit/0fa4ffc1f196cebcc80076351296d89539f02897))
+* **release:** the Marketplace publishes by trusted publishing, stored token as fallback ([#182](https://github.com/chrisgriffin/token-atlas/issues/182)) ([23683a0](https://github.com/chrisgriffin/token-atlas/commit/23683a0b84d9fca9073e66ba06f4fa74d08bac9a))
+* say why in words, not by a retired spec's number ([0b5dec6](https://github.com/chrisgriffin/token-atlas/commit/0b5dec669cf36cb8a4bfd4f9f890922575125b86))
+* **spec:** Marketplace trusted publishing docs ([#182](https://github.com/chrisgriffin/token-atlas/issues/182)) ([724e635](https://github.com/chrisgriffin/token-atlas/commit/724e6358662832f9ceab9701a2a3849dad428e14))
+
 ## [1.2.0](https://github.com/chrisgriffin/token-atlas/compare/v1.1.2...v1.2.0) (2026-12-25)
 
 ### Features

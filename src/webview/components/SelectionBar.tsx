@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { ChevronDown, Close, Trash, TypeIcon } from "../icons"
 import {
   COMPOSITE_TYPES,
@@ -8,7 +8,7 @@ import {
 } from "../../core/types"
 import { deprecation } from "../../core/validate"
 
-/** What can be done to the picked rows (spec 177). It sits under the table,
+/** What can be done to the picked rows (#177). It sits under the table,
  *  so no row moves when it comes and goes. */
 export function SelectionBar({
   tokens,
@@ -27,23 +27,8 @@ export function SelectionBar({
 }) {
   // One already deprecated keeps the reason it has.
   const current = tokens.filter(t => deprecation(t) === undefined)
-  const ref = useRef<HTMLDivElement>(null)
-  // The bar goes when nothing is picked; the arrow keys carry on in the table.
-  useLayoutEffect(() => {
-    const bar = ref.current!
-    return () => {
-      // Not while another editor has focus: that would take it from there.
-      if (document.hasFocus() && bar.contains(document.activeElement))
-        document.querySelector<HTMLElement>(".table-wrap")!.focus()
-    }
-  }, [])
   return (
-    <div
-      ref={ref}
-      className="selection-bar"
-      role="toolbar"
-      aria-label="Selected tokens"
-    >
+    <div className="selection-bar" role="toolbar" aria-label="Selected tokens">
       <span className="selection-count" role="status">
         {tokens.length} selected
       </span>

@@ -6,6 +6,8 @@
 // This names it in the step's output and gives it an exit code of its own,
 // and since no test ran, it tries once more before failing.
 import { spawn } from "node:child_process"
+import { mkdirSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
 import { pathToFileURL } from "node:url"
 
 export const EXIT = { startupHang: 3, noTestsReported: 4 }
@@ -59,6 +61,25 @@ export async function runIntegration(launch, log) {
   }
 }
 
+/**
+ * Start the run's VS Code profile without Chat (#186). A new profile opens with
+ * it showing, and its input takes focus. In a window that is not in front,
+ * behind another app or on a locked screen, it never hears that it lost it, so
+ * a test's `undo` goes to Chat instead of the test's editor.
+ *
+ * @param {string[]} launchArgs `.vscode-test.mjs`'s own
+ */
+export function writeProfile(launchArgs) {
+  const flag = "--user-data-dir="
+  const dir = launchArgs.find(a => a.startsWith(flag)).slice(flag.length)
+  // Owner only, as VS Code creates it.
+  mkdirSync(join(dir, "User"), { recursive: true, mode: 0o700 })
+  writeFileSync(
+    join(dir, "User", "settings.json"),
+    JSON.stringify({ "chat.disableAIFeatures": true }),
+  )
+}
+
 /** One `vscode-test` run, its output streamed through and kept. */
 function launchVscodeTest() {
   return new Promise(resolve => {
@@ -85,6 +106,8 @@ if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
+  const { default: config } = await import("../.vscode-test.mjs")
+  writeProfile(config.launchArgs)
   process.exitCode = await runIntegration(launchVscodeTest, line =>
     console.log(line),
   )

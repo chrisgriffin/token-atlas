@@ -105,6 +105,37 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
     return receive(msg)
   }
 
+  /**
+   * Ask in a modal about a token in the active editor, and focus that editor
+   * again once it closes. VS Code itself often focuses only the frame around
+   * the editor's page, and the page, told nothing, would leave the arrow keys
+   * dead (#181); its `useTableFocus` does the rest. After the answer `next`
+   * the caller goes on, and calls `focusEditor` only if it asks nothing more:
+   * focus coming late would close a prompt it opens, or take focus from where
+   * the user moved it as that prompt closed.
+   */
+  public static async ask<T extends string>(
+    message: string,
+    buttons: T[],
+    next?: T,
+  ): Promise<T | undefined> {
+    const picked = await vscode.window.showWarningMessage(
+      message,
+      { modal: true },
+      ...buttons,
+    )
+    if (picked === undefined || picked !== next)
+      await TokenEditorProvider.focusEditor()
+    return picked
+  }
+
+  /** Focus the active editor, for its page to take the keys back (#181). */
+  public static async focusEditor() {
+    await vscode.commands.executeCommand(
+      "workbench.action.focusActiveEditorGroup",
+    )
+  }
+
   /** Whether `receive` on `uri` has an editor to take the intent: the state
    *  `receive` itself reads, so a check of it cannot disagree with a send. */
   public static canReceive(uri: vscode.Uri): boolean {
@@ -355,7 +386,7 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
           break
         case "deleteNode":
           // A deprecated token still in use says how many uses remain first;
-          // with the deprecation workflow on, so does any other (spec 019).
+          // with the deprecation workflow on, so does any other.
           if (!(await mayDelete(document, msg.path))) break
           // The right-click menu deletes from here, not from the panel; a
           // delete that changed nothing leaves the panel on the node.
@@ -497,7 +528,7 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
           webviewPanel.dispose()
           break
         case "openReference": {
-          // A Referenced by entry (spec 83): a token in another token file
+          // A Referenced by entry (#83): a token in another token file
           // opens there in the Token Editor on it, through the Tokens panel's
           // reveal helper (which also folds a clean text tab on that file into
           // it); a use in code opens as text at the use. Caught here, not by
@@ -750,7 +781,7 @@ function makeNonce(): string {
 }
 
 /** The bulk edits' targets that are tokens of `text`: not one that has gone
- *  since the click, nor one a group inherits (spec 177). */
+ *  since the click, nor one a group inherits (#177). */
 function inFile<T extends { path: string[] }>(text: string, targets: T[]): T[] {
   const tokens = indexTokens(parseTokens(text))
   return targets.filter(({ path }) => tokens.has(path.join(".")))

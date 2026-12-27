@@ -1,5 +1,5 @@
 /**
- * Bulk edit (spec 177): every way of picking rows in the table, which rows can
+ * Bulk edit (#177): every way of picking rows in the table, which rows can
  * be picked, and the bar that changes them.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -92,18 +92,35 @@ function click(el: Element, init = {}) {
   fireEvent.click(el, init)
 }
 
+/** Lets the page notice what the last action removed. */
+const settled = () => act(async () => {})
+
+/** The bar's Delete is focused, then its row goes while another window has focus. */
+async function deleteUnseen() {
+  click(box("size.sm")!)
+  act(() => screen.getByRole("button", { name: "Delete…" }).focus())
+  const has = vi.spyOn(document, "hasFocus").mockReturnValue(false)
+  const { sm: _, ...size } = FILE.size
+  show({ ...FILE, size }, false, "update")
+  await settled()
+  has.mockRestore()
+}
+
 beforeEach(() => {
   globalThis.ResizeObserver = class {
     observe() {}
     disconnect() {}
     unobserve() {}
   } as unknown as typeof ResizeObserver
+  // jsdom says no when nothing is focused; a browser goes by the window.
+  vi.spyOn(document, "hasFocus").mockReturnValue(true)
   render(<App />)
   show(FILE)
 })
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
+  vi.restoreAllMocks()
 })
 
 describe("picking rows", () => {
@@ -308,6 +325,116 @@ describe("picking rows", () => {
   })
 })
 
+describe("#181 the keys return to the table", () => {
+  const bulkDelete = () => screen.getByRole("button", { name: "Delete…" })
+  /** VS Code took focus for a prompt, and has now given the window it back. */
+  const promptClosed = () => {
+    act(() => (document.activeElement as HTMLElement).blur())
+    fireEvent.focus(window)
+  }
+
+  it("after a prompt, whether or not it changed the file", () => {
+    click(box("size.sm")!)
+    act(() => bulkDelete().focus())
+    promptClosed()
+    expect(document.activeElement).toBe(wrap())
+    press("ArrowUp")
+    expect(row("size.fresh").className).toContain("active")
+  })
+
+  it("after a prompt whose rows went while VS Code still had focus", async () => {
+    await deleteUnseen()
+    fireEvent.focus(window)
+    expect(document.activeElement).toBe(wrap())
+  })
+
+  it("not from a control that still has focus, nor before the editor is used", () => {
+    fireEvent.focus(window)
+    expect(document.activeElement).toBe(document.body)
+    const filter = screen.getByPlaceholderText("Filter tokens…")
+    act(() => filter.focus())
+    fireEvent.focus(window)
+    expect(document.activeElement).toBe(filter)
+  })
+
+  it("before a bulk action asks, as a dialog of the system's own gives focus back where it was", () => {
+    show(FILE, true, "update")
+    click(box("size.sm")!)
+    for (const button of [
+      bulkDelete(),
+      screen.getByRole("button", { name: "Deprecate…" }),
+    ]) {
+      act(() => button.focus())
+      fireEvent.click(button)
+      expect(document.activeElement).toBe(wrap())
+    }
+    expect(posted().map(msg => msg.type)).toEqual([
+      "deleteNodes",
+      "deprecateNodes",
+    ])
+  })
+
+  it("not while the panel waits for a rename to reach the file", async () => {
+    fireEvent.doubleClick(row("color.red").querySelector("td")!)
+    const name = within(document.querySelector<HTMLElement>(".panel")!)
+    fireEvent.click(name.getByRole("button", { name: "red" }))
+    const input = name.getByDisplayValue("red")
+    fireEvent.change(input, { target: { value: "crimson" } })
+    fireEvent.keyDown(input, { key: "Enter" })
+    expect(posted()).toEqual([
+      { type: "renameNode", path: ["color", "red"], newName: "crimson" },
+    ])
+    await settled()
+    expect(document.activeElement).not.toBe(wrap())
+  })
+
+  it("not to a table with no rows left", async () => {
+    click(box("size.sm")!)
+    act(() => bulkDelete().focus())
+    show({}, false, "update")
+    await settled()
+    promptClosed()
+    expect(document.activeElement).toBe(document.body)
+  })
+
+  it("when an update takes the panel's token with focus in the panel", async () => {
+    fireEvent.doubleClick(row("color.red").querySelector("td")!)
+    act(() =>
+      within(document.querySelector<HTMLElement>(".panel")!)
+        .getByRole("button", { name: "Delete" })
+        .focus(),
+    )
+    const { red: _, ...color } = FILE.color
+    show({ ...FILE, color }, false, "update")
+    expect(document.querySelector(".panel")).toBeNull()
+    await settled()
+    expect(document.activeElement).toBe(wrap())
+  })
+
+  it("after the panel deletes its token, or closes with focus in it", async () => {
+    const inPanel = (name: string) =>
+      within(document.querySelector<HTMLElement>(".panel")!).getByRole(
+        "button",
+        { name },
+      )
+    fireEvent.doubleClick(row("color.red").querySelector("td")!)
+    act(() => inPanel("Delete").focus())
+    fireEvent.click(inPanel("Delete"))
+    fireEvent.click(inPanel("Delete"))
+    expect(posted()).toEqual([{ type: "deleteNode", path: ["color", "red"] }])
+    expect(document.querySelector(".panel")).toBeNull()
+    await settled()
+    expect(document.activeElement).toBe(wrap())
+
+    fireEvent.doubleClick(row("color.green").querySelector("td")!)
+    act(() => inPanel("Move down").focus())
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" })
+    expect(document.querySelector(".panel")).toBeNull()
+    await settled()
+    expect(document.activeElement).toBe(wrap())
+  })
+})
+
 describe("the bar", () => {
   it("shows only while a row on show is picked", () => {
     expect(bar()).toBeNull()
@@ -323,37 +450,35 @@ describe("the bar", () => {
     expect(bar()!.textContent).toContain("2 selected")
   })
 
-  it("Clear selection lets every row go and hands the keys back to the table", () => {
+  it("Clear selection lets every row go and hands the keys back to the table", async () => {
     click(box("color.red")!)
     const clear = screen.getByRole("button", { name: "Clear selection" })
     act(() => clear.focus())
     fireEvent.click(clear)
     expect(picked()).toEqual([])
     expect(bar()).toBeNull()
+    await settled()
     expect(document.activeElement).toBe(wrap())
   })
 
-  it("hands the keys back when its rows go too, and leaves focus elsewhere alone", () => {
+  it("hands the keys back when its rows go too, and leaves focus elsewhere alone", async () => {
     click(box("size.sm")!)
     act(() => screen.getByRole("button", { name: "Delete…" }).focus())
     const { sm: _, ...size } = FILE.size
     show({ ...FILE, size }, false, "update")
     expect(bar()).toBeNull()
+    await settled()
     expect(document.activeElement).toBe(wrap())
     click(box("color.red")!)
     const filter = screen.getByPlaceholderText("Filter tokens…")
     act(() => filter.focus())
     show({ color: { $type: "color" } }, false, "update")
+    await settled()
     expect(document.activeElement).toBe(filter)
   })
 
-  it("takes no focus while another editor has it", () => {
-    click(box("size.sm")!)
-    act(() => screen.getByRole("button", { name: "Delete…" }).focus())
-    const has = vi.spyOn(document, "hasFocus").mockReturnValue(false)
-    const { sm: _, ...size } = FILE.size
-    show({ ...FILE, size }, false, "update")
-    has.mockRestore()
+  it("takes no focus while another editor has it", async () => {
+    await deleteUnseen()
     expect(document.activeElement).toBe(document.body)
   })
 

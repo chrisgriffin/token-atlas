@@ -292,6 +292,17 @@ describe("Delete from the menu", () => {
     }
   })
 
+  it("#181 the keys return to the table: focuses the editor once the warning closes", async () => {
+    const focused = vi.fn()
+    const command = stub.commands.registerCommand(
+      "workbench.action.focusActiveEditorGroup",
+      focused,
+    )
+    await run("deleteNode", row("color", "ink"))
+    command.dispose()
+    expect(focused).toHaveBeenCalledTimes(1)
+  })
+
   it("asks only about the group of a group with no tokens", async () => {
     const asked: string[] = []
     const restore = setMenuDeletePrompt(async message => {

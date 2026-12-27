@@ -1,7 +1,7 @@
 /**
- * Rename under the deprecation workflow (spec 019): the old name stays
- * as a deprecated alias of the new one. Each core edge case the spec names
- * has a test here; the sixth, generated files, is tested in
+ * Rename under the deprecation workflow: the old name stays
+ * as a deprecated alias of the new one. Each core edge case has a test
+ * here; one more, generated files, is tested in
  * `test/integration/deprecation-workflow.test.ts`. Every case applies the
  * edits with jsonc-parser's `applyEdits`, which throws on overlapping edits.
  */
