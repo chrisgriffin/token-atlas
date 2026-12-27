@@ -366,6 +366,7 @@ Choices already made for the language features. Keep them when you change one.
 - **Only a direct reference to a deprecated token is flagged**, `{curly}` or `$ref`. An alias of an alias of one is not itself a use.
 - **The nearest `$deprecated` wins**, the token's own first and then up its groups. A `false` there cancels what a group further up says.
 - **"No replacement" leaves no `{reference}` in the reason.** The first one is the replacement ([ADR-003](./adr/ADR-003-deprecation-replacement.md)), so taking out only that one would hand its place to the next. `use {…} instead` goes when it names the replacement, and any other reference keeps its words and loses its braces: `prefer {a}; use {b} instead` becomes `prefer a; use b instead`.
+- **The Deprecate Token… prompt lists the token the typed reason names first**, even one it cannot find, so Enter keeps the reason as typed. "No replacement" leads only when the reason names none. VS Code opens a single-choice list on its first item and offers no other way to preselect one in `showQuickPick`.
 - **A code file is checked only while it is open**, so the hint never starts a scan of the workspace.
 
 ### Inlay hints
