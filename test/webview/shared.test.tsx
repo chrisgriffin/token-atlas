@@ -230,7 +230,7 @@ describe("DeprecatedField", () => {
   it("reports true when ticked and undefined when unticked", () => {
     const onChange = vi.fn()
     const { rerender } = render(
-      <DeprecatedField value={undefined} onChange={onChange} />,
+      <DeprecatedField node={{ deprecated: undefined }} onChange={onChange} />,
     )
 
     const checkbox = screen.getByRole("checkbox")
@@ -238,7 +238,9 @@ describe("DeprecatedField", () => {
     fireEvent.click(checkbox)
     expect(onChange.mock.calls).toEqual([[true]])
 
-    rerender(<DeprecatedField value={true} onChange={onChange} />)
+    rerender(
+      <DeprecatedField node={{ deprecated: true }} onChange={onChange} />,
+    )
     fireEvent.click(screen.getByRole("checkbox"))
     expect(onChange.mock.calls).toEqual([[true], [undefined]])
   })
@@ -246,7 +248,10 @@ describe("DeprecatedField", () => {
   it("shows a string value as the reason, and reports it trimmed", () => {
     const onChange = vi.fn()
     render(
-      <DeprecatedField value="use {color.brand.primary}" onChange={onChange} />,
+      <DeprecatedField
+        node={{ deprecated: "use {color.brand.primary}" }}
+        onChange={onChange}
+      />,
     )
 
     const reason = screen.getByDisplayValue("use {color.brand.primary}")
@@ -264,7 +269,12 @@ describe("DeprecatedField", () => {
 
   it("falls back to true when the reason is emptied", () => {
     const onChange = vi.fn()
-    render(<DeprecatedField value="use something else" onChange={onChange} />)
+    render(
+      <DeprecatedField
+        node={{ deprecated: "use something else" }}
+        onChange={onChange}
+      />,
+    )
 
     const reason = screen.getByDisplayValue("use something else")
     fireEvent.change(reason, { target: { value: "   " } })
@@ -277,7 +287,7 @@ describe("DeprecatedField", () => {
     const onChange = vi.fn()
     render(
       <DeprecatedField
-        value="too faint; use {color.border.strong} instead"
+        node={{ deprecated: "too faint; use {color.border.strong} instead" }}
         onChange={onChange}
         replacements={["color.border.default", "color.border.strong"]}
       />,
@@ -299,7 +309,7 @@ describe("DeprecatedField", () => {
   it("keeps a replacement that is not among the choices visible", () => {
     render(
       <DeprecatedField
-        value="use {gone}"
+        node={{ deprecated: "use {gone}" }}
         onChange={vi.fn()}
         replacements={["color.a"]}
       />,
@@ -315,12 +325,12 @@ describe("DeprecatedField", () => {
 
   it("offers no replacement picker without choices, or until it is deprecated", () => {
     const { rerender } = render(
-      <DeprecatedField value={true} onChange={vi.fn()} />,
+      <DeprecatedField node={{ deprecated: true }} onChange={vi.fn()} />,
     )
     expect(screen.queryByRole("combobox", { name: "Replacement" })).toBeNull()
     rerender(
       <DeprecatedField
-        value={undefined}
+        node={{ deprecated: undefined }}
         onChange={vi.fn()}
         replacements={["color.a"]}
       />,
@@ -329,7 +339,9 @@ describe("DeprecatedField", () => {
   })
 
   it("offers no reason field until it is deprecated", () => {
-    render(<DeprecatedField value={undefined} onChange={vi.fn()} />)
+    render(
+      <DeprecatedField node={{ deprecated: undefined }} onChange={vi.fn()} />,
+    )
 
     expect(screen.queryByPlaceholderText(/Reason or replacement/)).toBeNull()
   })

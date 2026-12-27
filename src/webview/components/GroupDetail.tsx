@@ -92,7 +92,7 @@ export function GroupDetail({
         />
       </Section>
 
-      <DeprecatedField value={group.deprecated} onChange={onChangeDeprecated} />
+      <DeprecatedField node={group} onChange={onChangeDeprecated} />
     </div>
   )
 }

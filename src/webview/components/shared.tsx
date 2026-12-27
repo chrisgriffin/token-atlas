@@ -12,6 +12,7 @@ import {
 import {
   COMPOSITE_TYPES,
   PRIMITIVE_TYPES,
+  type TokenNode,
   type TokenType,
   type ValidationIssue,
 } from "../../core/types"
@@ -220,37 +221,53 @@ export function Section({
   )
 }
 
+type Deprecatable = Pick<TokenNode, "deprecated">
+
+/** The reason `node` is deprecated for, "" when it gives none, and undefined
+ *  when it is not deprecated. */
+const reasonOf = ({ deprecated }: Deprecatable) =>
+  deprecated === undefined || deprecated === false
+    ? undefined
+    : typeof deprecated === "string"
+      ? deprecated
+      : ""
+
 /** `$deprecated` editor: a checkbox, and an optional reason once checked.
  *  DTCG allows `true` or a string explaining what to use instead. Given
  *  `replacements`, a token can also name the one its uses should move to: the
  *  reason's first `{reference}` (ADR-003), which the host writes. */
 export function DeprecatedField({
-  value,
+  node,
   onChange,
   replacements,
 }: {
-  value: boolean | string | undefined
+  /** The token or group, a new object each time the file is read. */
+  node: Deprecatable
   onChange: (next: boolean | string | undefined, replacement?: string) => void
   /** Dotted paths of the tokens that may replace this one. */
   replacements?: string[]
 }) {
-  const on = value !== undefined && value !== false
-  const stored = typeof value === "string" ? value : ""
+  const stored = reasonOf(node)
+  const on = stored !== undefined
   // Every reason written that the file has not echoed yet, oldest first. A
   // stored one not among them, such as an undo, draws a new box with it, and
-  // the old box's unwritten draft is dropped, not written over it.
+  // the old box's unwritten draft is dropped, not written over it. The file
+  // often answers several at once, so the last one stored answers them all.
   const [sent, setSent] = useState<string[]>([])
-  const [answered, setAnswered] = useState(stored)
+  const [answered, setAnswered] = useState(node)
   const [box, setBox] = useState(0)
   const shown = useRef(box)
-  if (answered !== stored) {
-    const echo = sent.indexOf(stored)
-    setAnswered(stored)
-    setSent(echo < 0 ? [] : sent.slice(echo + 1))
-    if (echo < 0) setBox(box + 1)
+  if (answered !== node) {
+    setAnswered(node)
+    if (sent.length && sent.at(-1) === stored) setSent([])
+    else if (stored !== reasonOf(answered)) {
+      const echo = sent.findIndex(reason => reason === stored)
+      setSent(echo < 0 ? [] : sent.slice(echo + 1))
+      if (echo < 0) setBox(box + 1)
+    }
   }
   shown.current = box
-  const reason = sent.at(-1) ?? stored
+  const reason = sent.at(-1) ?? stored ?? ""
   const write = (text: string, from: number) => {
     const next = text.trim()
     if (from !== shown.current || next === reason) return
