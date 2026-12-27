@@ -365,6 +365,7 @@ Choices already made for the language features. Keep them when you change one.
 - **Each use is a Hint with the Deprecated tag**, which VS Code strikes through. That is VS Code's convention, as the unused-token hint follows its own, so it has no setting of its own.
 - **Only a direct reference to a deprecated token is flagged**, `{curly}` or `$ref`. An alias of an alias of one is not itself a use.
 - **The nearest `$deprecated` wins**, the token's own first and then up its groups. A `false` there cancels what a group further up says.
+- **"No replacement" leaves no `{reference}` in the reason.** The first one is the replacement ([ADR-003](./adr/ADR-003-deprecation-replacement.md)), so taking out only that one would hand its place to the next. `use {…} instead` goes when it names the replacement, and any other reference keeps its words and loses its braces: `prefer {a}; use {b} instead` becomes `prefer a; use b instead`.
 - **A code file is checked only while it is open**, so the hint never starts a scan of the workspace.
 
 ### Inlay hints
