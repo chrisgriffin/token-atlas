@@ -7,6 +7,8 @@
  * you actually stopped on. Selects commit immediately.
  */
 import {
+  createContext,
+  useContext,
   useEffect,
   useRef,
   useState,
@@ -18,6 +20,13 @@ import { Unlink } from "../icons"
 
 /** How long typing must pause before a text or number input commits. */
 export const COMMIT_DELAY_MS = 400
+
+/**
+ * Counts the models the host has sent. A refused edit is answered by a model
+ * whose value is the one the input had, so the draft resyncs on each model,
+ * not only on a changed value.
+ */
+export const ModelRead = createContext(0)
 
 /**
  * Draft state for an input that commits while typing. `commit` receives the
@@ -39,12 +48,13 @@ function useLiveDraft(value: string, commit: (draft: string) => void) {
 
   /** How many commits `value` has not answered yet. */
   const sent = useRef(0)
+  const read = useContext(ModelRead)
   useEffect(() => {
     // The answer to the first of two is older than the draft.
     const late = sent.current > 1
     sent.current = 0
     if (!typing.current && !late) setDraft(value)
-  }, [value])
+  }, [value, read])
 
   const flush = () => {
     clearTimeout(timer.current)

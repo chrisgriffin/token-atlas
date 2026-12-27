@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { ReactNode } from "react"
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import {
   COMMIT_DELAY_MS,
   ColorSwatchInput,
+  ModelRead,
   NumberInput,
   TextInput,
 } from "../../src/webview/editors/fields"
@@ -166,5 +168,53 @@ describe("Enter that confirms an IME composition", () => {
       expect(onCommit, role).not.toHaveBeenCalled()
       unmount()
     }
+  })
+})
+
+/**
+ * A refused edit is answered by a model whose value is the one the input
+ * already had: each model read puts the draft back to what the file has, for
+ * every input that keeps a draft (#223).
+ */
+describe("a model that answers with the value unchanged", () => {
+  const read = (n: number, field: ReactNode) => (
+    <ModelRead.Provider value={n}>{field}</ModelRead.Provider>
+  )
+
+  it("puts a TextInput's draft back to the value", () => {
+    const onCommit = vi.fn()
+    const field = <TextInput value="" onCommit={onCommit} />
+    const { rerender } = render(read(1, field))
+    const input = screen.getByRole("textbox") as HTMLInputElement
+    fireEvent.focus(input)
+    fireEvent.change(input, { target: { value: "Body text" } })
+    fireEvent.blur(input)
+    expect(onCommit.mock.calls).toEqual([["Body text"]])
+    rerender(read(2, field))
+    expect(input.value).toBe("")
+  })
+
+  it("puts a NumberInput's draft back to the value", () => {
+    const onCommit = vi.fn()
+    const field = <NumberInput value={8} onCommit={onCommit} />
+    const { rerender } = render(read(1, field))
+    const input = screen.getByRole("spinbutton") as HTMLInputElement
+    fireEvent.focus(input)
+    fireEvent.change(input, { target: { value: "16" } })
+    fireEvent.blur(input)
+    expect(onCommit.mock.calls).toEqual([[16]])
+    rerender(read(2, field))
+    expect(input.value).toBe("8")
+  })
+
+  it("leaves the draft alone while typing", () => {
+    const field = <TextInput value="" onCommit={() => {}} />
+    const { rerender } = render(read(1, field))
+    const input = screen.getByRole("textbox") as HTMLInputElement
+    fireEvent.focus(input)
+    fireEvent.change(input, { target: { value: "Bod" } })
+    pause()
+    rerender(read(2, field))
+    expect(input.value).toBe("Bod")
   })
 })

@@ -476,6 +476,20 @@ describe("#192 a deprecation reason is written", () => {
   })
 })
 
+describe("App, an edit VS Code refuses", () => {
+  it("shows the file's description again in the token panel", () => {
+    render(<App />)
+    init(doc, { selected: ["color", "a"] })
+    const field = screen.getByPlaceholderText(
+      "Optional $description",
+    ) as HTMLInputElement
+    type(field, "Body text")
+    expect(posts("setDescription")).toHaveLength(1)
+    init(doc, { type: "update" })
+    expect(field.value).toBe("")
+  })
+})
+
 describe("App table edits", () => {
   it("posts a value and a description typed into a row", () => {
     render(<App />)
