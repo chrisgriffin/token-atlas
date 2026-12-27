@@ -241,6 +241,16 @@ describe("#192 a deprecation reason is written", () => {
    *  the panel's writes, all of them unless a test says. */
   const answer = (reason?: string | true, writes = written().length) =>
     init(file(reason), { wrote: writes })
+  /** Picks `key` as the replacement; the write carries `reason` with it. */
+  const pick = (key: string, reason: string) => {
+    fireEvent.change(screen.getByRole("combobox", { name: "Replacement" }), {
+      target: { value: key },
+    })
+    expect(posts("setDeprecated").at(-1)).toMatchObject({
+      deprecated: reason,
+      replacement: key,
+    })
+  }
   beforeEach(() => void vi.useFakeTimers())
 
   it.each([
@@ -286,13 +296,7 @@ describe("#192 a deprecation reason is written", () => {
     show(["size", "sm"])
     text("Newer.")
     act(() => box().blur())
-    fireEvent.change(screen.getByRole("combobox", { name: "Replacement" }), {
-      target: { value: "size.md" },
-    })
-    expect(posts("setDeprecated").at(-1)).toMatchObject({
-      deprecated: "Newer.",
-      replacement: "size.md",
-    })
+    pick("size.md", "Newer.")
   })
 
   it("and what is being typed stays, until an undo puts another in its place", () => {
@@ -403,17 +407,22 @@ describe("#192 a deprecation reason is written", () => {
     it("and a replacement picked then is added to it", () => {
       typeAndLeave(["size", "sm"])
       open(["size", "sm"])
-      fireEvent.change(screen.getByRole("combobox", { name: "Replacement" }), {
-        target: { value: "size.md" },
-      })
-      expect(posts("setDeprecated").at(-1)).toMatchObject({
-        deprecated: "Newer.",
-        replacement: "size.md",
-      })
+      pick("size.md", "Newer.")
       // The pick is kept the same way.
       open(["size", "md"])
       open(["size", "sm"])
       expect(box().value).toBe("Newer; use {size.md} instead")
+    })
+
+    it("and so is one picked with no reason", () => {
+      show(["size", "sm"], true)
+      pick("size.md", "")
+      open(["size", "md"])
+      open(["size", "sm"])
+      expect(box().value).toBe("use {size.md} instead")
+      text("use {size.md} instead. Soon.")
+      pause()
+      expect(written().at(-1)).toBe("use {size.md} instead. Soon.")
     })
 
     it.each([

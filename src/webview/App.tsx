@@ -241,7 +241,8 @@ export function App() {
   ) => {
     const write = ++writes.current
     post({ type: "setDeprecated", path, deprecated, replacement, write })
-    if (deprecated) {
+    // "" still deprecates: a replacement picked with no reason is a reason.
+    if (deprecated !== undefined && deprecated !== false) {
       const reason = reasonWritten(deprecated, replacement)
       setWaiting(was => [...was, { key: path.join("."), write, reason }])
     }
