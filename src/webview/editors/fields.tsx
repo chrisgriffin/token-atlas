@@ -34,7 +34,9 @@ export const ModelRead = createContext(0)
  *
  * While you type, the draft is left alone when `value` changes: the change is
  * usually this input's own commit coming back, and resyncing would rewrite
- * what is being typed ("1." becoming "1"). A pending commit is flushed, not
+ * what is being typed ("1." becoming "1"). When typing ends the draft takes
+ * the model's value, unless a commit is still on its way to be answered, so a
+ * refused commit made on a pause does not stay in the field. A pending commit is flushed, not
  * dropped, when the input unmounts — switching tokens mid-word keeps the
  * word.
  */
@@ -45,6 +47,8 @@ function useLiveDraft(value: string, commit: (draft: string) => void) {
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const latestCommit = useRef(commit)
   latestCommit.current = commit
+  const latestValue = useRef(value)
+  latestValue.current = value
 
   /** How many commits `value` has not answered yet. */
   const sent = useRef(0)
@@ -84,7 +88,9 @@ function useLiveDraft(value: string, commit: (draft: string) => void) {
     /** Done typing: on blur, and on Enter, which keeps focus in the field. */
     done: () => {
       typing.current = false
-      flush()
+      if (pending.current !== undefined) flush()
+      // Every commit answered while typing: the field shows the model now.
+      else if (sent.current === 0) setDraft(latestValue.current)
     },
   }
 }

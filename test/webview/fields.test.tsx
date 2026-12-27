@@ -207,6 +207,46 @@ describe("a model that answers with the value unchanged", () => {
     expect(input.value).toBe("8")
   })
 
+  // The pause commits while typing, so the answer lands before the blur.
+  it("puts a TextInput's paused-commit draft back when typing ends", () => {
+    const onCommit = vi.fn()
+    const field = <TextInput value="" onCommit={onCommit} />
+    const { rerender } = render(read(1, field))
+    const input = screen.getByRole("textbox") as HTMLInputElement
+    fireEvent.focus(input)
+    fireEvent.change(input, { target: { value: "Body text" } })
+    pause()
+    expect(onCommit.mock.calls).toEqual([["Body text"]])
+    rerender(read(2, field))
+    fireEvent.blur(input)
+    expect(input.value).toBe("")
+  })
+
+  it("puts a NumberInput's paused-commit draft back on Enter", () => {
+    const onCommit = vi.fn()
+    const field = <NumberInput value={8} onCommit={onCommit} />
+    const { rerender } = render(read(1, field))
+    const input = screen.getByRole("spinbutton") as HTMLInputElement
+    fireEvent.focus(input)
+    fireEvent.change(input, { target: { value: "16" } })
+    pause()
+    expect(onCommit.mock.calls).toEqual([[16]])
+    rerender(read(2, field))
+    fireEvent.keyDown(input, { key: "Enter" })
+    expect(input.value).toBe("8")
+  })
+
+  it("keeps the draft on blur while its pause commit is unanswered", () => {
+    const field = <TextInput value="" onCommit={() => {}} />
+    render(read(1, field))
+    const input = screen.getByRole("textbox") as HTMLInputElement
+    fireEvent.focus(input)
+    fireEvent.change(input, { target: { value: "Body text" } })
+    pause()
+    fireEvent.blur(input)
+    expect(input.value).toBe("Body text")
+  })
+
   it("leaves the draft alone while typing", () => {
     const field = <TextInput value="" onCommit={() => {}} />
     const { rerender } = render(read(1, field))
