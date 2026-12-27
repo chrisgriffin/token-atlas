@@ -21,7 +21,8 @@ Design choices already made for the visual editor (`src/webview/`). Keep them wh
 - **The types are a menu, not a select.** An arrow key on a closed select picks the next option on Windows and Linux, which here would write it to every picked row.
 - **An action covers only the picked rows on show.** The count leaves out a row the filter hides, so what the bar says is what changes.
 - **An inherited token has no checkbox.** It has no key in the file to change.
-- **The arrow keys carry on in the table** after a prompt, finished or cancelled, and when the bar or the panel closes with focus in it. Changing the type asks nothing, so focus stays on its button.
+- **The arrow keys carry on in the table** after a prompt, finished or canceled, and when the control with focus goes away, as with a deleted row or the bar, the panel or the alias picker closing. Changing the type asks nothing, so focus stays on its button.
+- **After the current row is deleted, the arrow keys go on from its place**: down to the row that followed it, up to the one before. A new filter or group starts at the top.
 - **Each action is one undo step**, and runs the same code as the action on one row.
 - **No move to another group.** A row alone cannot make one either: it changes the token's path, so every reference and code use has to follow.
 
@@ -40,6 +41,8 @@ The header is still open to a better design. Until it gets one:
 - **Close sits alone in the top right corner, outlined.** It acts on the panel, so it stays out of the token's actions.
 - **No token action sits beside the breadcrumb**, which can grow long. The space under it keeps a short one clear of the buttons.
 - **No color swatch tile in the header.** It does not suit every token type.
+- **Focus in the panel stays in it.** When the control with focus goes away or is disabled, as after Unlink, Remove or Reload, focus goes to the control before it, so Tab goes on from there. A held Enter does not press that one. When the panel moves to another node, as from a breadcrumb, the panel itself takes it. Escape then closes the panel.
+- **Enter in a value or description field writes it and stays there**, so Escape and Tab still work.
 
 ## Modes
 

@@ -92,13 +92,17 @@ function click(el: Element, init = {}) {
   fireEvent.click(el, init)
 }
 
+/** Lets the page notice what the last action removed. */
+const settled = () => act(async () => {})
+
 /** The bar's Delete is focused, then its row goes while another window has focus. */
-function deleteUnseen() {
+async function deleteUnseen() {
   click(box("size.sm")!)
   act(() => screen.getByRole("button", { name: "Delete…" }).focus())
   const has = vi.spyOn(document, "hasFocus").mockReturnValue(false)
   const { sm: _, ...size } = FILE.size
   show({ ...FILE, size }, false, "update")
+  await settled()
   has.mockRestore()
 }
 
@@ -338,8 +342,8 @@ describe("#181 the keys return to the table", () => {
     expect(row("size.fresh").className).toContain("active")
   })
 
-  it("after a prompt whose rows went while VS Code still had focus", () => {
-    deleteUnseen()
+  it("after a prompt whose rows went while VS Code still had focus", async () => {
+    await deleteUnseen()
     fireEvent.focus(window)
     expect(document.activeElement).toBe(wrap())
   })
@@ -370,7 +374,7 @@ describe("#181 the keys return to the table", () => {
     ])
   })
 
-  it("not while the panel waits for a rename to reach the file", () => {
+  it("not while the panel waits for a rename to reach the file", async () => {
     fireEvent.doubleClick(row("color.red").querySelector("td")!)
     const name = within(document.querySelector<HTMLElement>(".panel")!)
     fireEvent.click(name.getByRole("button", { name: "red" }))
@@ -380,18 +384,20 @@ describe("#181 the keys return to the table", () => {
     expect(posted()).toEqual([
       { type: "renameNode", path: ["color", "red"], newName: "crimson" },
     ])
+    await settled()
     expect(document.activeElement).not.toBe(wrap())
   })
 
-  it("not to a table with no rows left", () => {
+  it("not to a table with no rows left", async () => {
     click(box("size.sm")!)
     act(() => bulkDelete().focus())
     show({}, false, "update")
+    await settled()
     promptClosed()
     expect(document.activeElement).toBe(document.body)
   })
 
-  it("when an update takes the panel's token with focus in the panel", () => {
+  it("when an update takes the panel's token with focus in the panel", async () => {
     fireEvent.doubleClick(row("color.red").querySelector("td")!)
     act(() =>
       within(document.querySelector<HTMLElement>(".panel")!)
@@ -401,10 +407,11 @@ describe("#181 the keys return to the table", () => {
     const { red: _, ...color } = FILE.color
     show({ ...FILE, color }, false, "update")
     expect(document.querySelector(".panel")).toBeNull()
+    await settled()
     expect(document.activeElement).toBe(wrap())
   })
 
-  it("after the panel deletes its token, or closes with focus in it", () => {
+  it("after the panel deletes its token, or closes with focus in it", async () => {
     const inPanel = (name: string) =>
       within(document.querySelector<HTMLElement>(".panel")!).getByRole(
         "button",
@@ -416,12 +423,14 @@ describe("#181 the keys return to the table", () => {
     fireEvent.click(inPanel("Delete"))
     expect(posted()).toEqual([{ type: "deleteNode", path: ["color", "red"] }])
     expect(document.querySelector(".panel")).toBeNull()
+    await settled()
     expect(document.activeElement).toBe(wrap())
 
     fireEvent.doubleClick(row("color.green").querySelector("td")!)
     act(() => inPanel("Move down").focus())
     fireEvent.keyDown(document.activeElement!, { key: "Escape" })
     expect(document.querySelector(".panel")).toBeNull()
+    await settled()
     expect(document.activeElement).toBe(wrap())
   })
 })
@@ -441,32 +450,35 @@ describe("the bar", () => {
     expect(bar()!.textContent).toContain("2 selected")
   })
 
-  it("Clear selection lets every row go and hands the keys back to the table", () => {
+  it("Clear selection lets every row go and hands the keys back to the table", async () => {
     click(box("color.red")!)
     const clear = screen.getByRole("button", { name: "Clear selection" })
     act(() => clear.focus())
     fireEvent.click(clear)
     expect(picked()).toEqual([])
     expect(bar()).toBeNull()
+    await settled()
     expect(document.activeElement).toBe(wrap())
   })
 
-  it("hands the keys back when its rows go too, and leaves focus elsewhere alone", () => {
+  it("hands the keys back when its rows go too, and leaves focus elsewhere alone", async () => {
     click(box("size.sm")!)
     act(() => screen.getByRole("button", { name: "Delete…" }).focus())
     const { sm: _, ...size } = FILE.size
     show({ ...FILE, size }, false, "update")
     expect(bar()).toBeNull()
+    await settled()
     expect(document.activeElement).toBe(wrap())
     click(box("color.red")!)
     const filter = screen.getByPlaceholderText("Filter tokens…")
     act(() => filter.focus())
     show({ color: { $type: "color" } }, false, "update")
+    await settled()
     expect(document.activeElement).toBe(filter)
   })
 
-  it("takes no focus while another editor has it", () => {
-    deleteUnseen()
+  it("takes no focus while another editor has it", async () => {
+    await deleteUnseen()
     expect(document.activeElement).toBe(document.body)
   })
 

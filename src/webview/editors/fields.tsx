@@ -23,22 +23,27 @@ export const COMMIT_DELAY_MS = 400
  * Draft state for an input that commits while typing. `commit` receives the
  * draft and decides whether it is worth writing.
  *
- * While the input has focus the draft is left alone when `value` changes: the
- * change is usually this input's own commit coming back, and resyncing would
- * rewrite what is being typed ("1." becoming "1"). A pending commit is flushed,
- * not dropped, when the input unmounts — switching tokens mid-word keeps the
+ * While you type, the draft is left alone when `value` changes: the change is
+ * usually this input's own commit coming back, and resyncing would rewrite
+ * what is being typed ("1." becoming "1"). A pending commit is flushed, not
+ * dropped, when the input unmounts — switching tokens mid-word keeps the
  * word.
  */
 function useLiveDraft(value: string, commit: (draft: string) => void) {
   const [draft, setDraft] = useState(value)
-  const focused = useRef(false)
+  const typing = useRef(false)
   const pending = useRef<string | undefined>(undefined)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const latestCommit = useRef(commit)
   latestCommit.current = commit
 
+  /** How many commits `value` has not answered yet. */
+  const sent = useRef(0)
   useEffect(() => {
-    if (!focused.current) setDraft(value)
+    // The answer to the first of two is older than the draft.
+    const late = sent.current > 1
+    sent.current = 0
+    if (!typing.current && !late) setDraft(value)
   }, [value])
 
   const flush = () => {
@@ -46,6 +51,7 @@ function useLiveDraft(value: string, commit: (draft: string) => void) {
     if (pending.current === undefined) return
     const d = pending.current
     pending.current = undefined
+    sent.current++
     latestCommit.current(d)
   }
 
@@ -57,18 +63,17 @@ function useLiveDraft(value: string, commit: (draft: string) => void) {
     flush,
     props: {
       value: draft,
-      onFocus: () => {
-        focused.current = true
-      },
       onChange: (e: ChangeEvent<HTMLInputElement>) => {
+        typing.current = true
         setDraft(e.target.value)
         pending.current = e.target.value
         clearTimeout(timer.current)
         timer.current = setTimeout(flush, COMMIT_DELAY_MS)
       },
     },
-    blur: () => {
-      focused.current = false
+    /** Done typing: on blur, and on Enter, which keeps focus in the field. */
+    done: () => {
+      typing.current = false
       flush()
     },
   }
@@ -222,10 +227,9 @@ export function TextInput({
       placeholder={placeholder}
       spellCheck={false}
       {...live.props}
-      onBlur={live.blur}
+      onBlur={live.done}
       onKeyDown={e => {
-        if (e.key === "Enter" && !e.nativeEvent.isComposing)
-          (e.target as HTMLInputElement).blur()
+        if (e.key === "Enter" && !e.nativeEvent.isComposing) live.done()
       }}
     />
   )
@@ -255,6 +259,10 @@ export function NumberInput({
     const n = parse(d)
     if (!Number.isNaN(n) && n !== latest.current) onCommit(n)
   })
+  const done = () => {
+    live.done()
+    if (Number.isNaN(parse(live.draft))) live.setDraft(String(latest.current))
+  }
   return (
     <input
       type="number"
@@ -263,14 +271,9 @@ export function NumberInput({
       max={max}
       style={width ? { width } : undefined}
       {...live.props}
-      onBlur={() => {
-        live.blur()
-        if (Number.isNaN(parse(live.draft)))
-          live.setDraft(String(latest.current))
-      }}
+      onBlur={done}
       onKeyDown={e => {
-        if (e.key === "Enter" && !e.nativeEvent.isComposing)
-          (e.target as HTMLInputElement).blur()
+        if (e.key === "Enter" && !e.nativeEvent.isComposing) done()
       }}
     />
   )
