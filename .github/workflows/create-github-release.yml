@@ -4,6 +4,7 @@ on:
   pull_request:
     types: [closed]
     branches: [main]
+  workflow_dispatch: # temporary (#196)
 
 jobs:
   release:
@@ -29,3 +30,23 @@ jobs:
     # (#143).
     secrets:
       VSCE_PAT: ${{ secrets.VSCE_PAT }}
+  # Temporary (#196): the same sign-in, asked for from a job in this file and
+  # from one in a reusable workflow. Prints two HTTP statuses, publishes nothing.
+  sign-in-direct:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/sign-in-check
+  sign-in-nested:
+    if: github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/sign-in-check-nested.yml

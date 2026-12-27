@@ -1,0 +1,27 @@
+# Temporary (#196), removed before this branch merges. Asks the Marketplace to
+# accept the run's sign-in and prints the HTTP status only. The reply, which
+# carries a publishing credential on a 200, is discarded unread, and nothing
+# here can publish.
+name: Marketplace sign-in check
+description: Prints the HTTP status of the Marketplace's sign-in exchange.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        node -e '
+          const fail = step => () => { console.log(`${step}: failed`); process.exit(1) }
+          const ask = `${process.env.ACTIONS_ID_TOKEN_REQUEST_URL}&audience=marketplace.visualstudio.com`
+          const auth = { Authorization: `Bearer ${process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN}` }
+          ;(async () => {
+            const got = await fetch(ask, { headers: auth }).catch(fail("sign-in request"))
+            const { value } = await got.json().catch(fail("sign-in request"))
+            const res = await fetch("https://marketplace.visualstudio.com/_apis/gallery/token?api-version=7.2-preview.1", {
+              method: "POST",
+              headers: { Authorization: `FederatedToken ${value}`, "Content-Type": "application/json" },
+              body: JSON.stringify({ publisherName: "chrisgriffinio" }),
+            }).catch(fail("exchange"))
+            await res.body?.cancel()
+            console.log(`HTTP status: ${res.status}`)
+          })()
+        '
