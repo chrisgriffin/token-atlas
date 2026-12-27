@@ -805,8 +805,8 @@ function renderAlias(
  * replacement is the reason's first `{reference}`
  * (docs/adr/ADR-003-deprecation-replacement.md), so picking one swaps the
  * reason's first reference for it, or adds `use {…} instead` when it has none;
- * `""` takes it out again. `undefined` keeps the reason as typed. No reason
- * and no replacement is plain `true`.
+ * `""` leaves the reason naming none (docs/design.md § 11). `undefined` keeps
+ * the reason as typed. No reason and no replacement is plain `true`.
  */
 export function deprecatedValue(
   reason: string,
@@ -815,14 +815,16 @@ export function deprecatedValue(
   let text = reason.trim()
   const current = replacementKey(text)
   if (replacement === "" && current !== undefined) {
-    const phrase = /(^|;\s*)use \{[^{}]+\} instead(;\s*|$)/
-    text = phrase.test(text)
-      ? text
-          .replace(phrase, (_, a: string, b: string) => (a && b ? "; " : ""))
-          .trim()
-      : text.replace(/\{([^{}]+)\}/, "$1")
+    const phrase = /(^|;\s*)use \{([^{}]+)\} instead(;\s*|$)/
+    text = text
+      .replace(phrase, (all, a: string, key: string, b: string) =>
+        key.trim() !== current ? all : a && b ? "; " : "",
+      )
+      .replace(/\{+([^{}]+)\}+/g, "$1")
+      .trim()
   } else if (replacement && current !== undefined && current !== replacement) {
-    text = text.replace(/\{[^{}]+\}/, `{${replacement}}`)
+    // A function, because `$$` or `$&` in a name is a pattern in a string.
+    text = text.replace(/\{[^{}]+\}/, () => `{${replacement}}`)
   } else if (replacement && current === undefined) {
     const use = `use {${replacement}} instead`
     text = text ? `${text.replace(/[\s.;]+$/, "")}; ${use}` : use
