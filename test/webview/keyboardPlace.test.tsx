@@ -177,6 +177,20 @@ describe("#185 keeps the keyboard's place: the panel", () => {
     await goTo("red")
     await press("Enter")
   }
+  /** Tab from the rename box: a browser closes it between the two controls' focus. */
+  const tabOut = () =>
+    does(() =>
+      fireEvent.focusOut(document.activeElement!, {
+        relatedTarget: crumb("Move up"),
+      }),
+    )
+  /** The panel closes on a rename, then takes focus once the file has it. */
+  const expectRenameLands = async () => {
+    expect(panel()).toBeNull()
+    await show(file(["ruby", ...COLORS.slice(1)]))
+    expect(title()).toBe("ruby")
+    expect(document.activeElement).toBe(panel())
+  }
 
   it("a breadcrumb leaves focus in the panel, and Escape then closes it", async () => {
     await openRed()
@@ -196,21 +210,13 @@ describe("#185 keeps the keyboard's place: the panel", () => {
     await use(crumb("red"))
     type("ruby")
     await press("Enter")
-    expect(panel()).toBeNull()
-    await show(file(["ruby", ...COLORS.slice(1)]))
-    expect(title()).toBe("ruby")
-    expect(document.activeElement).toBe(panel())
+    await expectRenameLands()
   })
 
   it("the rename box closing as Tab moves on does not call focus back", async () => {
     await openRed()
     await use(crumb("red"))
-    // A browser closes the box between the two controls' focus.
-    await does(() =>
-      fireEvent.focusOut(document.activeElement!, {
-        relatedTarget: crumb("Move up"),
-      }),
-    )
+    await tabOut()
     expect(crumb("red")).toBeTruthy()
     expect(document.activeElement).toBe(document.body)
   })
@@ -219,15 +225,8 @@ describe("#185 keeps the keyboard's place: the panel", () => {
     await openRed()
     await use(crumb("red"))
     type("ruby")
-    await does(() =>
-      fireEvent.focusOut(document.activeElement!, {
-        relatedTarget: crumb("Move up"),
-      }),
-    )
-    expect(panel()).toBeNull()
-    await show(file(["ruby", ...COLORS.slice(1)]))
-    expect(title()).toBe("ruby")
-    expect(document.activeElement).toBe(panel())
+    await tabOut()
+    await expectRenameLands()
   })
 
   it("the rename box, closed by a visit to another editor, gives the name focus", async () => {
