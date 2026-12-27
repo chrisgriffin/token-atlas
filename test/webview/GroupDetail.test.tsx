@@ -21,6 +21,7 @@ const handlers = () => ({
   onDelete: vi.fn(),
   onMove: vi.fn(),
   onClose: vi.fn(),
+  wrote: 0,
   onChangeDeprecated: vi.fn(),
   onChangeType: vi.fn(),
 })

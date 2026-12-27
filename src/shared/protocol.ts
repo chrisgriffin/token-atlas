@@ -24,6 +24,8 @@ export type WebviewToHost =
       deprecated: boolean | string | undefined
       /** A replacement token to name in the reason (`""` takes it out); the host writes it. */
       replacement?: string
+      /** Counts the panel's writes from 1, for `State.wrote`. */
+      write?: number
     }
   | ({ type: "setType" } & TypeChange)
   /** The three bulk edits (#177), each one undo step. */
@@ -123,6 +125,9 @@ interface State {
   validation: ValidationResult
   /** Tokens defined in other files (for cross-file alias references). */
   externalTokens: TokenNode[]
+  /** The last `setDeprecated` write done with, landed or not, when the file
+   *  was read for this; 0 for none. */
+  wrote: number
   settings: EditorSettings
   /** Group the table is scoped to, chosen in the Tokens panel. */
   scope: string[]

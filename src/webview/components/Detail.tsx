@@ -32,10 +32,12 @@ interface DetailProps {
   onClose: () => void
   /** Opens a group from the header's breadcrumb. */
   onOpenPath?: (path: string[]) => void
+  /** The last deprecation write `token` answers. */
+  wrote: number
   onChangeDeprecated: (
     deprecated: boolean | string | undefined,
     replacement?: string,
-  ) => void
+  ) => number
   onChangeType: (type: TokenType | undefined, starterValue?: unknown) => void
   /** Find All References' answer for this token, when it was asked (#83). */
   references?: TokenReference[]
@@ -54,6 +56,7 @@ export function Detail({
   onMove,
   onClose,
   onOpenPath,
+  wrote,
   onChangeDeprecated,
   onChangeType,
   references,
@@ -243,6 +246,7 @@ export function Detail({
 
       <DeprecatedField
         node={token}
+        wrote={wrote}
         onChange={onChangeDeprecated}
         replacements={replacements}
       />

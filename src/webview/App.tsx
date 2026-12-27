@@ -76,6 +76,10 @@ export function App() {
     key: string
     list: TokenReference[]
   } | null>(null)
+  // The deprecation writes posted, and the last the host was done with when it
+  // read this model, so the reason box knows which ones the file answers.
+  const writes = useRef(0)
+  const [wrote, setWrote] = useState(0)
   // Names + Token and + Group have posted that no model has shown yet, by
   // parent path, so a second click before the host answers picks a new one.
   const pendingNames = useRef(new Map<string, Set<string>>())
@@ -106,6 +110,7 @@ export function App() {
         setRenaming(false)
         setUri(msg.uri)
         setModel(msg.model)
+        setWrote(msg.wrote)
         setValidation(msg.validation)
         setExternalTokens(msg.externalTokens)
         // Which of its own tokens' modes shows is this editor's state, and holds.
@@ -223,6 +228,16 @@ export function App() {
   )
   // The cap keeps the table usable however wide the panel was dragged.
   const panelCss = `clamp(${PANEL_MIN}px, ${panelWidth}px, ${PANEL_MAX_SHARE * 100}vw)`
+
+  const writeDeprecated = (
+    path: string[],
+    deprecated: boolean | string | undefined,
+    replacement?: string,
+  ) => {
+    const write = ++writes.current
+    post({ type: "setDeprecated", path, deprecated, replacement, write })
+    return write
+  }
 
   const open = (path: string[]) => {
     setSelectedPath(path)
@@ -474,8 +489,9 @@ export function App() {
               onMove={direction =>
                 post({ type: "moveNode", path: selected.path, direction })
               }
+              wrote={wrote}
               onChangeDeprecated={deprecated =>
-                post({ type: "setDeprecated", path: selected.path, deprecated })
+                writeDeprecated(selected.path, deprecated)
               }
               onChangeType={(tokenType, starterValue) =>
                 post({
@@ -533,13 +549,9 @@ export function App() {
               onMove={direction =>
                 post({ type: "moveNode", path: selected.path, direction })
               }
+              wrote={wrote}
               onChangeDeprecated={(deprecated, replacement) =>
-                post({
-                  type: "setDeprecated",
-                  path: selected.path,
-                  deprecated,
-                  replacement,
-                })
+                writeDeprecated(selected.path, deprecated, replacement)
               }
               onChangeType={(tokenType, starterValue) =>
                 post({

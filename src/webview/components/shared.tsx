@@ -239,48 +239,55 @@ const reasonOf = ({ deprecated }: Deprecatable) =>
  *  reason's first `{reference}` (ADR-003), which the host writes. */
 export function DeprecatedField({
   node,
+  wrote,
   onChange,
   replacements,
 }: {
   /** The token or group, a new object each time the file is read. */
   node: Deprecatable
-  onChange: (next: boolean | string | undefined, replacement?: string) => void
+  /** The last write the host was done with when it read `node`. */
+  wrote: number
+  /** Writes the deprecation; returns the write's number. */
+  onChange: (next: boolean | string | undefined, replacement?: string) => number
   /** Dotted paths of the tokens that may replace this one. */
   replacements?: string[]
 }) {
   const stored = reasonOf(node)
   const on = stored !== undefined
-  // Every reason written that the file has not echoed yet, oldest first. A
-  // stored one not among them, such as an undo, draws a new box with it, and
-  // the old box's unwritten draft is dropped, not written over it. The file
-  // often answers several at once, so the last one stored answers them all.
-  const [sent, setSent] = useState<string[]>([])
+  // Every reason written that the file has not answered yet, oldest first.
+  // After those it has, the file should hold the last of them, or what it held
+  // before. Anything else is a change from elsewhere, such as an undo: it draws
+  // a new box, and the old box's unwritten draft is dropped, not written over it.
+  const [sent, setSent] = useState<{ write: number; reason: string }[]>([])
   const [answered, setAnswered] = useState(node)
   const [box, setBox] = useState(0)
   const shown = useRef(box)
   if (answered !== node) {
     setAnswered(node)
-    if (sent.length && sent.at(-1) === stored) setSent([])
-    else if (stored !== reasonOf(answered)) {
-      const echo = sent.findIndex(reason => reason === stored)
-      setSent(echo < 0 ? [] : sent.slice(echo + 1))
+    const left = sent.filter(s => s.write > wrote)
+    const last = sent[sent.length - left.length - 1]
+    if (stored === (last ? last.reason : reasonOf(answered))) setSent(left)
+    else {
+      // A write is in the file a moment before the host counts it.
+      const echo = left.findIndex(s => s.reason === stored)
+      setSent(echo < 0 ? [] : left.slice(echo + 1))
       if (echo < 0) setBox(box + 1)
     }
   }
   shown.current = box
-  const reason = sent.at(-1) ?? stored ?? ""
+  const reason = sent.at(-1)?.reason ?? stored ?? ""
+  const send = (reason: string, write: number) =>
+    setSent(s => [...s, { write, reason }])
   const write = (text: string, from: number) => {
     const next = text.trim()
     if (from !== shown.current || next === reason) return
-    setSent(s => [...s, next])
-    onChange(next || true)
+    send(next, onChange(next || true))
   }
   // The host puts the replacement in the reason. The box has that text at
   // once, so what is typed next builds on it.
   const replace = (key: string) => {
     const next = deprecatedValue(reason, key)
-    setSent(s => [...s, next === true ? "" : next])
-    onChange(reason, key)
+    send(next === true ? "" : next, onChange(reason, key))
   }
   const current = replacementKey(reason) ?? ""
   const options =
