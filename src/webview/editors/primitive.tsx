@@ -23,7 +23,7 @@ import {
   buildFromHex,
   isDtcgColor,
   toColor,
-  toHex,
+  hexText,
   type DtcgColor,
 } from "./color"
 
@@ -34,7 +34,7 @@ export function ColorEditor({ value, onChange }: EditorProps) {
       ? buildFromColor(toColor(value)!, "srgb")
       : { colorSpace: "srgb", components: [0, 0, 0] }
 
-  const hex = toHex(color) ?? "#000000"
+  const hex = hexText(color)
   const labels = CHANNEL_LABELS[color.colorSpace] ?? ["1", "2", "3"]
 
   const changeSpace = (space: string) => {
@@ -47,7 +47,7 @@ export function ColorEditor({ value, onChange }: EditorProps) {
     if (!built) return false
     const next = { ...built, alpha: color.alpha }
     onChange(next)
-    return toHex(next) !== hex
+    return hexText(next) !== hex
   }
 
   const changeComponent = (i: number, n: number) => {

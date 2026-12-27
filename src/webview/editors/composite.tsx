@@ -23,7 +23,7 @@ import {
   type Duration,
 } from "./fields"
 import { CubicBezierEditor, FontWeightEditor, writeFamily } from "./primitive"
-import { buildFromHex, isDtcgColor, toHex } from "./color"
+import { buildFromHex, hexText, isDtcgColor } from "./color"
 import { STROKE_KEYWORDS } from "../lib/css"
 import { settings } from "../lib/settings"
 import { starterColor } from "../lib/defaults"
@@ -90,7 +90,7 @@ function ColorSubField({
   value: unknown
   onChange: (c: unknown) => void
 }) {
-  const hex = toHex(value) ?? "#000000"
+  const hex = hexText(value)
   const write = (input: string) => {
     const text = input.trim().toLowerCase()
     const space = isDtcgColor(value)
@@ -104,7 +104,7 @@ function ColorSubField({
         : undefined
     const next = keep === undefined ? built : { ...built, alpha: keep }
     onChange(next)
-    return toHex(next) !== hex
+    return hexText(next) !== hex
   }
   return (
     <Row>

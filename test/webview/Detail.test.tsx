@@ -306,6 +306,8 @@ describe("Detail value edits", () => {
 describe("a field follows its value after two pauses that changed nothing (#222)", () => {
   const red = { colorSpace: "srgb", components: [1, 0, 0], hex: "#ff0000" }
   const blue = { colorSpace: "srgb", components: [0, 0, 1], alpha: 0.5 }
+  /** No hex can show it, so the box says #000000. */
+  const noHex = { ...red, alpha: "{half}" }
   const px = (value: number) => ({ value, unit: "px" })
   const ms = (value: number) => ({ value, unit: "ms" })
   const border = (color: unknown) => ({ color, width: px(1), style: "solid" })
@@ -330,6 +332,7 @@ describe("a field follows its value after two pauses that changed nothing (#222)
   })
   const notColors = ["nope", "nope!"]
   const sameColor = ["#FF0000", "#f00"]
+  const colors = ["#00ff00", "#00ffff"]
   const sameFamily = ["Inter,", "Inter, "]
   const pastOne = ["1.5", "2"]
 
@@ -378,6 +381,17 @@ describe("a field follows its value after two pauses that changed nothing (#222)
       pastOne,
       blue,
       "0.5",
+    ],
+    ["hex, bad alpha", "color", noHex, "textbox", 0, colors, blue, "#0000ff80"],
+    [
+      "border hex, bad alpha",
+      "border",
+      border(noHex),
+      "textbox",
+      0,
+      colors,
+      border(blue),
+      "#0000ff80",
     ],
     [
       "border hex",
