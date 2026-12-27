@@ -216,7 +216,7 @@ describe("App keys", () => {
 })
 
 describe("#192 a deprecation reason is written", () => {
-  const file = (reason: string | true) => {
+  const file = (reason: string | true | undefined) => {
     const old = { $type: "number", $value: 1, $deprecated: reason }
     return {
       size: {
@@ -228,9 +228,9 @@ describe("#192 a deprecation reason is written", () => {
   }
   const box = () =>
     screen.getByPlaceholderText<HTMLInputElement>(/^Reason or replacement/)
-  const show = (path: string[]) => {
+  const show = (path: string[], reason: string | true = "Old.") => {
     render(<App />)
-    init(file("Old."), { selected: path })
+    init(file(reason), { selected: path })
     act(() => box().focus())
   }
   const text = (value: string) => fireEvent.change(box(), { target: { value } })
@@ -327,6 +327,44 @@ describe("#192 a deprecation reason is written", () => {
     expect(box().value).toBe("X")
     pause()
     expect(written()).toEqual([])
+  })
+
+  describe("#203 the deprecation reason box follows the file", () => {
+    it.each([
+      ["token", ["size", "sm"]],
+      ["group", ["size"]],
+    ])("when a %s's deprecation goes while a reason is typed", (_, path) => {
+      show(path, true)
+      text("Newer")
+      init(file(undefined))
+      pause()
+      expect(written()).toEqual([])
+    })
+
+    it("when a reason is typed, then unticked and ticked again", () => {
+      show(["size", "sm"], true)
+      const tick = () =>
+        fireEvent.click(screen.getByLabelText("Mark as deprecated"))
+      text("Newer")
+      act(() => box().blur())
+      tick()
+      init(file(undefined))
+      tick()
+      init(file(true))
+      expect(box().value).toBe("")
+      expect(written()).toEqual(["Newer", undefined, true])
+    })
+
+    it("when it answers two writes at once, then an undo takes back the second", () => {
+      show(["size", "sm"])
+      text("Old. x")
+      pause()
+      text("Old.")
+      pause()
+      init(file("Old."))
+      init(file("Old. x"))
+      expect(box().value).toBe("Old. x")
+    })
   })
 })
 

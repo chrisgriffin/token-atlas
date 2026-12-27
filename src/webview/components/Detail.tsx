@@ -242,7 +242,7 @@ export function Detail({
       </Section>
 
       <DeprecatedField
-        value={token.deprecated}
+        node={token}
         onChange={onChangeDeprecated}
         replacements={replacements}
       />
