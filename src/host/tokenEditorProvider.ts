@@ -356,26 +356,33 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
             combineEdits(document.getText(), typeSteps(msg)),
           )
           break
-        case "setDeprecated":
-          await this.materialize(document, msg.path)
-          await this.applyEdits(
-            document,
-            msg.deprecated === undefined || msg.deprecated === false
-              ? computeSetEdits(
-                  document.getText(),
-                  msg.path,
-                  "$deprecated",
-                  msg.deprecated,
-                )
-              : computeDeprecateEdits(
-                  document.getText(),
-                  msg.path,
-                  typeof msg.deprecated === "string" ? msg.deprecated : "",
-                  msg.replacement,
-                ),
-          )
-          wrote = msg.write ?? wrote
+        case "setDeprecated": {
+          let written = false
+          try {
+            await this.materialize(document, msg.path)
+            written = await this.applyEdits(
+              document,
+              msg.deprecated === undefined || msg.deprecated === false
+                ? computeSetEdits(
+                    document.getText(),
+                    msg.path,
+                    "$deprecated",
+                    msg.deprecated,
+                  )
+                : computeDeprecateEdits(
+                    document.getText(),
+                    msg.path,
+                    typeof msg.deprecated === "string" ? msg.deprecated : "",
+                    msg.replacement,
+                  ),
+            )
+          } finally {
+            wrote = msg.write ?? wrote
+          }
+          // Refused, or with nothing to change, it may be followed by no other.
+          if (!written) await pushModel("update")
           break
+        }
         case "addToken":
           await this.applyEdits(
             document,
