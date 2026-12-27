@@ -223,6 +223,40 @@ describe("completion", () => {
     expect(ink.range).toBeUndefined()
   })
 
+  it.each([
+    ["an empty string", '{"$ref":""}', '""'],
+    ["a partly typed pointer", '{"$ref":"#/col"}', '"#/col"'],
+    ["a typed {", '{"$ref":"{"}', '"{"'],
+    ["no string yet", '{"$ref": }', ": }"],
+    ["a part of a composite", '{"color":{"$ref":""}}', '""'],
+  ])(
+    "offers no curly reference in a $ref: %s (#200)",
+    async (_, value, needle) => {
+      const doc = open(
+        "/ws/edit.tokens.json",
+        `{"x":{"$type":"color","$value":${value}}}`,
+      )
+      expect(await complete(doc, at(doc, needle))).toBeUndefined()
+    },
+  )
+
+  it("offers no curly reference in a $ref: a mode's value (#200)", async () => {
+    const doc = open(
+      "/ws/edit.tokens.json",
+      '{"x":{"$type":"color","$value":"#000000","$extensions":{"mode":{"dark":{"$ref":""}}}}}',
+    )
+    expect(await complete(doc, at(doc, '""'))).toBeUndefined()
+  })
+
+  it("still offers aliases in an empty string beside a $ref (#200)", async () => {
+    const doc = open(
+      "/ws/edit.tokens.json",
+      '{"x":{"$type":"border","$value":{"width":{"$ref":"#/size/sm"},"color":""}}}',
+    )
+    const items = (await complete(doc, at(doc, '""')))!
+    expect(items.map(i => i.insertText)).toContain("{color.ink}")
+  })
+
   it("counts this document's own tokens as its own", async () => {
     const doc = open(BASE, BASE_TEXT)
     const items = (await complete(doc, at(doc, '"{color.ink}"', 2)))!
