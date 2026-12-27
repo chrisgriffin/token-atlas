@@ -262,13 +262,23 @@ describe("completion", () => {
     },
   )
 
-  it("offers nothing where no reference can go: a mode's unit (#202)", async () => {
-    const doc = open(
-      "/ws/edit.tokens.json",
-      '{"x":{"$type":"dimension","$value":{"value":1,"unit":"px"},"$extensions":{"mode":{"dense":{"value":1,"unit":""}}}}}',
-    )
-    expect(await complete(doc, at(doc, '""'))).toBeUndefined()
-  })
+  it.each([
+    [
+      "a mode's unit",
+      '"$type":"dimension","$value":{"value":1,"unit":"px"}',
+      '{"value":1,"unit":""}',
+    ],
+    ["an alias's number in a mode", '"$value":"{ease}"', '["",0,0,1]'],
+  ])(
+    "offers nothing where no reference can go: %s (#202)",
+    async (_, value, mode) => {
+      const doc = open(
+        "/ws/edit.tokens.json",
+        `{"x":{${value},"$extensions":{"mode":{"dense":${mode}}}},"ease":{"$type":"cubicBezier","$value":[0,0,1,1]}}`,
+      )
+      expect(await complete(doc, at(doc, '""'))).toBeUndefined()
+    },
+  )
 
   it.each([
     ["a whole value", "dimension", '""', "{size.sm}"],

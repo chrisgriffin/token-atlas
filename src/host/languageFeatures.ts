@@ -125,9 +125,9 @@ class TokenCompletionProvider implements vscode.CompletionItemProvider {
     const live = scopedLookup(local, external, scope)
 
     const selfKey = ctx.tokenPath.join(".")
-    const tokenType = local.get(selfKey)?.type
-    if (!takesReference(tokenType, ctx.subPath)) return
-    const want = expectedTypeAt(tokenType, ctx.subPath)
+    const self = local.get(selfKey)
+    if (!takesReference(self?.resolvedType ?? self?.type, ctx.subPath)) return
+    const want = expectedTypeAt(self?.type, ctx.subPath)
     // In one mode's value, a candidate counts and shows as that mode has it.
     const lookup = modeLookup(live, ctx.mode)
     const candidates = aliasCandidates(all.values(), selfKey, want, {
