@@ -181,80 +181,73 @@ describe("a model that answers with the value unchanged", () => {
     <ModelRead.Provider value={n}>{field}</ModelRead.Provider>
   )
 
-  it("puts a TextInput's draft back to the value", () => {
+  // Renders the field at model read 1, focuses it and types the draft;
+  // `answer` sends model read 2, the host's reply with the value unchanged.
+  const typeInto = (kind: "text" | "number", draft?: string) => {
     const onCommit = vi.fn()
-    const field = <TextInput value="" onCommit={onCommit} />
+    const field =
+      kind === "text" ? (
+        <TextInput value="" onCommit={onCommit} />
+      ) : (
+        <NumberInput value={8} onCommit={onCommit} />
+      )
     const { rerender } = render(read(1, field))
-    const input = screen.getByRole("textbox") as HTMLInputElement
+    const input = screen.getByRole(
+      kind === "text" ? "textbox" : "spinbutton",
+    ) as HTMLInputElement
     fireEvent.focus(input)
-    fireEvent.change(input, { target: { value: "Body text" } })
+    fireEvent.change(input, {
+      target: { value: draft ?? (kind === "text" ? "Body text" : "16") },
+    })
+    return { onCommit, input, answer: () => rerender(read(2, field)) }
+  }
+
+  it("puts a TextInput's draft back to the value", () => {
+    const { onCommit, input, answer } = typeInto("text")
     fireEvent.blur(input)
     expect(onCommit.mock.calls).toEqual([["Body text"]])
-    rerender(read(2, field))
+    answer()
     expect(input.value).toBe("")
   })
 
   it("puts a NumberInput's draft back to the value", () => {
-    const onCommit = vi.fn()
-    const field = <NumberInput value={8} onCommit={onCommit} />
-    const { rerender } = render(read(1, field))
-    const input = screen.getByRole("spinbutton") as HTMLInputElement
-    fireEvent.focus(input)
-    fireEvent.change(input, { target: { value: "16" } })
+    const { onCommit, input, answer } = typeInto("number")
     fireEvent.blur(input)
     expect(onCommit.mock.calls).toEqual([[16]])
-    rerender(read(2, field))
+    answer()
     expect(input.value).toBe("8")
   })
 
   // The pause commits while typing, so the answer lands before the blur.
   it("puts a TextInput's paused-commit draft back when typing ends", () => {
-    const onCommit = vi.fn()
-    const field = <TextInput value="" onCommit={onCommit} />
-    const { rerender } = render(read(1, field))
-    const input = screen.getByRole("textbox") as HTMLInputElement
-    fireEvent.focus(input)
-    fireEvent.change(input, { target: { value: "Body text" } })
+    const { onCommit, input, answer } = typeInto("text")
     pause()
     expect(onCommit.mock.calls).toEqual([["Body text"]])
-    rerender(read(2, field))
+    answer()
     fireEvent.blur(input)
     expect(input.value).toBe("")
   })
 
   it("puts a NumberInput's paused-commit draft back on Enter", () => {
-    const onCommit = vi.fn()
-    const field = <NumberInput value={8} onCommit={onCommit} />
-    const { rerender } = render(read(1, field))
-    const input = screen.getByRole("spinbutton") as HTMLInputElement
-    fireEvent.focus(input)
-    fireEvent.change(input, { target: { value: "16" } })
+    const { onCommit, input, answer } = typeInto("number")
     pause()
     expect(onCommit.mock.calls).toEqual([[16]])
-    rerender(read(2, field))
+    answer()
     fireEvent.keyDown(input, { key: "Enter" })
     expect(input.value).toBe("8")
   })
 
   it("keeps the draft on blur while its pause commit is unanswered", () => {
-    const field = <TextInput value="" onCommit={() => {}} />
-    render(read(1, field))
-    const input = screen.getByRole("textbox") as HTMLInputElement
-    fireEvent.focus(input)
-    fireEvent.change(input, { target: { value: "Body text" } })
+    const { input } = typeInto("text")
     pause()
     fireEvent.blur(input)
     expect(input.value).toBe("Body text")
   })
 
   it("leaves the draft alone while typing", () => {
-    const field = <TextInput value="" onCommit={() => {}} />
-    const { rerender } = render(read(1, field))
-    const input = screen.getByRole("textbox") as HTMLInputElement
-    fireEvent.focus(input)
-    fireEvent.change(input, { target: { value: "Bod" } })
+    const { input, answer } = typeInto("text", "Bod")
     pause()
-    rerender(read(2, field))
+    answer()
     expect(input.value).toBe("Bod")
   })
 })
