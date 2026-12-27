@@ -740,7 +740,8 @@ function replacementEdits(
           target !== undefined &&
           (target === oldPath || target.startsWith(oldPath + "."))
         ) {
-          const next = reason.replace(/\{[^{}]+\}/, `{${to(target)}}`)
+          // A function, because `$$` or `$&` in a name is a pattern in a string.
+          const next = reason.replace(/\{[^{}]+\}/, () => `{${to(target)}}`)
           if (next !== reason)
             edits.push({
               offset: value.offset,
