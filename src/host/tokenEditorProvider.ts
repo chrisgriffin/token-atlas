@@ -306,10 +306,13 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
       (queue = queue
         .then(() => handle(msg))
         .catch(err => {
-          // A refused name leaves the file as it was: say why, keep the editor.
+          // A refused name, or an edit that failed, leaves the file as it was:
+          // say why, and keep the editor on what the file has.
           if (err instanceof RefusedEditError) {
             void vscode.window.showErrorMessage(err.message)
-          } else post({ type: "error", message: String(err) })
+            return pushModel("update")
+          }
+          post({ type: "error", message: String(err) })
         }))
     webviewPanel.webview.onDidReceiveMessage(receive)
     const queues = TokenEditorProvider.receivers.get(key) ?? []
@@ -324,6 +327,25 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
       else TokenEditorProvider.receivers.delete(key)
     })
 
+    /** Makes an edit to the node at `path` for a field that shows it before the
+     *  file has it. Refused, or with nothing to change, it may be followed by
+     *  no update, so it gets one of its own. */
+    const writeField = async (
+      path: string[],
+      edits: () => Edit[],
+      write?: number,
+    ) => {
+      let written = false
+      try {
+        written =
+          (await this.materialize(document, path)) &&
+          (await this.applyEdits(document, edits()))
+      } finally {
+        wrote = write ?? wrote
+      }
+      if (!written) await pushModel("update")
+    }
+
     const handle = async (msg: WebviewToHost): Promise<void> => {
       switch (msg.type) {
         case "ready":
@@ -331,16 +353,12 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
           await pushModel("init")
           break
         case "setValue":
-          await this.materialize(document, msg.path)
-          await this.applyEdits(
-            document,
+          await writeField(msg.path, () =>
             computeSetEdits(document.getText(), msg.path, "$value", msg.value),
           )
           break
         case "setDescription":
-          await this.materialize(document, msg.path)
-          await this.applyEdits(
-            document,
+          await writeField(msg.path, () =>
             computeSetEdits(
               document.getText(),
               msg.path,
@@ -350,18 +368,16 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
           )
           break
         case "setType":
-          await this.materialize(document, msg.path)
+          if (!(await this.materialize(document, msg.path))) break
           await this.applyEdits(
             document,
             combineEdits(document.getText(), typeSteps(msg)),
           )
           break
-        case "setDeprecated": {
-          let written = false
-          try {
-            await this.materialize(document, msg.path)
-            written = await this.applyEdits(
-              document,
+        case "setDeprecated":
+          await writeField(
+            msg.path,
+            () =>
               msg.deprecated === undefined || msg.deprecated === false
                 ? computeSetEdits(
                     document.getText(),
@@ -375,14 +391,9 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
                     typeof msg.deprecated === "string" ? msg.deprecated : "",
                     msg.replacement,
                   ),
-            )
-          } finally {
-            wrote = msg.write ?? wrote
-          }
-          // Refused, or with nothing to change, it may be followed by no other.
-          if (!written) await pushModel("update")
+            msg.write,
+          )
           break
-        }
         case "addToken":
           await this.applyEdits(
             document,
@@ -418,7 +429,7 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
           break
         }
         case "deprecateNodes":
-          await deprecateAll(document, msg.paths)
+          await orRefused(() => deprecateAll(document, msg.paths))
           break
         case "deleteNodes": {
           if (!(await mayDeleteAll(document, msg.paths))) break
@@ -439,7 +450,9 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
         case "renameNode":
           // Key + every reference to it, in this file and across the workspace,
           // keeping the old name as an alias when the workflow is on.
-          if (await applyRename(document, msg.path, msg.newName))
+          if (
+            await orRefused(() => applyRename(document, msg.path, msg.newName))
+          )
             post({ type: "renamed", path: msg.path, newName: msg.newName })
           break
         case "moveNode":
@@ -488,7 +501,7 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
               localScopeFor(document.uri),
             )
             if (!modeNames(tokens.values()).includes(msg.context)) break
-            await this.materialize(document, msg.path)
+            if (!(await this.materialize(document, msg.path))) break
             await this.applyEdits(
               document,
               computeModeEdits(
@@ -584,27 +597,30 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
    * edit writes an override in the extending group — the inherited `$value`
    * and its modes, copied as written — so the edit lands on a token of the
    * group's own, as typing the override by hand would (DTCG §6.4.3: local
-   * wins, whole).
+   * wins, whole). Copied as one edit, so one VS Code refuses copies nothing:
+   * false then, and the edit it was for must not be made.
    */
   private async materialize(
     document: vscode.TextDocument,
     nodePath: string[],
-  ): Promise<void> {
+  ): Promise<boolean> {
     const model = parseTokens(document.getText())
     const token = resolveAliases(
       model,
       await externalIndexFor(document.uri),
     ).get(nodePath.join("."))
-    if (!token?.inheritedFrom) return
-    await this.applyEdits(
+    if (!token?.inheritedFrom) return true
+    return this.applyEdits(
       document,
-      computeSetEdits(document.getText(), nodePath, "$value", token.value),
+      combineEdits(document.getText(), [
+        was => computeSetEdits(was, nodePath, "$value", token.value),
+        ...inlineModes(token).map(
+          ({ mode, value }) =>
+            (was: string) =>
+              computeModeEdits(was, nodePath, mode, value),
+        ),
+      ]),
     )
-    for (const { mode, value } of inlineModes(token))
-      await this.applyEdits(
-        document,
-        computeModeEdits(document.getText(), nodePath, mode, value),
-      )
   }
 
   /** Compute a sibling-swap for move up/down based on document order. */
@@ -641,7 +657,7 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
         edit.content,
       )
     }
-    return vscode.workspace.applyEdit(workspaceEdit)
+    return orRefused(() => vscode.workspace.applyEdit(workspaceEdit))
   }
 
   private getHtml(webview: vscode.Webview): string {
@@ -670,6 +686,18 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
   <script nonce="${nonce}" src="${scriptUri}"></script>
 </body>
 </html>`
+  }
+}
+
+/** Runs `edit`. One that fails left the file as it was, as a refused one did,
+ *  so the queue says why and keeps the editor. */
+async function orRefused(edit: () => Thenable<boolean>): Promise<boolean> {
+  try {
+    return await edit()
+  } catch (err) {
+    throw err instanceof RefusedEditError
+      ? err
+      : new RefusedEditError(String(err))
   }
 }
 
