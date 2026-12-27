@@ -20,6 +20,20 @@ beforeEach(() => {
 
 const pause = () => act(() => vi.advanceTimersByTime(COMMIT_DELAY_MS))
 
+/** Types and takes it back within one pause, twice, then leaves the field. */
+const typeAndTakeBack = (
+  input: HTMLInputElement,
+  typed: string,
+  was: string,
+) => {
+  for (let i = 0; i < 2; i++) {
+    fireEvent.change(input, { target: { value: typed } })
+    fireEvent.change(input, { target: { value: was } })
+    pause()
+  }
+  fireEvent.blur(input)
+}
+
 describe("TextInput", () => {
   it("commits once typing pauses, not on every keystroke", () => {
     const onCommit = vi.fn()
@@ -92,6 +106,16 @@ describe("TextInput", () => {
     expect(input.value).toBe("undone")
   })
 
+  it("#218 follows the value after two pauses that wrote nothing", () => {
+    const onCommit = vi.fn()
+    const { rerender } = render(<TextInput value="a" onCommit={onCommit} />)
+    const input = screen.getByRole("textbox") as HTMLInputElement
+    typeAndTakeBack(input, "ab", "a")
+    expect(onCommit).not.toHaveBeenCalled()
+    rerender(<TextInput value="undone" onCommit={onCommit} />)
+    expect(input.value).toBe("undone")
+  })
+
   it("does not commit an unchanged value", () => {
     const onCommit = vi.fn()
     render(<TextInput value="same" onCommit={onCommit} />)
@@ -126,6 +150,16 @@ describe("NumberInput", () => {
     fireEvent.blur(input)
     expect(onCommit).not.toHaveBeenCalled()
     expect(input.value).toBe("8")
+  })
+
+  it("#218 follows the value after two pauses that wrote nothing", () => {
+    const onCommit = vi.fn()
+    const { rerender } = render(<NumberInput value={8} onCommit={onCommit} />)
+    const input = screen.getByRole("spinbutton") as HTMLInputElement
+    typeAndTakeBack(input, "85", "8")
+    expect(onCommit).not.toHaveBeenCalled()
+    rerender(<NumberInput value={16} onCommit={onCommit} />)
+    expect(input.value).toBe("16")
   })
 })
 

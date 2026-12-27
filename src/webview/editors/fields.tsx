@@ -21,7 +21,8 @@ export const COMMIT_DELAY_MS = 400
 
 /**
  * Draft state for an input that commits while typing. `commit` receives the
- * draft and decides whether it is worth writing.
+ * draft and decides whether it is worth writing: false says it wrote nothing,
+ * so no answer is on its way.
  *
  * While you type, the draft is left alone when `value` changes: the change is
  * usually this input's own commit coming back, and resyncing would rewrite
@@ -29,7 +30,10 @@ export const COMMIT_DELAY_MS = 400
  * dropped, when the input unmounts — switching tokens mid-word keeps the
  * word.
  */
-function useLiveDraft(value: string, commit: (draft: string) => void) {
+function useLiveDraft(
+  value: string,
+  commit: (draft: string) => boolean | void,
+) {
   const [draft, setDraft] = useState(value)
   const typing = useRef(false)
   const pending = useRef<string | undefined>(undefined)
@@ -51,8 +55,7 @@ function useLiveDraft(value: string, commit: (draft: string) => void) {
     if (pending.current === undefined) return
     const d = pending.current
     pending.current = undefined
-    sent.current++
-    latestCommit.current(d)
+    if (latestCommit.current(d) !== false) sent.current++
   }
 
   useEffect(() => flush, [])
@@ -214,7 +217,8 @@ export function TextInput({
   mono,
 }: {
   value: string
-  onCommit: (v: string) => void
+  /** False says the text was not worth writing. */
+  onCommit: (v: string) => boolean | void
   placeholder?: string
   mono?: boolean
 }) {
@@ -257,7 +261,8 @@ export function NumberInput({
   const parse = (d: string) => (d.trim() === "" ? NaN : Number(d))
   const live = useLiveDraft(String(value), d => {
     const n = parse(d)
-    if (!Number.isNaN(n) && n !== latest.current) onCommit(n)
+    if (Number.isNaN(n) || n === latest.current) return false
+    onCommit(n)
   })
   const done = () => {
     live.done()

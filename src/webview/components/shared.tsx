@@ -277,7 +277,7 @@ export function DeprecatedField({
     setSent(s => [...s, { write, reason }])
   const write = (text: string, from: number) => {
     const next = text.trim()
-    if (from !== shown.current || next === reason) return
+    if (from !== shown.current || next === reason) return false
     send(next, onChange(next || true))
   }
   // The host puts the replacement in the reason. The box has that text at
