@@ -217,8 +217,13 @@ Each composite type needs a **dedicated editor** in the UI (a shadow editor, a t
 
 - A `$value` of `"{group.subgroup.token}"` is a reference. The referencing token's `$type` is **inherited from the target** when omitted.
 - Core must: resolve references to final values, **detect cycles**, flag dangling references, and expose both the raw reference and the resolved value to the UI (so the picker can preview "→ #3B82F6").
-- A `$ref` JSON Pointer (`{ "$ref": "#/group/token/$value/components/0" }`) is the second reference syntax: the whole token, or part of its value. Only same-document pointers are read; like aliases, the token path resolves local first, then through the workspace index.
+- A `$ref` JSON Pointer (`{ "$ref": "#/group/token/$value/components/0" }`) is the second reference syntax: the whole token, or part of its value. Only same-document pointers are read, and one into another file or a URL is reported as unsupported and never fetched; like aliases, the token path resolves local first, then through the workspace index.
 - A group's `$extends` (or group-level `$ref`) inherits the target group's tokens; a local token at the same path replaces the inherited one whole. Inherited tokens exist only in the resolved model (`core/extends.ts`), never in the text, so edits, swatches and the outline see the file's own keys; the visual editor turns an edit to an inherited token into an override written in the extending group.
+  - The group it extends is never changed by that edit, and the visual editor offers no rename, move or delete on an inherited token, which has no key in the file.
+  - A problem with an inherited token is reported once, on the original.
+  - `expandExtends` runs inside `resolveAliases`, which is what keeps inherited tokens away from code that works on text positions: the serializer, the swatches, the legacy fix and the outline.
+  - The rules for overrides, targets and cycles are § 6.4 and § 6.7 of the format module, cited where `core/extends.ts` applies them.
+- Left out on purpose: completion that writes a `$ref` pointer, and inherited tokens in Go to Symbol, which have no key to land on.
 
 ### 4.4 Theming / modes
 
@@ -341,3 +346,48 @@ These were open before coding; each is now settled in the code.
   is reported on the losing file's token at `tokenAtlas.pathCollisions`
   severity (`information` by default), except paths the active document
   defines itself and paths shared only by one resolver modifier's files.
+  - One modifier's files are alternatives that never load together, or layers
+    of one context, so a path they share is deliberate. A set file beside them
+    loads with every context, so it is still reported, as are two set files.
+  - The default is `information` because `examples/09-resolver` used to open
+    with five yellow warnings on a clean install, and a new user's first Problems
+    panel should be quiet.
+  - Tokens Studio `$themes` need no exemption: their sets are groups inside one
+    file, and this check compares files.
+
+## 11. Language features and checks
+
+Choices already made for the language features. Keep them when you change one.
+
+### Deprecation
+
+- **It is validation, not lint.** `$deprecated` is DTCG data, so it is read in `core/validate.ts` and follows `tokenAtlas.validation`. The lint rules are a project's own conventions, silent until `token-atlas.lint.json` sets them.
+- **Each use is a Hint with the Deprecated tag**, which VS Code strikes through. That is VS Code's convention, as the unused-token hint follows its own, so it has no setting of its own.
+- **Only a direct reference to a deprecated token is flagged**, `{curly}` or `$ref`. An alias of an alias of one is not itself a use.
+- **The nearest `$deprecated` wins**, the token's own first and then up its groups. A `false` there cancels what a group further up says.
+- **A code file is checked only while it is open**, so the hint never starts a scan of the workspace.
+
+### Inlay hints
+
+- **A hint shows the value an alias finally resolves to**, in token JSON and after each `var(--token)` in styles. `tokenAtlas.inlayHints` turns both off.
+- **A color shows as hex only inside the sRGB gamut**, and otherwise in its own CSS space. Both kinds of hint take their label from `inlayValue` (`core/inlay.ts`), so the rule holds in both.
+- **`var()` has its own scanner**, `cssVarUsages` in `core/exportNames.ts`: the hint needs the name inside `var(` and the end of the whole expression, fallbacks included.
+- **Sass `$` and Less `@` names, JS and TS get no hint.** Hover already shows their value, and a hint after every one would need rules of its own to stay quiet.
+- **`STYLE_SELECTOR` in `host/exportFeatures.ts` is the one list of documents that hold styles.** Register a stylesheet feature on it.
+
+### Comments in code files
+
+- **Hints, swatches, deprecation and the hard-coded value check skip comments.** They read the text after `blankComments` (`core/exportNames.ts`).
+- **`//` starts a comment in Sass, Less, JS and TS, never in plain CSS**, which has no line comments. There a `url(//…)` must not hide the rest of its line. Markup has only `<!-- … -->`.
+
+### Lint and the active theme
+
+- **The contrast rule ignores a set the active Tokens Studio theme disables**, as alias resolution, validation and deprecation do. `lintTokens` takes the same optional local scope as `validate`.
+- **The other four rules deliberately take their tokens from every set in the file**, disabled ones included.
+- **"Could not be checked" says why**: a side does not resolve to a color, or both do and the ratio could not be computed.
+
+### Rename in code
+
+- **F2 is one `WorkspaceEdit`**, token files and code together, so the preview and undo cover the code edits too.
+- **How a name is spelled in each language lives in `renameInIdentifier`** (`core/exportNames.ts`).
+- What it changes and leaves alone in code: [rename-command.md](./rename-command.md#names-in-code).
