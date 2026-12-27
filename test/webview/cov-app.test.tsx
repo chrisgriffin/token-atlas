@@ -805,6 +805,37 @@ describe("an edit still on its way to the file (#224)", () => {
     expect(number().value).toBe("8")
   })
 
+  it("a reference in part of a value unlinks to its own value on coming back", () => {
+    const drop = {
+      color: "{ink.red}",
+      offsetX: "{size.md}",
+      offsetY: px(0),
+      blur: px(0),
+      spread: px(0),
+    }
+    const ink = (hex: string) => ({ $type: "color", $value: hex })
+    show(["drop"], {
+      ...file(),
+      drop: { $type: "shadow", $value: [drop] },
+      ink: { red: ink("#ff0000"), blue: ink("#0000ff") },
+    } as never)
+    fireEvent.change(document.querySelector("aside.panel textarea")!, {
+      target: { value: JSON.stringify([{ ...drop, color: "{ink.blue}" }]) },
+    })
+    fireEvent.click(screen.getByText("Save value"))
+    leaveAndReturn(["drop"])
+    const [color, offsetX] = screen.getAllByRole<HTMLButtonElement>("button", {
+      name: "Unlink from token",
+    })
+    // What blue is comes with the update; what was not edited is known.
+    expect(color.disabled).toBe(true)
+    fireEvent.click(offsetX)
+    expect(posts("setValue").at(-1)!.value).toMatchObject({
+      color: "{ink.blue}",
+      offsetX: 8,
+    })
+  })
+
   it.each([
     ["ticking", undefined, true],
     ["unticking", "Old.", false],

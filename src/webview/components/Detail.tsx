@@ -5,7 +5,7 @@ import type { TokenReference } from "../../shared/protocol"
 import { getEditor } from "../editors/registry"
 import { summarize } from "../lib/css"
 import { AliasPicker } from "./AliasPicker"
-import { TextInput } from "../editors/fields"
+import { isRef, TextInput } from "../editors/fields"
 import { Glyph } from "./Glyph"
 import { Link, Unlink } from "../icons"
 import { Preview } from "./Preview"
@@ -224,7 +224,11 @@ export function Detail({
               <>
                 <TypeEditor
                   value={value}
-                  resolved={token.resolvedValue}
+                  resolved={
+                    sent
+                      ? resolvedFor(value, token.value, token.resolvedValue)
+                      : token.resolvedValue
+                  }
                   onChange={changeValue}
                 />
                 <AdvancedJson value={value} onChange={changeValue} />
@@ -263,6 +267,22 @@ export function Detail({
       />
     </div>
   )
+}
+
+/** What each reference in `value`, still on its way, resolves to: as in the
+ *  file, where `was` and `resolved` are from, or not known where it is new. */
+function resolvedFor(value: unknown, was: unknown, resolved: unknown): unknown {
+  if (isRef(value)) return pretty(value) === pretty(was) ? resolved : undefined
+  if (!value || typeof value !== "object") return value
+  const part = (v: unknown, key: string) =>
+    (v as Record<string, unknown> | undefined)?.[key]
+  const parts = Object.entries(value).map(([key, v]) => [
+    key,
+    resolvedFor(v, part(was, key), part(resolved, key)),
+  ])
+  return Array.isArray(value)
+    ? parts.map(([, v]) => v)
+    : Object.fromEntries(parts)
 }
 
 const pretty = (v: unknown) => JSON.stringify(v, null, 2)
