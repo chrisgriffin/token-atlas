@@ -6,7 +6,10 @@ date: 2026-11-09
 # ADR-004: Open VSX is published by trusted publishing, not a stored token
 
 Implemented by [#87](https://github.com/chrisgriffin/token-atlas/issues/87)
-and [#143](https://github.com/chrisgriffin/token-atlas/issues/143).
+and [#143](https://github.com/chrisgriffin/token-atlas/issues/143). Since
+[#196](https://github.com/chrisgriffin/token-atlas/issues/196) the grant is on
+the file's own `publish` job, which runs only the shared publish action, and
+no longer on the release job.
 
 ## Context
 
@@ -24,15 +27,15 @@ the `OVSX_PAT` question are tracked in chrisgriffin/ops#2002.
 
 ## Decision
 
-- `create-github-release.yml` grants `id-token: write` beside
-  `contents: write`, with a comment saying why, so Open VSX publishes by
-  trusted publishing.
+- The `publish` job in `create-github-release.yml` grants `id-token: write`
+  beside `contents: read`, with a comment saying why, so Open VSX publishes by
+  trusted publishing. The release job, which runs the build, does not have it.
 - The stub does not pass `OVSX_PAT`. The shared workflow prefers a stored
   token over trusted publishing, so passing it let a secret set later replace
   this route without a change here, as the v1.1.2 release did.
   `test/ci/workflow-stubs.test.ts` pins that it is absent.
-- `test/ci/workflow-stub-guards.test.ts` pins the grant, and pins that it is
-  the only permission added.
+- `test/ci/workflow-stub-guards.test.ts` pins the grant on the `publish` job,
+  and its absence from the release job.
 
 ## Consequences
 
@@ -40,13 +43,13 @@ the `OVSX_PAT` question are tracked in chrisgriffin/ops#2002.
 - A release whose trusted-publishing exchange fails now goes red instead of
   green-with-a-notice, so a missing or mismatched open-vsx.org registration
   is visible on the first release after this.
-- Every step of the release job can request an OIDC token, not only the
-  Open VSX publish: the shared body has no `permissions:` key, so the grant
-  reaches its `build_command` (`npm ci && …`) and whatever that installs
-  (chrisgriffin/workflows#31). Open VSX trusts that token, so a dependency's
-  install script running in the release job could mint it and publish to
-  `chrisgriffinio.token-atlas`. The token is scoped to the run, but within
-  the run it is a publishing credential.
+- Every step of the job with the grant can request an OIDC token that Open VSX
+  trusts ([workflows#31](https://github.com/chrisgriffin/workflows/issues/31)),
+  and within the run that token is a publishing credential for
+  `chrisgriffinio.token-atlas`. The `publish` job runs none of this repo's
+  dependencies, so an install script in `npm ci` cannot reach it. What can is
+  the shared action, at `develop`, and what it installs: npm, `vsce`, `ovsx`
+  and their dependencies.
 - Worth revisiting if Open VSX drops trusted publishing, or if the stub's
   workflow file is renamed: Open VSX matches its registration on the ID
   token's `workflow_ref`, the stub's file (chrisgriffin/workflows#22).
