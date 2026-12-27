@@ -254,10 +254,11 @@ export function DeprecatedField({
 }) {
   const stored = reasonOf(node)
   const on = stored !== undefined
-  // Every reason written that the file has not answered yet, oldest first.
-  // After those it has, the file should hold the last of them, or what it held
-  // before. Anything else is a change from elsewhere, such as an undo: it draws
-  // a new box, and the old box's unwritten draft is dropped, not written over it.
+  // Every reason written that the file has not answered yet, oldest first. While
+  // there is one, the box keeps it: it is about to be what the file has. With
+  // none left the file should hold the last one written, or what it held before.
+  // Anything else is a change from elsewhere, such as an undo: it draws a new
+  // box, and the old box's unwritten draft is dropped, not written over it.
   const [sent, setSent] = useState<{ write: number; reason: string }[]>([])
   const [answered, setAnswered] = useState(node)
   const [box, setBox] = useState(0)
@@ -266,13 +267,9 @@ export function DeprecatedField({
     setAnswered(node)
     const left = sent.filter(s => s.write > wrote)
     const last = sent[sent.length - left.length - 1]
-    if (stored === (last ? last.reason : reasonOf(answered))) setSent(left)
-    else {
-      // A write is in the file a moment before the host counts it.
-      const echo = left.findIndex(s => s.reason === stored)
-      setSent(echo < 0 ? [] : left.slice(echo + 1))
-      if (echo < 0) setBox(box + 1)
-    }
+    const expected = last ? last.reason : reasonOf(answered)
+    setSent(left)
+    if (!left.length && stored !== expected) setBox(box + 1)
   }
   shown.current = box
   const reason = sent.at(-1)?.reason ?? stored ?? ""

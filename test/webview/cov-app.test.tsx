@@ -423,6 +423,21 @@ describe("#192 a deprecation reason is written", () => {
       })
     })
 
+    it("does not take the one written after it out of the box", () => {
+      show(["size", "sm"])
+      text("Newer")
+      pause()
+      text("Newest")
+      pause()
+      const typing = box()
+      answer("Old.", 1)
+      expect(box()).toBe(typing)
+      expect(typing.value).toBe("Newest")
+      answer("Newest")
+      expect(box()).toBe(typing)
+      expect(document.activeElement).toBe(typing)
+    })
+
     it("is told from one still on its way, which stays with its draft", () => {
       show(["size", "sm"])
       text("Newer")
