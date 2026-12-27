@@ -302,7 +302,7 @@ describe("DeprecatedField", () => {
 
     expect(onChange.mock.calls).toEqual([
       ["too faint; use {color.border.strong} instead", "color.border.default"],
-      ["too faint; use {color.border.strong} instead", ""],
+      ["too faint; use {color.border.default} instead", ""],
     ])
   })
 

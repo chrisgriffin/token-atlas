@@ -369,6 +369,28 @@ describe("#192 a deprecation reason is written", () => {
       expect(box().value).toBe("Old. x")
     })
   })
+
+  it.each([
+    ["Old.", "size.md", "Old; use {size.md} instead"],
+    ["use {size.md} instead", "", true],
+  ] as const)(
+    "and text typed right after a replacement is picked stays (#206): %s, %s",
+    (was, picked, now) => {
+      show(["size", "sm"], was)
+      fireEvent.change(screen.getByRole("combobox", { name: "Replacement" }), {
+        target: { value: picked },
+      })
+      const typing = box()
+      const typed = `${typing.value} More`.trim()
+      expect(typed).toBe(`${now === true ? "" : now} More`.trim())
+      text(typed)
+      init(file(now))
+      expect(box()).toBe(typing)
+      expect(document.activeElement).toBe(typing)
+      pause()
+      expect(written()).toEqual([was, typed])
+    },
+  )
 })
 
 describe("App table edits", () => {
