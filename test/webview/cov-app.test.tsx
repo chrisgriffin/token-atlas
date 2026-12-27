@@ -12,6 +12,7 @@ vi.mock("../../src/webview/vscodeApi", () => ({
 
 import { post, setPanelWidthState } from "../../src/webview/vscodeApi"
 import { App } from "../../src/webview/App"
+import { COMMIT_DELAY_MS } from "../../src/webview/editors/fields"
 import { parseTokens } from "../../src/core/parse"
 import { resolveAliases, validate } from "../../src/core"
 import type { Modes } from "../../src/shared/protocol"
@@ -33,6 +34,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  vi.useRealTimers()
   vi.clearAllMocks()
 })
 
@@ -210,6 +212,121 @@ describe("App keys", () => {
     expect(panel()).toBeNull()
     fireEvent.keyDown(root, { key: "Escape" })
     expect(panel()).toBeNull()
+  })
+})
+
+describe("#192 a deprecation reason is written", () => {
+  const file = (reason: string | true) => {
+    const old = { $type: "number", $value: 1, $deprecated: reason }
+    return {
+      size: {
+        $deprecated: reason,
+        sm: old,
+        md: { $type: "number", $value: 2 },
+      },
+    }
+  }
+  const box = () =>
+    screen.getByPlaceholderText<HTMLInputElement>(/^Reason or replacement/)
+  const show = (path: string[]) => {
+    render(<App />)
+    init(file("Old."), { selected: path })
+    act(() => box().focus())
+  }
+  const text = (value: string) => fireEvent.change(box(), { target: { value } })
+  const pause = () => act(() => vi.advanceTimersByTime(COMMIT_DELAY_MS))
+  const written = () => posts("setDeprecated").map(m => m.deprecated)
+  beforeEach(() => void vi.useFakeTimers())
+
+  it.each([
+    ["token", ["size", "sm"]],
+    ["group", ["size"]],
+  ])("when Escape closes a %s's panel right after typing", (_, path) => {
+    show(path)
+    text("Newer.")
+    fireEvent.keyDown(box(), { key: "Escape" })
+    expect(panel()).toBeNull()
+    expect(posts("setDeprecated")).toEqual([
+      expect.objectContaining({ path, deprecated: "Newer." }),
+    ])
+  })
+
+  it("on Enter and once typing pauses, and cleared leaves the token deprecated", () => {
+    show(["size", "sm"])
+    text("Newer.")
+    fireEvent.keyDown(box(), { key: "Enter" })
+    expect(written()).toEqual(["Newer."])
+    act(() => box().focus())
+    text("")
+    pause()
+    expect(written()).toEqual(["Newer.", true])
+  })
+
+  it("only when it changed, spaces around it aside", () => {
+    show(["size", "sm"])
+    act(() => box().blur())
+    act(() => box().focus())
+    text("Old. ")
+    pause()
+    expect(written()).toEqual([])
+    // Taken back before the file has it.
+    text("Old. x")
+    pause()
+    text("Old.")
+    pause()
+    expect(written()).toEqual(["Old. x", "Old."])
+  })
+
+  it("with the replacement picked before the file has it", () => {
+    show(["size", "sm"])
+    text("Newer.")
+    act(() => box().blur())
+    fireEvent.change(screen.getByRole("combobox", { name: "Replacement" }), {
+      target: { value: "size.md" },
+    })
+    expect(posts("setDeprecated").at(-1)).toMatchObject({
+      deprecated: "Newer.",
+      replacement: "size.md",
+    })
+  })
+
+  it("and what is being typed stays, until an undo puts another in its place", () => {
+    show(["size", "sm"])
+    text("Newer")
+    pause()
+    text("Newer, too")
+    init(file("Newer"))
+    expect(box().value).toBe("Newer, too")
+    pause()
+    init(file("Newer, too"))
+    init(file("Old."))
+    expect(box().value).toBe("Old.")
+    expect(written()).toEqual(["Newer", "Newer, too"])
+  })
+
+  it("and the box keeps focus while two writes are in flight", () => {
+    show(["size", "sm"])
+    text("A")
+    pause()
+    text("AB")
+    pause()
+    const typing = box()
+    init(file("A"))
+    expect(box()).toBe(typing)
+    expect(document.activeElement).toBe(typing)
+    expect(typing.value).toBe("AB")
+    init(file("AB"))
+    expect(box()).toBe(typing)
+    expect(written()).toEqual(["A", "AB"])
+  })
+
+  it("and a change from elsewhere while one is pending shows, unwritten over", () => {
+    show(["size", "sm"])
+    text("Newer")
+    init(file("X"))
+    expect(box().value).toBe("X")
+    pause()
+    expect(written()).toEqual([])
   })
 })
 
