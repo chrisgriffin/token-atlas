@@ -4,28 +4,59 @@ on:
   pull_request:
     types: [closed]
     branches: [main]
+  workflow_dispatch: # temporary (#196)
 
 jobs:
   release:
     if: github.event.pull_request.merged == true
-    # id-token: write lets the called workflow publish to the VS Code
-    # Marketplace and Open VSX by trusted publishing (the run's OIDC token, no
-    # stored secret). Without it the release goes green and skips Open VSX with
-    # only a notice (#87), and the Marketplace is left with VSCE_PAT alone. Not
-    # unused: do not remove it.
     permissions:
       contents: write
-      id-token: write
     uses: chrisgriffin/workflows/.github/workflows/_reusable-create-github-release.yml@develop
     with:
       node_version: "22"
       build_command: npm ci && npm run build && npm run package
       release_assets: ./*.vsix ./token-atlas-cli.tgz
-      marketplace_packages: ./*.vsix
-    # VSCE_PAT is the Marketplace's fallback: the called workflow uses it, with
-    # a warning on the run, only when trusted publishing fails. No Open VSX
-    # token is passed: there the called workflow prefers a stored one over
-    # trusted publishing, so passing it would replace the route ADR-004 chose
-    # (#143).
-    secrets:
-      VSCE_PAT: ${{ secrets.VSCE_PAT }}
+
+  # A job of this file, never one inside a reusable workflow: the Marketplace
+  # matches its Trusted Publishing policy against the file the publishing job
+  # belongs to, and refuses every other (#196). The steps are shared.
+  publish:
+    needs: release
+    # Empty when a merge into main was not a release.
+    if: needs.release.outputs.version != ''
+    runs-on: ubuntu-latest
+    # The action's own bound: it reads both listings back for up to ten minutes.
+    timeout-minutes: 30
+    # id-token: write is what publishes to both registries (the run's OIDC
+    # token, no stored secret). Without it the job goes green and skips Open VSX
+    # with only a notice (#87), and the Marketplace is left with VSCE_PAT
+    # alone. Not unused: do not remove it.
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Publish to the VS Code Marketplace and Open VSX
+        uses: chrisgriffin/workflows/.github/actions/vscode-publish@develop
+        with:
+          version: ${{ needs.release.outputs.version }}
+          packages: ./*.vsix
+          # The Marketplace's fallback, used with a warning on the run only
+          # when trusted publishing fails. No Open VSX token is passed: there
+          # the action prefers a stored one over trusted publishing, so passing
+          # it would replace the route ADR-004 chose (#143).
+          vsce-pat: ${{ secrets.VSCE_PAT }}
+
+  # Temporary (#196): the action's own steps, with no token and no id-token
+  # grant, so it has nothing to publish with and must skip with a notice.
+  shakedown:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Publish to the VS Code Marketplace and Open VSX
+        uses: chrisgriffin/workflows/.github/actions/vscode-publish@205-marketplace-caller-job
+        with:
+          version: "1.2.1"
+          packages: ./*.vsix
