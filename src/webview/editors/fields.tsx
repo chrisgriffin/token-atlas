@@ -21,8 +21,7 @@ export const COMMIT_DELAY_MS = 400
 
 /**
  * Draft state for an input that commits while typing. `commit` receives the
- * draft and decides whether it is worth writing: false says it wrote nothing,
- * so no answer is on its way.
+ * draft and decides whether it is worth writing: false says it wrote nothing.
  *
  * While you type, the draft is left alone when `value` changes: the change is
  * usually this input's own commit coming back, and resyncing would rewrite
@@ -41,7 +40,7 @@ function useLiveDraft(
   const latestCommit = useRef(commit)
   latestCommit.current = commit
 
-  /** How many commits `value` has not answered yet. */
+  /** How many commits `value` has not answered yet, from the first written. */
   const sent = useRef(0)
   useEffect(() => {
     // The answer to the first of two is older than the draft.
@@ -55,7 +54,9 @@ function useLiveDraft(
     if (pending.current === undefined) return
     const d = pending.current
     pending.current = undefined
-    if (latestCommit.current(d) !== false) sent.current++
+    // Unwritten, a draft still counts once a write is on its way: it is newer
+    // than that write's answer.
+    if (latestCommit.current(d) !== false || sent.current) sent.current++
   }
 
   useEffect(() => flush, [])

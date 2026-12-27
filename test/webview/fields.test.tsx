@@ -116,6 +116,19 @@ describe("TextInput", () => {
     expect(input.value).toBe("undone")
   })
 
+  it("#218 keeps text taken back after a write when that write is answered", () => {
+    const onCommit = vi.fn()
+    const { rerender } = render(<TextInput value="a" onCommit={onCommit} />)
+    const input = screen.getByRole("textbox") as HTMLInputElement
+    fireEvent.change(input, { target: { value: "ab" } })
+    pause()
+    fireEvent.change(input, { target: { value: "a" } })
+    fireEvent.blur(input)
+    expect(onCommit.mock.calls).toEqual([["ab"]])
+    rerender(<TextInput value="ab" onCommit={onCommit} />)
+    expect(input.value).toBe("a")
+  })
+
   it("does not commit an unchanged value", () => {
     const onCommit = vi.fn()
     render(<TextInput value="same" onCommit={onCommit} />)
