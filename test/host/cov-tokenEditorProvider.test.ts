@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 vi.mock("vscode", () => import("./vscode-stub"))
 
 import * as stub from "./vscode-stub"
+import { indexTokens } from "../../src/core/resolve"
 import { setDeletePrompt } from "../../src/host/deprecate"
 import { TokenEditorProvider } from "../../src/host/tokenEditorProvider"
 import {
@@ -359,6 +360,41 @@ describe("edit intents", () => {
       deprecated: undefined,
     })
     expect(json(doc).color.ink).not.toHaveProperty("$deprecated")
+  })
+
+  it("tells the panel of a reason the file never kept (#207)", async () => {
+    const { send, doc, posted } = await openEditor()
+    const reason = (write: number) =>
+      send({
+        type: "setDeprecated",
+        path: ["color", "ink"],
+        deprecated: "Newer",
+        write,
+      })
+    const updates = () =>
+      posted
+        .filter(m => m.type === "update")
+        .map(m => [indexTokens(m.model).get("color.ink")?.deprecated, m.wrote])
+    await send({ type: "ready" })
+    // Undone before the one update that covers both edits.
+    await reason(1)
+    expect(json(doc).color.ink.$deprecated).toBe("Newer")
+    const undo = new stub.WorkspaceEdit()
+    undo.replace(
+      doc.uri,
+      new stub.Range(doc.positionAt(0), doc.positionAt(doc.getText().length)),
+      TOKENS,
+    )
+    await stub.workspace.applyEdit(undo)
+    await vi.waitFor(() => expect(updates()).toEqual([[undefined, 1]]))
+    // Refused, as VS Code does an edit made on a stale version.
+    stub.applyEditRefuses.value = true
+    await reason(2)
+    stub.emit("onDidChangeConfiguration", { affectsConfiguration: () => true })
+    await vi.waitFor(() => expect(updates()).toContainEqual([undefined, 2]))
+    // A page that loads again counts from the start.
+    await send({ type: "ready" })
+    expect(posted.at(-1)).toMatchObject({ type: "init", wrote: 0 })
   })
 
   it("addToken and addGroup add under the parent", async () => {

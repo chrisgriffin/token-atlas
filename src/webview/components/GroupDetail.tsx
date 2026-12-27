@@ -20,7 +20,9 @@ interface GroupDetailProps {
   onClose: () => void
   /** Opens a group from the header's breadcrumb. */
   onOpenPath?: (path: string[]) => void
-  onChangeDeprecated: (deprecated: boolean | string | undefined) => void
+  /** The last deprecation write `group` answers. */
+  wrote: number
+  onChangeDeprecated: (deprecated: boolean | string | undefined) => number
   onChangeType: (type: TokenType | undefined, starterValue?: unknown) => void
 }
 
@@ -38,6 +40,7 @@ export function GroupDetail({
   onMove,
   onClose,
   onOpenPath,
+  wrote,
   onChangeDeprecated,
   onChangeType,
 }: GroupDetailProps) {
@@ -92,7 +95,11 @@ export function GroupDetail({
         />
       </Section>
 
-      <DeprecatedField node={group} onChange={onChangeDeprecated} />
+      <DeprecatedField
+        node={group}
+        wrote={wrote}
+        onChange={onChangeDeprecated}
+      />
     </div>
   )
 }

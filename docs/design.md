@@ -260,7 +260,7 @@ right.
 
 - `ready` — webview booted, request initial state
 - `setValue { path, value }`
-- `setType { path, tokenType, starterValue? }` · `setDescription { path, description }` · `setDeprecated { path, deprecated, replacement? }`
+- `setType { path, tokenType, starterValue? }` · `setDescription { path, description }` · `setDeprecated { path, deprecated, replacement?, write? }`
 - `addToken { parentPath, name }` · `addGroup { parentPath, name }`
 - `deleteNode { path }` · `renameNode { path, newName }`
 - `setTypes { changes[] }` · `deprecateNodes { paths[] }` · `deleteNodes { paths[] }` — a change to several rows at once, each one undo step; each of `changes` is what `setType` carries
@@ -275,7 +275,7 @@ right.
 
 **Host → webview** — the host sends state.
 
-- `init` and `update`, both carrying the same payload: `{ uri, model, validation, externalTokens, settings, scope, selected?, columnWidths, modes? }`. `uri` is the document the right-click menu's commands act on. `modes` is set only when the file is a mode of a resolver modifier, or its tokens write modes (`inline`): its contexts, the one it owns, the active one, and each context's values. `init` is the first push; `update` is every later one, including a change typed into the raw JSON in a split pane — so reconciling an external edit is the same message as any other, not a separate one.
+- `init` and `update`, both carrying the same payload: `{ uri, model, validation, externalTokens, wrote, settings, scope, selected?, columnWidths, modes? }`. `wrote` is the last `setDeprecated` `write` the host was done with, landed or not, when it read the file: it tells the panel's reason box a write that was undone from one still on its way. `uri` is the document the right-click menu's commands act on. `modes` is set only when the file is a mode of a resolver modifier, or its tokens write modes (`inline`): its contexts, the one it owns, the active one, and each context's values. `init` is the first push; `update` is every later one, including a change typed into the raw JSON in a split pane — so reconciling an external edit is the same message as any other, not a separate one.
 - `error { message }`
 - `scope { path, select? }` — the Tokens panel picked a group (or a token, via `select`)
 - `renamed { path, newName }` — a rename landed (a `renameNode` intent, or the Rename Without Alias command, from the text editor or a row's menu); a detail panel open on `path` (or inside it) follows the node to its new name

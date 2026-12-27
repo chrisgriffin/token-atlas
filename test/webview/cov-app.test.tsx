@@ -68,6 +68,7 @@ function init(d: unknown = doc, extra: Record<string, unknown> = {}) {
     settings,
     scope: [],
     columnWidths: {},
+    wrote: 0,
     ...extra,
   })
 }
@@ -236,6 +237,10 @@ describe("#192 a deprecation reason is written", () => {
   const text = (value: string) => fireEvent.change(box(), { target: { value } })
   const pause = () => act(() => vi.advanceTimersByTime(COMMIT_DELAY_MS))
   const written = () => posts("setDeprecated").map(m => m.deprecated)
+  /** The host's next update: the file has `reason`, read after `writes` of
+   *  the panel's writes, all of them unless a test says. */
+  const answer = (reason?: string | true, writes = written().length) =>
+    init(file(reason), { wrote: writes })
   beforeEach(() => void vi.useFakeTimers())
 
   it.each([
@@ -295,11 +300,11 @@ describe("#192 a deprecation reason is written", () => {
     text("Newer")
     pause()
     text("Newer, too")
-    init(file("Newer"))
+    answer("Newer")
     expect(box().value).toBe("Newer, too")
     pause()
-    init(file("Newer, too"))
-    init(file("Old."))
+    answer("Newer, too")
+    answer("Old.")
     expect(box().value).toBe("Old.")
     expect(written()).toEqual(["Newer", "Newer, too"])
   })
@@ -311,11 +316,11 @@ describe("#192 a deprecation reason is written", () => {
     text("AB")
     pause()
     const typing = box()
-    init(file("A"))
+    answer("A", 1)
     expect(box()).toBe(typing)
     expect(document.activeElement).toBe(typing)
     expect(typing.value).toBe("AB")
-    init(file("AB"))
+    answer("AB")
     expect(box()).toBe(typing)
     expect(written()).toEqual(["A", "AB"])
   })
@@ -323,7 +328,7 @@ describe("#192 a deprecation reason is written", () => {
   it("and a change from elsewhere while one is pending shows, unwritten over", () => {
     show(["size", "sm"])
     text("Newer")
-    init(file("X"))
+    answer("X")
     expect(box().value).toBe("X")
     pause()
     expect(written()).toEqual([])
@@ -336,7 +341,7 @@ describe("#192 a deprecation reason is written", () => {
     ])("when a %s's deprecation goes while a reason is typed", (_, path) => {
       show(path, true)
       text("Newer")
-      init(file(undefined))
+      answer()
       pause()
       expect(written()).toEqual([])
     })
@@ -348,9 +353,9 @@ describe("#192 a deprecation reason is written", () => {
       text("Newer")
       act(() => box().blur())
       tick()
-      init(file(undefined))
+      answer()
       tick()
-      init(file(true))
+      answer(true)
       expect(box().value).toBe("")
       expect(written()).toEqual(["Newer", undefined, true])
     })
@@ -364,8 +369,8 @@ describe("#192 a deprecation reason is written", () => {
         text(reason)
         pause()
       }
-      init(file(typed.at(-1)))
-      init(file("Old. x"))
+      answer(typed.at(-1))
+      answer("Old. x")
       expect(box().value).toBe("Old. x")
     })
   })
@@ -384,13 +389,91 @@ describe("#192 a deprecation reason is written", () => {
       const typed = `${typing.value} More`.trim()
       expect(typed).toBe(`${now === true ? "" : now} More`.trim())
       text(typed)
-      init(file(now))
+      answer(now)
       expect(box()).toBe(typing)
       expect(document.activeElement).toBe(typing)
       pause()
       expect(written()).toEqual([was, typed])
     },
   )
+
+  describe("and a reason the file never kept (#207)", () => {
+    it("is gone from the box at the next update", () => {
+      show(["size", "sm"])
+      text("Newer")
+      pause()
+      answer("Old.")
+      expect(box().value).toBe("Old.")
+      text("Newer")
+      pause()
+      expect(written()).toEqual(["Newer", "Newer"])
+    })
+
+    it("is not what a replacement picked next is added to", () => {
+      show(["size", "sm"])
+      text("Newer")
+      pause()
+      answer("Old.")
+      fireEvent.change(screen.getByRole("combobox", { name: "Replacement" }), {
+        target: { value: "size.md" },
+      })
+      expect(posts("setDeprecated").at(-1)).toMatchObject({
+        deprecated: "Old.",
+        replacement: "size.md",
+      })
+    })
+
+    it("does not take the one written after it out of the box", () => {
+      show(["size", "sm"])
+      text("Newer")
+      pause()
+      text("Newest")
+      pause()
+      const typing = box()
+      answer("Old.", 1)
+      expect(box()).toBe(typing)
+      expect(typing.value).toBe("Newest")
+      answer("Newest")
+      expect(box()).toBe(typing)
+      expect(document.activeElement).toBe(typing)
+    })
+
+    it("is told from one still on its way, which stays with its draft", () => {
+      show(["size", "sm"])
+      text("Newer")
+      pause()
+      text("Newer, too")
+      const typing = box()
+      answer("Old.", 0)
+      expect(box()).toBe(typing)
+      expect(typing.value).toBe("Newer, too")
+      // The edit is in the file a moment before the host counts it.
+      answer("Newer", 0)
+      expect(box()).toBe(typing)
+      answer("Newer")
+      expect(box()).toBe(typing)
+      pause()
+      expect(written()).toEqual(["Newer", "Newer, too"])
+    })
+  })
+
+  it("and the box stays while a reason written twice is answered one write at a time", () => {
+    show(["size", "sm"])
+    for (const reason of ["Old. y", "Old. x", "Old. y"]) {
+      text(reason)
+      pause()
+    }
+    const typing = box()
+    text("Old. y, too")
+    answer("Old. y", 1)
+    answer("Old. x", 2)
+    answer("Old. y", 3)
+    expect(box()).toBe(typing)
+    expect(document.activeElement).toBe(typing)
+    expect(typing.value).toBe("Old. y, too")
+    pause()
+    expect(written().at(-1)).toBe("Old. y, too")
+  })
 })
 
 describe("App table edits", () => {
@@ -473,7 +556,7 @@ describe("App group panel", () => {
       { type: "moveNode", path, direction: "down" },
     ])
     expect(posts("setDeprecated")).toEqual([
-      { type: "setDeprecated", path, deprecated: true },
+      { type: "setDeprecated", path, deprecated: true, write: 1 },
     ])
     expect(posts("setType")).toEqual([
       {
@@ -525,7 +608,7 @@ describe("App token panel", () => {
       { type: "moveNode", path, direction: "up" },
     ])
     expect(posts("setDeprecated")).toEqual([
-      { type: "setDeprecated", path, deprecated: true, replacement: undefined },
+      { type: "setDeprecated", path, deprecated: true, write: 1 },
     ])
     expect(posts("setType")).toEqual([
       {
