@@ -216,7 +216,7 @@ describe("App keys", () => {
 })
 
 describe("#192 a deprecation reason is written", () => {
-  const file = (reason: string | true | undefined) => {
+  const file = (reason?: string | true) => {
     const old = { $type: "number", $value: 1, $deprecated: reason }
     return {
       size: {
@@ -355,13 +355,16 @@ describe("#192 a deprecation reason is written", () => {
       expect(written()).toEqual(["Newer", undefined, true])
     })
 
-    it("when it answers two writes at once, then an undo takes back the second", () => {
+    it.each([
+      ["two writes", ["Old. x", "Old."]],
+      ["the same reason written twice", ["Old. y", "Old. x", "Old. y"]],
+    ])("when it answers %s at once, then an undo", (_, typed) => {
       show(["size", "sm"])
-      text("Old. x")
-      pause()
-      text("Old.")
-      pause()
-      init(file("Old."))
+      for (const reason of typed) {
+        text(reason)
+        pause()
+      }
+      init(file(typed.at(-1)))
       init(file("Old. x"))
       expect(box().value).toBe("Old. x")
     })

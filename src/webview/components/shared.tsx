@@ -226,7 +226,11 @@ type Deprecatable = Pick<TokenNode, "deprecated">
 /** The reason `node` is deprecated for, "" when it gives none, and undefined
  *  when it is not deprecated. */
 const reasonOf = ({ deprecated }: Deprecatable) =>
-  typeof deprecated === "string" ? deprecated : deprecated ? "" : undefined
+  deprecated === undefined || deprecated === false
+    ? undefined
+    : typeof deprecated === "string"
+      ? deprecated
+      : ""
 
 /** `$deprecated` editor: a checkbox, and an optional reason once checked.
  *  DTCG allows `true` or a string explaining what to use instead. Given
@@ -248,18 +252,19 @@ export function DeprecatedField({
   // Every reason written that the file has not echoed yet, oldest first. A
   // stored one not among them, such as an undo, draws a new box with it, and
   // the old box's unwritten draft is dropped, not written over it. The file
-  // can answer several at once: with the last one stored, none is left.
+  // often answers several at once, so the last one stored answers them all.
   const [sent, setSent] = useState<string[]>([])
   const [answered, setAnswered] = useState(node)
   const [box, setBox] = useState(0)
   const shown = useRef(box)
   if (answered !== node) {
     setAnswered(node)
-    if (stored !== reasonOf(answered)) {
+    if (sent.length && sent.at(-1) === stored) setSent([])
+    else if (stored !== reasonOf(answered)) {
       const echo = sent.findIndex(reason => reason === stored)
       setSent(echo < 0 ? [] : sent.slice(echo + 1))
       if (echo < 0) setBox(box + 1)
-    } else if (sent.at(-1) === stored) setSent([])
+    }
   }
   shown.current = box
   const reason = sent.at(-1) ?? stored ?? ""
