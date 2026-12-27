@@ -303,6 +303,31 @@ describe("#192 a deprecation reason is written", () => {
     expect(box().value).toBe("Old.")
     expect(written()).toEqual(["Newer", "Newer, too"])
   })
+
+  it("and the box keeps focus while two writes are in flight", () => {
+    show(["size", "sm"])
+    text("A")
+    pause()
+    text("AB")
+    pause()
+    const typing = box()
+    init(file("A"))
+    expect(box()).toBe(typing)
+    expect(document.activeElement).toBe(typing)
+    expect(typing.value).toBe("AB")
+    init(file("AB"))
+    expect(box()).toBe(typing)
+    expect(written()).toEqual(["A", "AB"])
+  })
+
+  it("and a change from elsewhere while one is pending shows, unwritten over", () => {
+    show(["size", "sm"])
+    text("Newer")
+    init(file("X"))
+    expect(box().value).toBe("X")
+    pause()
+    expect(written()).toEqual([])
+  })
 })
 
 describe("App table edits", () => {

@@ -236,21 +236,25 @@ export function DeprecatedField({
 }) {
   const on = value !== undefined && value !== false
   const stored = typeof value === "string" ? value : ""
-  // The reason last written, until the file has it. Any other change to the
-  // stored one, such as an undo, draws the box again with that.
-  const [sent, setSent] = useState<string | null>(null)
+  // Every reason written that the file has not echoed yet, oldest first. A
+  // stored one not among them, such as an undo, draws a new box with it, and
+  // the old box's unwritten draft is dropped, not written over it.
+  const [sent, setSent] = useState<string[]>([])
   const [answered, setAnswered] = useState(stored)
   const [box, setBox] = useState(0)
+  const shown = useRef(box)
   if (answered !== stored) {
+    const echo = sent.indexOf(stored)
     setAnswered(stored)
-    setSent(null)
-    if (sent !== stored) setBox(box + 1)
+    setSent(echo < 0 ? [] : sent.slice(echo + 1))
+    if (echo < 0) setBox(box + 1)
   }
-  const reason = sent ?? stored
-  const write = (text: string) => {
+  shown.current = box
+  const reason = sent.at(-1) ?? stored
+  const write = (text: string, from: number) => {
     const next = text.trim()
-    if (next === reason) return
-    setSent(next)
+    if (from !== shown.current || next === reason) return
+    setSent(s => [...s, next])
     onChange(next || true)
   }
   const current = replacementKey(reason) ?? ""
@@ -280,7 +284,7 @@ export function DeprecatedField({
           key={box}
           value={reason}
           placeholder="Reason or replacement, e.g. use {color.brand.primary}"
-          onCommit={write}
+          onCommit={text => write(text, box)}
         />
       )}
       {on && options && (
