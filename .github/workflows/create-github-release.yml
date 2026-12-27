@@ -4,7 +4,6 @@ on:
   pull_request:
     types: [closed]
     branches: [main]
-  workflow_dispatch: # temporary (#196)
 
 jobs:
   release:
@@ -21,9 +20,10 @@ jobs:
   # matches its Trusted Publishing policy against the file the publishing job
   # belongs to, and refuses every other (#196). The steps are shared.
   publish:
+    # The whole guard: a merge into main that is not a release skips `release`,
+    # and this with it. A condition on the version would also hide a release
+    # that handed over none; the action fails on that.
     needs: release
-    # Empty when a merge into main was not a release.
-    if: needs.release.outputs.version != ''
     runs-on: ubuntu-latest
     # The action's own bound: it reads both listings back for up to ten minutes.
     timeout-minutes: 30
@@ -45,22 +45,3 @@ jobs:
           # the action prefers a stored one over trusted publishing, so passing
           # it would replace the route ADR-004 chose (#143).
           vsce-pat: ${{ secrets.VSCE_PAT }}
-
-  # Temporary (#196): what a caller sees when the called workflow's own gate
-  # skips every job in it, as it does here with no merged pull request.
-  gated:
-    if: github.event_name == 'workflow_dispatch'
-    permissions:
-      contents: write
-    uses: chrisgriffin/workflows/.github/workflows/_reusable-create-github-release.yml@205-marketplace-caller-job
-  sees:
-    needs: gated
-    if: always() && github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions: {}
-    steps:
-      - run: echo "result=$RESULT version=[$VERSION]"
-        env:
-          RESULT: ${{ needs.gated.result }}
-          VERSION: ${{ needs.gated.outputs.version }}

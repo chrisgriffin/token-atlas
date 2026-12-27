@@ -83,9 +83,10 @@ describe("create-github-release.yml — trigger stub, and the publish the regist
     )
   })
 
-  it("#196 publishes the version just released, and nothing when a merge released none", () => {
+  it("#196 publishes the version the release job hands over, guarded by that job alone", () => {
     expect(publish).toMatch(/^ {4}needs: release$/m)
-    expect(publish).toMatch(/^ {4}if: needs\.release\.outputs\.version != ''$/m)
+    // A condition here could skip the publish and leave the release green.
+    expect(publish).not.toMatch(/^ {4}if:/m)
     expect(publish).toMatch(
       /^ {10}version: \$\{\{ needs\.release\.outputs\.version \}\}$/m,
     )

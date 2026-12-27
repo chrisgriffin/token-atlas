@@ -27,15 +27,15 @@ the `OVSX_PAT` question are tracked in chrisgriffin/ops#2002.
 
 ## Decision
 
-- `create-github-release.yml` grants `id-token: write` beside
-  `contents: write`, with a comment saying why, so Open VSX publishes by
-  trusted publishing.
+- The `publish` job in `create-github-release.yml` grants `id-token: write`
+  beside `contents: read`, with a comment saying why, so Open VSX publishes by
+  trusted publishing. The release job, which runs the build, does not have it.
 - The stub does not pass `OVSX_PAT`. The shared workflow prefers a stored
   token over trusted publishing, so passing it let a secret set later replace
   this route without a change here, as the v1.1.2 release did.
   `test/ci/workflow-stubs.test.ts` pins that it is absent.
-- `test/ci/workflow-stub-guards.test.ts` pins the grant, and pins that it is
-  the only permission added.
+- `test/ci/workflow-stub-guards.test.ts` pins the grant on the `publish` job,
+  and its absence from the release job.
 
 ## Consequences
 
@@ -44,10 +44,12 @@ the `OVSX_PAT` question are tracked in chrisgriffin/ops#2002.
   green-with-a-notice, so a missing or mismatched open-vsx.org registration
   is visible on the first release after this.
 - Every step of the job with the grant can request an OIDC token that Open VSX
-  trusts (chrisgriffin/workflows#31). Until #196 that was the release job, so
-  a dependency's install script running in `npm ci` could have published to
-  `chrisgriffinio.token-atlas`. The `publish` job installs nothing of this
-  repo's.
+  trusts ([workflows#31](https://github.com/chrisgriffin/workflows/issues/31)),
+  and within the run that token is a publishing credential for
+  `chrisgriffinio.token-atlas`. The `publish` job runs none of this repo's
+  dependencies, so an install script in `npm ci` cannot reach it. What can is
+  the shared action, at `develop`, and what it installs: npm, `vsce`, `ovsx`
+  and their dependencies.
 - Worth revisiting if Open VSX drops trusted publishing, or if the stub's
   workflow file is renamed: Open VSX matches its registration on the ID
   token's `workflow_ref`, the stub's file (chrisgriffin/workflows#22).
