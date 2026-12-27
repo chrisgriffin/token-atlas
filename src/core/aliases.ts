@@ -125,7 +125,8 @@ export interface AliasContext extends ValueSpot {
 /**
  * Whether an alias completion belongs at `offset`, and where it goes.
  * Only positions in a token's value, or one mode's, qualify: never a property
- * key (typing `"col` inside a composite, or an empty key slot), and never
+ * key (typing `"col` inside a composite, or an empty key slot), never a
+ * `$ref`, which takes a JSON pointer rather than a `{reference}`, and never
  * right after a number or keyword literal, where a quoted insert would
  * leave broken JSON.
  */
@@ -136,6 +137,7 @@ export function aliasCompletionContext(
   const loc = getLocation(text, offset)
   const spot = valueSpot(loc.path)
   if (!spot || loc.isAtPropertyKey) return undefined
+  if (loc.path[loc.path.length - 1] === "$ref") return undefined
   const prev = loc.previousNode
   if (prev && prev.type !== "string") return undefined
   return { ...spot, ...aliasEditSpan(text, offset) }
