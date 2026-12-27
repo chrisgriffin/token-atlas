@@ -57,6 +57,32 @@ export function expectedTypeAt(
   return SUBVALUE_TYPES[keys[keys.length - 1]]
 }
 
+/** The members of a color, dimension or duration object, which must be written out. */
+const LITERAL_MEMBERS = new Set<string | number>([
+  "colorSpace",
+  "components",
+  "alpha",
+  "hex",
+  "value",
+  "unit",
+])
+
+/**
+ * Whether a `{reference}` may stand at `subPath` inside a token's `$value`.
+ * One replaces a whole value, a composite's part or a list item, never a
+ * piece of a primitive: a dimension's `unit`, or one of a cubicBezier's numbers.
+ */
+export function takesReference(
+  tokenType: TokenType | undefined,
+  subPath: ReadonlyArray<string | number>,
+): boolean {
+  if (subPath.some(s => LITERAL_MEMBERS.has(s))) return false
+  return !(
+    typeof subPath.at(-1) === "number" &&
+    expectedTypeAt(tokenType, subPath) === "cubicBezier"
+  )
+}
+
 /** Tokens `selfKey` may reference: never itself, same type when `type` is
  *  set, and never one that already leads back to `selfKey`. */
 export function aliasCandidates(

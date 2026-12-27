@@ -61,6 +61,7 @@ import {
   aliasCompletionContext,
   describeValue,
   expectedTypeAt,
+  takesReference,
   resolveAliases,
   type AliasContext,
 } from "../core"
@@ -97,7 +98,8 @@ class TokenCompletionProvider implements vscode.CompletionItemProvider {
 
   /**
    * Alias suggestions for a `$value` string, a mode's, or any string inside a
-   * composite value. Candidates are filtered to the type expected at that spot (the
+   * composite value, where a reference can go (`takesReference`).
+   * Candidates are filtered to the type expected at that spot (the
    * token's type, or e.g. `color` for a shadow's `color`), never the token
    * itself, never a cycle. Items carry `{key}` as filter text: VS Code
    * filters by the text between the replace range's start and the cursor,
@@ -123,7 +125,9 @@ class TokenCompletionProvider implements vscode.CompletionItemProvider {
     const live = scopedLookup(local, external, scope)
 
     const selfKey = ctx.tokenPath.join(".")
-    const want = expectedTypeAt(local.get(selfKey)?.type, ctx.subPath)
+    const tokenType = local.get(selfKey)?.type
+    if (!takesReference(tokenType, ctx.subPath)) return
+    const want = expectedTypeAt(tokenType, ctx.subPath)
     // In one mode's value, a candidate counts and shows as that mode has it.
     const lookup = modeLookup(live, ctx.mode)
     const candidates = aliasCandidates(all.values(), selfKey, want, {
