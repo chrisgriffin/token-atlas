@@ -24,6 +24,7 @@ import { nodePath } from "../core/parse"
 import { setSettings, settings } from "./lib/settings"
 import { modeLabel, Table, type TableModes } from "./components/Table"
 import { Detail } from "./components/Detail"
+import { ModelRead } from "./editors/fields"
 import { GroupDetail } from "./components/GroupDetail"
 import { Issues } from "./components/Issues"
 import { reasonWritten, type Sent, type Waiting } from "./components/shared"
@@ -89,6 +90,8 @@ export function App() {
   const [waiting, setWaiting] = useState<
     (Sent<unknown> & { key: string; field: keyof Waiting })[]
   >([])
+  // Each model read, so a field's draft goes back to what the file has.
+  const [reads, setReads] = useState(0)
   // Names + Token and + Group have posted that no model has shown yet, by
   // parent path, so a second click before the host answers picks a new one.
   const pendingNames = useRef(new Map<string, Set<string>>())
@@ -126,6 +129,7 @@ export function App() {
             w => w.write > (w.field === "reason" ? msg.wrote : msg.edited),
           ),
         )
+        setReads(n => n + 1)
         setValidation(msg.validation)
         setExternalTokens(msg.externalTokens)
         // Which of its own tokens' modes shows is this editor's state, and holds.
@@ -351,7 +355,7 @@ export function App() {
     return true
   }
 
-  return (
+  const view = (
     <div
       style={{
         display: "flex",
@@ -642,6 +646,7 @@ export function App() {
       <Issues validation={validation} onSelect={path => open(nodePath(path))} />
     </div>
   )
+  return <ModelRead.Provider value={reads}>{view}</ModelRead.Provider>
 }
 
 /** Drag handle on the panel's left edge. Dragging and arrow keys resize;
