@@ -61,16 +61,41 @@ describe("release-pr.yml — trigger stub", () => {
   })
 })
 
-describe("create-github-release.yml — trigger stub", () => {
-  it("#143 passes only VSCE_PAT, so a stored Open VSX token cannot replace trusted publishing", () => {
-    const text = wf("create-github-release")
-    expect(text).toContain(
+describe("create-github-release.yml — trigger stub, and the publish the registries sign in", () => {
+  const [release, publish] = wf("create-github-release").split(
+    /^ {2}publish:$/m,
+  )
+
+  it("cuts the release through the public reusable workflow, which publishes nothing", () => {
+    expect(release).toContain(
       "uses: chrisgriffin/workflows/.github/workflows/_reusable-create-github-release.yml@develop",
     )
-    expect(secretsBlock(text)).toEqual([
-      "      VSCE_PAT: ${{ secrets.VSCE_PAT }}",
-    ])
-    expect(text).not.toContain("OVSX_PAT")
+    expect(release).not.toContain("marketplace_packages")
+    expect(secretsBlock(release)).toEqual([])
+  })
+
+  it("#196 publishes from a job of this file, the only one the Marketplace's policy matches", () => {
+    expect(publish).toMatch(/^ {4}steps:$/m)
+    expect(publish).not.toMatch(/^ {4}uses:/m)
+    expect(publish.match(/^ {6}- .*$/gm)).toHaveLength(1)
+    expect(publish).toMatch(
+      /^ {8}uses: chrisgriffin\/workflows\/\.github\/actions\/vscode-publish@develop$/m,
+    )
+  })
+
+  it("#196 publishes the version just released, and nothing when a merge released none", () => {
+    expect(publish).toMatch(/^ {4}needs: release$/m)
+    expect(publish).toMatch(/^ {4}if: needs\.release\.outputs\.version != ''$/m)
+    expect(publish).toMatch(
+      /^ {10}version: \$\{\{ needs\.release\.outputs\.version \}\}$/m,
+    )
+  })
+
+  it("#143 passes only VSCE_PAT, so a stored Open VSX token cannot replace trusted publishing", () => {
+    const text = wf("create-github-release")
+    expect(text.match(/secrets\.\w+/g)).toEqual(["secrets.VSCE_PAT"])
+    expect(publish).toMatch(/^ {10}vsce-pat: \$\{\{ secrets\.VSCE_PAT \}\}$/m)
+    expect(text).not.toMatch(/ovsx.pat/i)
     expect(text).not.toContain("secrets: inherit")
   })
 })

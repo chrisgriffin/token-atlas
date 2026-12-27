@@ -4,7 +4,6 @@ on:
   pull_request:
     types: [closed]
     branches: [main]
-  workflow_dispatch: # temporary (#196)
 
 jobs:
   release:
@@ -45,18 +44,3 @@ jobs:
           # the action prefers a stored one over trusted publishing, so passing
           # it would replace the route ADR-004 chose (#143).
           vsce-pat: ${{ secrets.VSCE_PAT }}
-
-  # Temporary (#196): the action's own steps, with no token and no id-token
-  # grant, so it has nothing to publish with and must skip with a notice.
-  shakedown:
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    steps:
-      - name: Publish to the VS Code Marketplace and Open VSX
-        uses: chrisgriffin/workflows/.github/actions/vscode-publish@205-marketplace-caller-job
-        with:
-          version: "1.2.1"
-          packages: ./*.vsix
