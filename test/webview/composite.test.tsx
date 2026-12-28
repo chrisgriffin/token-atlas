@@ -454,7 +454,7 @@ describe("Composite colour sub-fields", () => {
     const onChange = vi.fn()
     render(<BorderEditor value={{ color: black }} onChange={onChange} />)
     type(hexField("#000000"), "not a colour")
-    type(hexField("not a colour"), "#ab")
+    type(hexField("#000000"), "#ab")
     expect(onChange).not.toHaveBeenCalled()
   })
 
