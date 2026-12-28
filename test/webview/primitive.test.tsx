@@ -90,6 +90,22 @@ describe("ColorEditor", () => {
     })
   })
 
+  it.each<[string, number | undefined, string, number | undefined]>([
+    ["are written", 0.5, "#ff000040", 0.25],
+    ["are written with a new color", undefined, "#00FF0040", 0.25],
+    ["make it opaque when they are ff", 0.5, "#ff0000ff", undefined],
+    ["left as shown keep the exact alpha", 0.503, "#00ff0080", 0.503],
+    // "#ff00" on the way to "#ff0000" is a short hex with an alpha of 0.
+    ["are not the last of a short hex", 0.5, "#ff00", 0.5],
+  ])("alpha digits typed in the hex %s (#229)", (_, alpha, typed, written) => {
+    const onChange = mount(ColorEditor, { ...red, alpha })
+    type(hexField(alpha ? "#ff000080" : "#ff0000"), typed)
+    const next = onChange.mock.lastCall![0]
+    if (written === undefined) expect(next.alpha).toBeUndefined()
+    else expect(next.alpha).toBeCloseTo(written, 2)
+    if (alpha === 0.503) expect(next.alpha).toBe(0.503)
+  })
+
   it("converts to a newly picked color space", () => {
     const onChange = mount(ColorEditor, red)
     fireEvent.change(screen.getByDisplayValue("srgb"), {
