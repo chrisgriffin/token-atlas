@@ -223,6 +223,40 @@ describe("completion", () => {
     expect(ink.range).toBeUndefined()
   })
 
+  it.each([
+    ["an empty string", '{"$ref":""}', '""'],
+    ["a partly typed pointer", '{"$ref":"#/col"}', '"#/col"'],
+    ["a typed {", '{"$ref":"{"}', '"{"'],
+    ["no string yet", '{"$ref": }', ": }"],
+    ["a part of a composite", '{"color":{"$ref":""}}', '""'],
+  ])(
+    "offers no curly reference in a $ref: %s (#200)",
+    async (_, value, needle) => {
+      const doc = open(
+        "/ws/edit.tokens.json",
+        `{"x":{"$type":"color","$value":${value}}}`,
+      )
+      expect(await complete(doc, at(doc, needle))).toBeUndefined()
+    },
+  )
+
+  it("offers no curly reference in a $ref: a mode's value (#200)", async () => {
+    const doc = open(
+      "/ws/edit.tokens.json",
+      '{"x":{"$type":"color","$value":"#000000","$extensions":{"mode":{"dark":{"$ref":""}}}}}',
+    )
+    expect(await complete(doc, at(doc, '""'))).toBeUndefined()
+  })
+
+  it("still offers aliases in an empty string beside a $ref (#200)", async () => {
+    const doc = open(
+      "/ws/edit.tokens.json",
+      '{"x":{"$type":"border","$value":{"width":{"$ref":"#/size/sm"},"color":""}}}',
+    )
+    const items = (await complete(doc, at(doc, '""')))!
+    expect(items.map(i => i.insertText)).toContain("{color.ink}")
+  })
+
   it("counts this document's own tokens as its own", async () => {
     const doc = open(BASE, BASE_TEXT)
     const items = (await complete(doc, at(doc, '"{color.ink}"', 2)))!
@@ -237,6 +271,63 @@ describe("completion", () => {
       '{"x":{"$type":"color","$value":"{"}}',
     )
     expect(await complete(doc, at(doc, '"{"', 2), cancelled)).toBeUndefined()
+  })
+
+  it.each([
+    ["a dimension's unit", "dimension", '{"value":1,"unit":""}'],
+    ["a unit with no string yet", "dimension", '{"value":1,"unit": }'],
+    ["a dimension's value", "dimension", '{"value":"","unit":"px"}'],
+    ["a duration's unit", "duration", '{"value":1,"unit":""}'],
+    ["a color's hex", "color", '{"components":[0,0,0],"hex":""}'],
+    ["a color's component", "color", '{"components":["",0,0]}'],
+    ["a color's alpha", "color", '{"components":[0,0,0],"alpha":""}'],
+    ["a cubicBezier's number", "cubicBezier", '["",0,0,1]'],
+    ["a part's unit", "border", '{"width":{"value":1,"unit":""}}'],
+    ["a part's number", "transition", '{"timingFunction":["",0,0,1]}'],
+  ])(
+    "offers nothing where no reference can go: %s (#202)",
+    async (_, type, value) => {
+      const doc = open(
+        "/ws/edit.tokens.json",
+        `{"x":{"$type":"${type}","$value":${value}},"ease":{"$type":"cubicBezier","$value":[0,0,1,1]}}`,
+      )
+      const spot = value.includes('""') ? '""' : ": }"
+      expect(await complete(doc, at(doc, spot))).toBeUndefined()
+    },
+  )
+
+  it.each([
+    [
+      "a mode's unit",
+      '"$type":"dimension","$value":{"value":1,"unit":"px"}',
+      '{"value":1,"unit":""}',
+    ],
+    ["an alias's number in a mode", '"$value":"{ease}"', '["",0,0,1]'],
+  ])(
+    "offers nothing where no reference can go: %s (#202)",
+    async (_, value, mode) => {
+      const doc = open(
+        "/ws/edit.tokens.json",
+        `{"x":{${value},"$extensions":{"mode":{"dense":${mode}}}},"ease":{"$type":"cubicBezier","$value":[0,0,1,1]}}`,
+      )
+      expect(await complete(doc, at(doc, '""'))).toBeUndefined()
+    },
+  )
+
+  it.each([
+    ["a whole value", "dimension", '""', "{size.sm}"],
+    ["a composite's part", "border", '{"width":""}', "{size.sm}"],
+    ["a dash array item", "strokeStyle", '{"dashArray":[""]}', "{size.sm}"],
+    ["a font family item", "fontFamily", '[""]', "{font}"],
+    ["a shadow in a list", "shadow", '[""]', "{drop}"],
+    ["a whole easing part", "transition", '{"timingFunction":""}', "{ease}"],
+  ])("still offers aliases in %s (#202)", async (_, type, value, alias) => {
+    const doc = open(
+      "/ws/edit.tokens.json",
+      `{"x":{"$type":"${type}","$value":${value}},"ease":{"$type":"cubicBezier","$value":[0,0,1,1]},"font":{"$type":"fontFamily","$value":"Inter"},"drop":{"$type":"shadow","$value":[]}}`,
+    )
+    const items = (await complete(doc, at(doc, '""')))!
+    expect(items.map(i => i.insertText)).toContain(alias)
   })
 })
 

@@ -368,6 +368,25 @@ describe("writing a deprecation with a replacement", () => {
     expect(deprecatedValue("going away")).toBe("going away")
   })
 
+  it("has no replacement written as picked, however many tokens the reason names (#210)", () => {
+    // `use {…} instead` goes only when it names the replacement. Any other
+    // reference keeps its words and loses its braces.
+    for (const [reason, expected] of [
+      ["prefer {a}; use {b} instead", "prefer a; use b instead"],
+      ["use {a} instead; see {b}", "see b"],
+      ["prefer {a}, see {b}", "prefer a, see b"],
+      ["prefer {{a}}", "prefer a"],
+    ])
+      expect(deprecatedValue(reason, "")).toBe(expected)
+  })
+
+  it("has a replacement written as picked when its name holds $$ or $& (#210)", () => {
+    for (const name of ["a$$b", "a$&b"])
+      expect(deprecatedValue("use {old} instead", name)).toBe(
+        `use {${name}} instead`,
+      )
+  })
+
   it("changes the file by the $deprecated line alone, with comments and odd spacing", () => {
     const after = apply(
       computeDeprecateEdits(text, ["color", "border"], "", "color.subtle"),

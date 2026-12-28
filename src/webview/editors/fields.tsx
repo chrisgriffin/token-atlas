@@ -7,6 +7,8 @@
  * you actually stopped on. Selects commit immediately.
  */
 import {
+  createContext,
+  useContext,
   useEffect,
   useRef,
   useState,
@@ -20,39 +22,56 @@ import { Unlink } from "../icons"
 export const COMMIT_DELAY_MS = 400
 
 /**
+ * Counts the models the host has sent. A refused edit is answered by a model
+ * whose value is the one the input had, so the draft resyncs on each model,
+ * not only on a changed value.
+ */
+export const ModelRead = createContext(0)
+
+/**
  * Draft state for an input that commits while typing. `commit` receives the
- * draft and decides whether it is worth writing.
+ * draft and decides whether it is worth writing: false says `value` will not
+ * change to answer it, as nothing was written, or what was shows as before.
  *
  * While you type, the draft is left alone when `value` changes: the change is
  * usually this input's own commit coming back, and resyncing would rewrite
- * what is being typed ("1." becoming "1"). A pending commit is flushed, not
+ * what is being typed ("1." becoming "1"). When typing ends the draft takes
+ * the model's value, unless a commit is still on its way to be answered, so a
+ * refused commit made on a pause does not stay in the field. A pending commit is flushed, not
  * dropped, when the input unmounts — switching tokens mid-word keeps the
  * word.
  */
-function useLiveDraft(value: string, commit: (draft: string) => void) {
+function useLiveDraft(
+  value: string,
+  commit: (draft: string) => boolean | void,
+) {
   const [draft, setDraft] = useState(value)
   const typing = useRef(false)
   const pending = useRef<string | undefined>(undefined)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const latestCommit = useRef(commit)
   latestCommit.current = commit
+  const latestValue = useRef(value)
+  latestValue.current = value
 
-  /** How many commits `value` has not answered yet. */
+  /** How many commits `value` has not answered yet, from the first written. */
   const sent = useRef(0)
+  const read = useContext(ModelRead)
   useEffect(() => {
     // The answer to the first of two is older than the draft.
     const late = sent.current > 1
     sent.current = 0
     if (!typing.current && !late) setDraft(value)
-  }, [value])
+  }, [value, read])
 
   const flush = () => {
     clearTimeout(timer.current)
     if (pending.current === undefined) return
     const d = pending.current
     pending.current = undefined
-    sent.current++
-    latestCommit.current(d)
+    // Unwritten, a draft still counts once a write is on its way: it is newer
+    // than that write's answer.
+    if (latestCommit.current(d) !== false || sent.current) sent.current++
   }
 
   useEffect(() => flush, [])
@@ -74,7 +93,9 @@ function useLiveDraft(value: string, commit: (draft: string) => void) {
     /** Done typing: on blur, and on Enter, which keeps focus in the field. */
     done: () => {
       typing.current = false
-      flush()
+      if (pending.current !== undefined) flush()
+      // Every commit answered while typing: the field shows the model now.
+      else if (sent.current === 0) setDraft(latestValue.current)
     },
   }
 }
@@ -214,7 +235,8 @@ export function TextInput({
   mono,
 }: {
   value: string
-  onCommit: (v: string) => void
+  /** False says `value` will not change to answer it. */
+  onCommit: (v: string) => boolean | void
   placeholder?: string
   mono?: boolean
 }) {
@@ -244,7 +266,8 @@ export function NumberInput({
   width,
 }: {
   value: number
-  onCommit: (v: number) => void
+  /** False says `value` will not change to answer it. */
+  onCommit: (v: number) => boolean | void
   step?: number
   min?: number
   max?: number
@@ -257,7 +280,8 @@ export function NumberInput({
   const parse = (d: string) => (d.trim() === "" ? NaN : Number(d))
   const live = useLiveDraft(String(value), d => {
     const n = parse(d)
-    if (!Number.isNaN(n) && n !== latest.current) onCommit(n)
+    if (Number.isNaN(n) || n === latest.current) return false
+    return onCommit(n)
   })
   const done = () => {
     live.done()

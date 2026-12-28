@@ -12,6 +12,7 @@ vi.mock("../../src/webview/vscodeApi", () => ({
 
 import { post, setPanelWidthState } from "../../src/webview/vscodeApi"
 import { App } from "../../src/webview/App"
+import { COMMIT_DELAY_MS } from "../../src/webview/editors/fields"
 import { parseTokens } from "../../src/core/parse"
 import { resolveAliases, validate } from "../../src/core"
 import type { Modes } from "../../src/shared/protocol"
@@ -33,6 +34,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  vi.useRealTimers()
   vi.clearAllMocks()
 })
 
@@ -66,6 +68,7 @@ function init(d: unknown = doc, extra: Record<string, unknown> = {}) {
     settings,
     scope: [],
     columnWidths: {},
+    wrote: 0,
     ...extra,
   })
 }
@@ -213,6 +216,359 @@ describe("App keys", () => {
   })
 })
 
+describe("#192 a deprecation reason is written", () => {
+  const file = (reason?: string | true) => {
+    const old = { $type: "number", $value: 1, $deprecated: reason }
+    return {
+      size: {
+        $deprecated: reason,
+        sm: old,
+        md: { $type: "number", $value: 2 },
+      },
+    }
+  }
+  const box = () =>
+    screen.getByPlaceholderText<HTMLInputElement>(/^Reason or replacement/)
+  const show = (path: string[], reason: string | true = "Old.") => {
+    render(<App />)
+    init(file(reason), { selected: path })
+    act(() => box().focus())
+  }
+  const text = (value: string) => fireEvent.change(box(), { target: { value } })
+  const pause = () => act(() => vi.advanceTimersByTime(COMMIT_DELAY_MS))
+  const written = () => posts("setDeprecated").map(m => m.deprecated)
+  /** The host's next update: the file has `reason`, read after `writes` of
+   *  the panel's writes, all of them unless a test says. */
+  const answer = (reason?: string | true, writes = written().length) =>
+    init(file(reason), { wrote: writes })
+  /** Picks `key` as the replacement; the write carries `reason` with it. */
+  const pick = (key: string, reason: string) => {
+    fireEvent.change(screen.getByRole("combobox", { name: "Replacement" }), {
+      target: { value: key },
+    })
+    expect(posts("setDeprecated").at(-1)).toMatchObject({
+      deprecated: reason,
+      replacement: key,
+    })
+  }
+  beforeEach(() => void vi.useFakeTimers())
+
+  it.each([
+    ["token", ["size", "sm"]],
+    ["group", ["size"]],
+  ])("when Escape closes a %s's panel right after typing", (_, path) => {
+    show(path)
+    text("Newer.")
+    fireEvent.keyDown(box(), { key: "Escape" })
+    expect(panel()).toBeNull()
+    expect(posts("setDeprecated")).toEqual([
+      expect.objectContaining({ path, deprecated: "Newer." }),
+    ])
+  })
+
+  it("on Enter and once typing pauses, and cleared leaves the token deprecated", () => {
+    show(["size", "sm"])
+    text("Newer.")
+    fireEvent.keyDown(box(), { key: "Enter" })
+    expect(written()).toEqual(["Newer."])
+    act(() => box().focus())
+    text("")
+    pause()
+    expect(written()).toEqual(["Newer.", true])
+  })
+
+  it("only when it changed, spaces around it aside", () => {
+    show(["size", "sm"])
+    act(() => box().blur())
+    act(() => box().focus())
+    text("Old. ")
+    pause()
+    expect(written()).toEqual([])
+    // Taken back before the file has it.
+    text("Old. x")
+    pause()
+    text("Old.")
+    pause()
+    expect(written()).toEqual(["Old. x", "Old."])
+  })
+
+  it("with a replacement picked after two pauses that wrote nothing (#218)", () => {
+    show(["size", "sm"])
+    for (const spaced of ["Old. ", "Old.  "]) {
+      text(spaced)
+      pause()
+    }
+    act(() => box().blur())
+    expect(written()).toEqual([])
+    fireEvent.change(screen.getByRole("combobox", { name: "Replacement" }), {
+      target: { value: "size.md" },
+    })
+    expect(box().value).toBe("Old; use {size.md} instead")
+    text(`${box().value} now`)
+    pause()
+    expect(written().at(-1)).toBe("Old; use {size.md} instead now")
+  })
+
+  it("with the replacement picked before the file has it", () => {
+    show(["size", "sm"])
+    text("Newer.")
+    act(() => box().blur())
+    pick("size.md", "Newer.")
+  })
+
+  it("and what is being typed stays, until an undo puts another in its place", () => {
+    show(["size", "sm"])
+    text("Newer")
+    pause()
+    text("Newer, too")
+    answer("Newer")
+    expect(box().value).toBe("Newer, too")
+    pause()
+    answer("Newer, too")
+    answer("Old.")
+    expect(box().value).toBe("Old.")
+    expect(written()).toEqual(["Newer", "Newer, too"])
+  })
+
+  it("and the box keeps focus while two writes are in flight", () => {
+    show(["size", "sm"])
+    text("A")
+    pause()
+    text("AB")
+    pause()
+    const typing = box()
+    answer("A", 1)
+    expect(box()).toBe(typing)
+    expect(document.activeElement).toBe(typing)
+    expect(typing.value).toBe("AB")
+    answer("AB")
+    expect(box()).toBe(typing)
+    expect(written()).toEqual(["A", "AB"])
+  })
+
+  it("and a change from elsewhere while one is pending shows, unwritten over", () => {
+    show(["size", "sm"])
+    text("Newer")
+    answer("X")
+    expect(box().value).toBe("X")
+    pause()
+    expect(written()).toEqual([])
+  })
+
+  describe("#203 the deprecation reason box follows the file", () => {
+    it.each([
+      ["token", ["size", "sm"]],
+      ["group", ["size"]],
+    ])("when a %s's deprecation goes while a reason is typed", (_, path) => {
+      show(path, true)
+      text("Newer")
+      answer()
+      pause()
+      expect(written()).toEqual([])
+    })
+
+    it("when a reason is typed, then unticked and ticked again", () => {
+      show(["size", "sm"], true)
+      const tick = () =>
+        fireEvent.click(screen.getByLabelText("Mark as deprecated"))
+      text("Newer")
+      act(() => box().blur())
+      tick()
+      answer()
+      tick()
+      answer(true)
+      expect(box().value).toBe("")
+      expect(written()).toEqual(["Newer", undefined, true])
+    })
+
+    it.each([
+      ["two writes", ["Old. x", "Old."]],
+      ["the same reason written twice", ["Old. y", "Old. x", "Old. y"]],
+    ])("when it answers %s at once, then an undo", (_, typed) => {
+      show(["size", "sm"])
+      for (const reason of typed) {
+        text(reason)
+        pause()
+      }
+      answer(typed.at(-1))
+      answer("Old. x")
+      expect(box().value).toBe("Old. x")
+    })
+  })
+
+  describe("and is still in the box when the panel comes back (#217)", () => {
+    const open = (path: string[]) =>
+      message({ type: "scope", path: [], select: path })
+    /** Types a reason on `path` and opens another token before the update. */
+    const typeAndLeave = (path: string[]) => {
+      show(path)
+      text("Newer.")
+      open(["size", "md"])
+      expect(panelName()).toBe("md")
+      expect(written()).toEqual(["Newer."])
+    }
+
+    it.each([
+      ["token", ["size", "sm"]],
+      ["group", ["size"]],
+    ])("to a %s before the update", (_, path) => {
+      typeAndLeave(path)
+      open(path)
+      expect(box().value).toBe("Newer.")
+      const typing = box()
+      answer("Newer.")
+      expect(box()).toBe(typing)
+      expect(written()).toEqual(["Newer."])
+    })
+
+    it("and a replacement picked then is added to it", () => {
+      typeAndLeave(["size", "sm"])
+      open(["size", "sm"])
+      pick("size.md", "Newer.")
+      // The pick is kept the same way.
+      open(["size", "md"])
+      open(["size", "sm"])
+      expect(box().value).toBe("Newer; use {size.md} instead")
+    })
+
+    it("and so is one picked with no reason", () => {
+      show(["size", "sm"], true)
+      pick("size.md", "")
+      open(["size", "md"])
+      open(["size", "sm"])
+      expect(box().value).toBe("use {size.md} instead")
+      text("use {size.md} instead. Soon.")
+      pause()
+      expect(written().at(-1)).toBe("use {size.md} instead. Soon.")
+    })
+
+    it.each([
+      ["before", "Old."],
+      ["after", "Other."],
+    ])("unless an update %s that has another reason", (when, reason) => {
+      typeAndLeave(["size", "sm"])
+      if (when === "before") answer(reason)
+      open(["size", "sm"])
+      if (when === "after") answer(reason)
+      expect(box().value).toBe(reason)
+    })
+  })
+
+  it.each([
+    ["Old.", "size.md", "Old; use {size.md} instead"],
+    ["use {size.md} instead", "", true],
+  ] as const)(
+    "and text typed right after a replacement is picked stays (#206): %s, %s",
+    (was, picked, now) => {
+      show(["size", "sm"], was)
+      fireEvent.change(screen.getByRole("combobox", { name: "Replacement" }), {
+        target: { value: picked },
+      })
+      const typing = box()
+      const typed = `${typing.value} More`.trim()
+      expect(typed).toBe(`${now === true ? "" : now} More`.trim())
+      text(typed)
+      answer(now)
+      expect(box()).toBe(typing)
+      expect(document.activeElement).toBe(typing)
+      pause()
+      expect(written()).toEqual([was, typed])
+    },
+  )
+
+  describe("and a reason the file never kept (#207)", () => {
+    it("is gone from the box at the next update", () => {
+      show(["size", "sm"])
+      text("Newer")
+      pause()
+      answer("Old.")
+      expect(box().value).toBe("Old.")
+      text("Newer")
+      pause()
+      expect(written()).toEqual(["Newer", "Newer"])
+    })
+
+    it("is not what a replacement picked next is added to", () => {
+      show(["size", "sm"])
+      text("Newer")
+      pause()
+      answer("Old.")
+      fireEvent.change(screen.getByRole("combobox", { name: "Replacement" }), {
+        target: { value: "size.md" },
+      })
+      expect(posts("setDeprecated").at(-1)).toMatchObject({
+        deprecated: "Old.",
+        replacement: "size.md",
+      })
+    })
+
+    it("does not take the one written after it out of the box", () => {
+      show(["size", "sm"])
+      text("Newer")
+      pause()
+      text("Newest")
+      pause()
+      const typing = box()
+      answer("Old.", 1)
+      expect(box()).toBe(typing)
+      expect(typing.value).toBe("Newest")
+      answer("Newest")
+      expect(box()).toBe(typing)
+      expect(document.activeElement).toBe(typing)
+    })
+
+    it("is told from one still on its way, which stays with its draft", () => {
+      show(["size", "sm"])
+      text("Newer")
+      pause()
+      text("Newer, too")
+      const typing = box()
+      answer("Old.", 0)
+      expect(box()).toBe(typing)
+      expect(typing.value).toBe("Newer, too")
+      // The edit is in the file a moment before the host counts it.
+      answer("Newer", 0)
+      expect(box()).toBe(typing)
+      answer("Newer")
+      expect(box()).toBe(typing)
+      pause()
+      expect(written()).toEqual(["Newer", "Newer, too"])
+    })
+  })
+
+  it("and the box stays while a reason written twice is answered one write at a time", () => {
+    show(["size", "sm"])
+    for (const reason of ["Old. y", "Old. x", "Old. y"]) {
+      text(reason)
+      pause()
+    }
+    const typing = box()
+    text("Old. y, too")
+    answer("Old. y", 1)
+    answer("Old. x", 2)
+    answer("Old. y", 3)
+    expect(box()).toBe(typing)
+    expect(document.activeElement).toBe(typing)
+    expect(typing.value).toBe("Old. y, too")
+    pause()
+    expect(written().at(-1)).toBe("Old. y, too")
+  })
+})
+
+describe("App, an edit VS Code refuses", () => {
+  it("shows the file's description again in the token panel", () => {
+    render(<App />)
+    init(doc, { selected: ["color", "a"] })
+    const field = screen.getByPlaceholderText(
+      "Optional $description",
+    ) as HTMLInputElement
+    type(field, "Body text")
+    expect(posts("setDescription")).toHaveLength(1)
+    init(doc, { type: "update" })
+    expect(field.value).toBe("")
+  })
+})
+
 describe("App table edits", () => {
   it("posts a value and a description typed into a row", () => {
     render(<App />)
@@ -293,7 +649,7 @@ describe("App group panel", () => {
       { type: "moveNode", path, direction: "down" },
     ])
     expect(posts("setDeprecated")).toEqual([
-      { type: "setDeprecated", path, deprecated: true },
+      { type: "setDeprecated", path, deprecated: true, write: 1 },
     ])
     expect(posts("setType")).toEqual([
       {
@@ -345,7 +701,7 @@ describe("App token panel", () => {
       { type: "moveNode", path, direction: "up" },
     ])
     expect(posts("setDeprecated")).toEqual([
-      { type: "setDeprecated", path, deprecated: true, replacement: undefined },
+      { type: "setDeprecated", path, deprecated: true, write: 1 },
     ])
     expect(posts("setType")).toEqual([
       {
@@ -365,6 +721,184 @@ describe("App token panel", () => {
     init(doc, { selected: ["color", "a"] })
     fireEvent.click(screen.getByRole("button", { name: "Close" }))
     expect(panel()).toBeNull()
+  })
+})
+
+describe("an edit still on its way to the file (#224)", () => {
+  const px = (value: number) => ({ value, unit: "px" })
+  const file = (over: Record<string, unknown> = {}) => ({
+    size: {
+      $description: "Old",
+      sm: { $type: "number", $value: 8, $description: "Old", ...over },
+      md: { $type: "number", $value: 8 },
+    },
+    drop: {
+      $type: "shadow",
+      $value: {
+        color: black,
+        offsetX: px(0),
+        offsetY: px(0),
+        blur: px(0),
+        spread: px(0),
+      },
+    },
+    link: { $type: "number", $value: "{size.md}" },
+  })
+  const SM = ["size", "sm"]
+  const description = () =>
+    screen.getByPlaceholderText<HTMLInputElement>("Optional $description")
+  const number = (nth = 0) =>
+    document.querySelectorAll<HTMLInputElement>(
+      "aside.panel input[type=number]",
+    )[nth]
+  const ticked = () =>
+    screen.getByLabelText<HTMLInputElement>("Mark as deprecated")
+  const pause = () => act(() => vi.advanceTimersByTime(COMMIT_DELAY_MS))
+  const text = (input: HTMLInputElement, value: string) => {
+    act(() => input.focus())
+    fireEvent.change(input, { target: { value } })
+    pause()
+  }
+  const show = (path: string[], d = file()) => {
+    vi.useFakeTimers()
+    render(<App />)
+    init(d, { selected: path, edited: 0 })
+  }
+  const open = (path: string[]) =>
+    message({ type: "scope", path: [], select: path })
+  /** Opens another token, then `path` again. */
+  const leaveAndReturn = (path: string[]) => {
+    open(["size", "md"])
+    expect(panelName()).toBe("md")
+    open(path)
+  }
+
+  it.each([
+    ["token", SM],
+    ["group", ["size"]],
+  ])("a %s's description typed back to the old one is written", (_, path) => {
+    show(path)
+    text(description(), "New")
+    text(description(), "Old")
+    expect(posts("setDescription").map(m => m.description)).toEqual([
+      "New",
+      "Old",
+    ])
+    init(file(), { edited: 2 })
+    expect(description().value).toBe("Old")
+  })
+
+  it("a number typed back to the old one is written, after an update without it", () => {
+    show(SM)
+    text(number(), "85")
+    init(file(), { edited: 0 })
+    text(number(), "8")
+    expect(posts("setValue").map(m => m.value)).toEqual([85, 8])
+  })
+
+  it.each([
+    ["token", SM],
+    ["group", ["size"]],
+  ])("a %s's description shows on coming back", (_, path) => {
+    show(path)
+    text(description(), "New")
+    leaveAndReturn(path)
+    expect(description().value).toBe("New")
+    // The file never got it.
+    init(file(), { edited: 1 })
+    expect(description().value).toBe("Old")
+  })
+
+  it("a value shows on coming back, and the next edit builds on it", () => {
+    show(["drop"])
+    text(number(2), "12")
+    leaveAndReturn(["drop"])
+    expect(number(2).value).toBe("12")
+    text(number(0), "7")
+    expect(posts("setValue").at(-1)!.value).toMatchObject({
+      offsetX: px(7),
+      blur: px(12),
+    })
+  })
+
+  it("a reference picked, or unlinked, shows on coming back", () => {
+    show(SM)
+    fireEvent.click(screen.getByRole("button", { name: "Link to token" }))
+    fireEvent.keyDown(
+      screen.getByPlaceholderText("Search tokens to reference…"),
+      { key: "Enter" },
+    )
+    expect(posts("setValue").at(-1)!.value).toBe("{size.md}")
+    leaveAndReturn(SM)
+    expect(screen.getByTitle("Pick a different token").textContent).toBe(
+      "size.md",
+    )
+    // What it resolves to is not known yet.
+    const unlink = () =>
+      screen.getByRole<HTMLButtonElement>("button", {
+        name: "Unlink from token",
+      })
+    expect(unlink().disabled).toBe(true)
+    open(["link"])
+    fireEvent.click(unlink())
+    leaveAndReturn(["link"])
+    expect(number().value).toBe("8")
+  })
+
+  it("a reference in part of a value unlinks to its own value on coming back", () => {
+    const drop = {
+      color: "{ink.red}",
+      offsetX: "{size.md}",
+      offsetY: px(0),
+      blur: px(0),
+      spread: px(0),
+    }
+    const ink = (hex: string) => ({ $type: "color", $value: hex })
+    show(["drop"], {
+      ...file(),
+      drop: { $type: "shadow", $value: [drop] },
+      ink: { red: ink("#ff0000"), blue: ink("#0000ff") },
+    } as never)
+    fireEvent.change(document.querySelector("aside.panel textarea")!, {
+      target: { value: JSON.stringify([{ ...drop, color: "{ink.blue}" }]) },
+    })
+    fireEvent.click(screen.getByText("Save value"))
+    leaveAndReturn(["drop"])
+    const [color, offsetX] = screen.getAllByRole<HTMLButtonElement>("button", {
+      name: "Unlink from token",
+    })
+    // What blue is comes with the update; what was not edited is known.
+    expect(color.disabled).toBe(true)
+    fireEvent.click(offsetX)
+    expect(posts("setValue").at(-1)!.value).toMatchObject({
+      color: "{ink.blue}",
+      offsetX: 8,
+    })
+  })
+
+  it.each([
+    ["ticking", undefined, true],
+    ["unticking", "Old.", false],
+  ])("%s the deprecation shows on coming back", (_, was, now) => {
+    show(SM, file({ $deprecated: was }))
+    fireEvent.click(ticked())
+    leaveAndReturn(SM)
+    expect(ticked().checked).toBe(now)
+    // The file never got it.
+    init(file({ $deprecated: was }), { wrote: 1 })
+    expect(ticked().checked).toBe(!now)
+  })
+
+  it.each([
+    ["description", description, "New", "Old"],
+    ["value", number, "85", "8"],
+  ])("a refused %s goes when its box is left", (_, box, typed, was) => {
+    show(SM)
+    text(box(), typed)
+    init(file(), { edited: 1 })
+    expect(box().value).toBe(typed)
+    act(() => box().blur())
+    expect(box().value).toBe(was)
   })
 })
 

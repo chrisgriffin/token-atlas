@@ -5,6 +5,7 @@
  * pinned is the edit each makes, the uses it counts and what it says.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type * as vscode from "vscode"
 
 vi.mock("vscode", () => import("./vscode-stub"))
 
@@ -265,6 +266,50 @@ describe("Deprecate Token…", () => {
     stub.prompts.inputAnswer = "Old."
     expect(await run("deprecateToken", row(PATH, ["color", "old"]))).toBe(false)
     expect(colors.doc.getText()).toBe(TOKENS)
+  })
+
+  describe("with a reason that names its replacement", () => {
+    /** Deprecates color.ink for `reason`, `pick` choosing in the replacement list. */
+    const deprecateInk = async (
+      reason: string,
+      pick: (items: vscode.QuickPickItem[]) => unknown,
+    ) => {
+      const { colors } = openAll()
+      stub.prompts.inputAnswer = reason
+      vi.spyOn(stub.window, "showQuickPick").mockImplementation(async items =>
+        pick(items as vscode.QuickPickItem[]),
+      )
+      expect(await run("deprecateToken", row(PATH, ["color", "ink"]))).toBe(
+        true,
+      )
+      return JSON.parse(colors.doc.getText()).color.ink.$deprecated
+    }
+
+    // VS Code opens a list on its first item, so that is what Enter picks.
+    it.each([
+      "use {color.plain} instead; see {color.single}",
+      "use {color.typo} instead; see {color.single}",
+    ])(
+      "Enter on the untouched replacement list keeps the reason as typed: %s (#214)",
+      async reason => {
+        expect(await deprecateInk(reason, items => items[0])).toBe(reason)
+      },
+    )
+
+    it("lists that token once, and No replacement takes out every reference (#214)", async () => {
+      let labels: string[] = []
+      expect(
+        await deprecateInk(
+          "use {color.plain} instead; see {color.single}",
+          items => {
+            labels = items.map(i => i.label)
+            return items.find(i => i.label === "No replacement")
+          },
+        ),
+      ).toBe("see color.single")
+      expect(labels.slice(0, 2)).toEqual(["color.plain", "No replacement"])
+      expect(labels.filter(l => l === "color.plain")).toHaveLength(1)
+    })
   })
 
   it("takes the reason and replacement as arguments without asking", async () => {

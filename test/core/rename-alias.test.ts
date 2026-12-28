@@ -236,4 +236,17 @@ describe("per-file brand renames", () => {
     expect(JSON.parse(next).old.$deprecated).toBe("use {color.brand}")
     expect(JSON.parse(next).chip.$value).toBe("{color.primary}")
   })
+
+  // In a replacement string, `$$` and `$&` are patterns.
+  it.each(["a$$b", "a$&b"])(
+    "writes %s, the new name as typed, in a deprecation reason (#212)",
+    name => {
+      const text = `{ "old": { "$value": 1, "$deprecated": "use {n} instead" } }`
+      expect(
+        applyEdits(text, computeReplacementRenameEdits(text, "n", name)),
+      ).toBe(
+        `{ "old": { "$value": 1, "$deprecated": "use {${name}} instead" } }`,
+      )
+    },
+  )
 })

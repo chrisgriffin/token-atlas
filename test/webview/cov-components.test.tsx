@@ -107,6 +107,7 @@ const groupHandlers = () => ({
   onDelete: vi.fn(),
   onMove: vi.fn(),
   onClose: vi.fn(),
+  wrote: 0,
   onChangeDeprecated: vi.fn(),
   onChangeType: vi.fn(),
 })
@@ -165,6 +166,7 @@ const detailHandlers = () => ({
   onDelete: vi.fn(),
   onMove: vi.fn(),
   onClose: vi.fn(),
+  wrote: 0,
   onChangeDeprecated: vi.fn(),
   onChangeType: vi.fn(),
 })

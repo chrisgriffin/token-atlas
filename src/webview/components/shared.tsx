@@ -12,10 +12,13 @@ import {
 import {
   COMPOSITE_TYPES,
   PRIMITIVE_TYPES,
+  type TokenNode,
   type TokenType,
   type ValidationIssue,
 } from "../../core/types"
+import { deprecatedValue } from "../../core/serialize"
 import { replacementKey } from "../../core/validate"
+import { TextInput } from "../editors/fields"
 
 interface HeaderProps {
   name: string
@@ -219,22 +222,118 @@ export function Section({
   )
 }
 
+type Deprecatable = Pick<TokenNode, "deprecated">
+
+/** The reason `node` is deprecated for, "" when it gives none, and undefined
+ *  when it is not deprecated. */
+const reasonOf = ({ deprecated }: Deprecatable) =>
+  deprecated === undefined || deprecated === false
+    ? undefined
+    : typeof deprecated === "string"
+      ? deprecated
+      : ""
+
+/** A write of the panel's that the file has not answered yet. */
+export interface Sent<T> {
+  write: number
+  to: T
+}
+
+/** The writes still on their way to a token or group, oldest first. */
+export interface Waiting {
+  value: Sent<unknown>[]
+  description: Sent<string>[]
+  /** A deprecation's reason, undefined when it was taken off. */
+  reason: Sent<string | undefined>[]
+}
+
+/** The last edit of one of `node`'s fields that the file has not answered: what
+ *  the field shows and the next edit builds on. `edited` is how many the host
+ *  was done with when it read `node`, and `waiting` are those already on their
+ *  way when the panel opens, from an earlier visit. */
+export function useSent<T>(
+  node: object,
+  edited = Infinity,
+  waiting: Sent<T>[] = [],
+) {
+  const [sent, setSent] = useState(waiting)
+  const [answered, setAnswered] = useState(node)
+  if (answered !== node) {
+    setAnswered(node)
+    setSent(sent.filter(s => s.write > edited))
+  }
+  const send = (to: T, write: number) => setSent(s => [...s, { write, to }])
+  return [sent.at(-1), send] as const
+}
+
+/** The reason the file has once a deprecation is written. */
+export function reasonWritten(
+  deprecated: true | string,
+  replacement?: string,
+): string {
+  const value = deprecatedValue(
+    deprecated === true ? "" : deprecated,
+    replacement,
+  )
+  return value === true ? "" : value
+}
+
 /** `$deprecated` editor: a checkbox, and an optional reason once checked.
  *  DTCG allows `true` or a string explaining what to use instead. Given
  *  `replacements`, a token can also name the one its uses should move to: the
  *  reason's first `{reference}` (ADR-003), which the host writes. */
 export function DeprecatedField({
-  value,
+  node,
+  wrote,
+  waiting = [],
   onChange,
   replacements,
 }: {
-  value: boolean | string | undefined
-  onChange: (next: boolean | string | undefined, replacement?: string) => void
+  /** The token or group, a new object each time the file is read. */
+  node: Deprecatable
+  /** The last write the host was done with when it read `node`. */
+  wrote: number
+  /** The writes already on their way when this opens, from an earlier visit. */
+  waiting?: Waiting["reason"]
+  /** Writes the deprecation; returns the write's number. */
+  onChange: (next: boolean | string | undefined, replacement?: string) => number
   /** Dotted paths of the tokens that may replace this one. */
   replacements?: string[]
 }) {
-  const on = value !== undefined && value !== false
-  const reason = typeof value === "string" ? value : ""
+  const stored = reasonOf(node)
+  // Every reason written that the file has not answered yet, oldest first. While
+  // there is one, the box keeps it: it is about to be what the file has. With
+  // none left the file should hold the last one written, or what it held before.
+  // Anything else is a change from elsewhere, such as an undo: it draws a new
+  // box, and the old box's unwritten draft is dropped, not written over it.
+  const [sent, setSent] = useState(waiting)
+  const [answered, setAnswered] = useState(node)
+  const [box, setBox] = useState(0)
+  const shown = useRef(box)
+  if (answered !== node) {
+    setAnswered(node)
+    const left = sent.filter(s => s.write > wrote)
+    const last = sent[sent.length - left.length - 1]
+    const expected = last ? last.to : reasonOf(answered)
+    setSent(left)
+    if (!left.length && stored !== expected) setBox(box + 1)
+  }
+  shown.current = box
+  const now = sent.length ? sent.at(-1)!.to : stored
+  const on = now !== undefined
+  const reason = now ?? ""
+  const send = (to: string | undefined, write: number) =>
+    setSent(s => [...s, { write, to }])
+  const write = (text: string, from: number) => {
+    const next = text.trim()
+    if (from !== shown.current || next === reason) return false
+    send(next, onChange(next || true))
+  }
+  // The host puts the replacement in the reason. The box has that text at
+  // once, so what is typed next builds on it.
+  const replace = (key: string) => {
+    send(reasonWritten(reason, key), onChange(reason, key))
+  }
   const current = replacementKey(reason) ?? ""
   const options =
     current && replacements && !replacements.includes(current)
@@ -253,16 +352,20 @@ export function DeprecatedField({
         <input
           type="checkbox"
           checked={on}
-          onChange={e => onChange(e.target.checked ? true : undefined)}
+          onChange={e =>
+            e.target.checked
+              ? send("", onChange(true))
+              : send(undefined, onChange(undefined))
+          }
         />
         <span>Mark as deprecated</span>
       </label>
       {on && (
-        <input
-          key={reason}
-          defaultValue={reason}
+        <TextInput
+          key={box}
+          value={reason}
           placeholder="Reason or replacement, e.g. use {color.brand.primary}"
-          onBlur={e => onChange(e.target.value.trim() || true)}
+          onCommit={text => write(text, box)}
         />
       )}
       {on && options && (
@@ -271,7 +374,7 @@ export function DeprecatedField({
           title="The token its uses should move to, written as the reason's first {reference}"
           value={current}
           style={{ marginTop: 6 }}
-          onChange={e => onChange(reason, e.target.value)}
+          onChange={e => replace(e.target.value)}
         >
           <option value="">No replacement</option>
           {options.map(key => (

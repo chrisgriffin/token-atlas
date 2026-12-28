@@ -16,7 +16,7 @@ function wf(name: string): string {
   return readFileSync(join(WORKFLOWS, file), "utf8")
 }
 
-/** The stub's single job block, comments stripped. */
+/** The stub's jobs, comments stripped. */
 function job(name: string): string {
   return wf(name)
     .split(/\njobs:\n/)[1]
@@ -42,10 +42,16 @@ describe("stub permissions — a called workflow cannot elevate past its caller"
     expect(job("create-github-release")).toMatch(/^ {6}contents: write$/m)
   })
 
-  it("#87 create-github-release grants id-token: write so the Marketplace and Open VSX publish by trusted publishing, and nothing more", () => {
+  it("#87 create-github-release's publish job grants id-token: write so both registries publish by trusted publishing", () => {
     expect(job("create-github-release")).toMatch(
-      /^ {4}permissions:\n {6}contents: write\n {6}id-token: write\n {4}uses:/m,
+      /^ {2}publish:\n(?: {4}.*\n)* {4}permissions:\n {6}contents: read\n {6}id-token: write\n {4}steps:/m,
     )
+  })
+
+  it("#196 the job that builds the extension cannot request that sign-in", () => {
+    const text = job("create-github-release")
+    expect(text).toMatch(/^ {4}permissions:\n {6}contents: write\n {4}uses:/m)
+    expect(text.match(/id-token/g)).toHaveLength(1)
   })
 
   it("build-check grants contents + the packages read its callee requires", () => {
@@ -109,8 +115,9 @@ describe("every stub calls the public workflows repo at develop, by named secret
     it(`${file} passes secrets by name, never inherit`, () => {
       const text = job(file)
       expect(text).not.toContain("secrets: inherit")
+      // To a reusable workflow, or to an action's input.
       expect(text).toMatch(
-        /^ {4}secrets:\n {6}[A-Z_]+: \$\{\{ secrets\.[A-Z_]+ \}\}$/m,
+        /^(?: {4}secrets:\n {6}[A-Z_]+| {8}with:\n(?: {10}.*\n)* {10}[a-z-]+): \$\{\{ secrets\.[A-Z_]+ \}\}$/m,
       )
     })
   }

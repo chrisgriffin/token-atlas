@@ -122,6 +122,7 @@ export {
   aliasCompletionContext,
   describeValue,
   expectedTypeAt,
+  takesReference,
   type AliasContext,
 } from "./aliases"
 export { fuzzyMatches } from "./symbols"

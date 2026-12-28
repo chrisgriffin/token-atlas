@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 vi.mock("vscode", () => import("./vscode-stub"))
 
 import * as stub from "./vscode-stub"
+import { indexTokens } from "../../src/core/resolve"
 import { setDeletePrompt } from "../../src/host/deprecate"
 import { TokenEditorProvider } from "../../src/host/tokenEditorProvider"
 import {
@@ -359,6 +360,184 @@ describe("edit intents", () => {
       deprecated: undefined,
     })
     expect(json(doc).color.ink).not.toHaveProperty("$deprecated")
+  })
+
+  it("tells the panel of a reason the file never kept (#207)", async () => {
+    const { send, doc, posted } = await openEditor()
+    const reason = (write: number) =>
+      send({
+        type: "setDeprecated",
+        path: ["color", "ink"],
+        deprecated: "Newer",
+        write,
+      })
+    const updates = () =>
+      posted
+        .filter(m => m.type === "update")
+        .map(m => [indexTokens(m.model).get("color.ink")?.deprecated, m.wrote])
+    await send({ type: "ready" })
+    // Undone before the one update that covers both edits.
+    await reason(1)
+    expect(json(doc).color.ink.$deprecated).toBe("Newer")
+    const undo = new stub.WorkspaceEdit()
+    undo.replace(
+      doc.uri,
+      new stub.Range(doc.positionAt(0), doc.positionAt(doc.getText().length)),
+      TOKENS,
+    )
+    await stub.workspace.applyEdit(undo)
+    await vi.waitFor(() => expect(updates()).toEqual([[undefined, 1]]))
+    // Refused, as VS Code does an edit made on a stale version.
+    stub.applyEditRefuses.value = true
+    await reason(2)
+    stub.emit("onDidChangeConfiguration", { affectsConfiguration: () => true })
+    await vi.waitFor(() => expect(updates()).toContainEqual([undefined, 2]))
+    // A page that loads again counts from the start.
+    await send({ type: "ready" })
+    expect(posted.at(-1)).toMatchObject({ type: "init", wrote: 0 })
+  })
+
+  describe("tells the panel of a reason it could not write (#216)", () => {
+    const open = async () => {
+      const editor = await openEditor()
+      await editor.send({ type: "ready" })
+      return {
+        write: () =>
+          editor.send({
+            type: "setDeprecated",
+            path: ["color", "ink"],
+            deprecated: "Newer",
+            write: 1,
+          }),
+        /** The reason and the write count of the first update. */
+        update: () => {
+          const m = editor.posted.find(m => m.type === "update")
+          return (
+            m && [indexTokens(m.model).get("color.ink")?.deprecated, m.wrote]
+          )
+        },
+      }
+    }
+
+    it("with an update of its own when VS Code refuses the edit", async () => {
+      const { write, update } = await open()
+      stub.applyEditRefuses.value = true
+      await write()
+      expect(update()).toEqual([undefined, 1])
+    })
+
+    it("in the next update when the edit fails", async () => {
+      const { write, update } = await open()
+      vi.spyOn(stub.workspace, "applyEdit").mockRejectedValueOnce(
+        new Error("failed"),
+      )
+      await write()
+      stub.emit("onDidChangeConfiguration", {
+        affectsConfiguration: () => true,
+      })
+      await vi.waitFor(() => expect(update()).toEqual([undefined, 1]))
+    })
+  })
+
+  it("counts the values and descriptions it is done with, landed or not (#224)", async () => {
+    const { send, posted } = await openEditor()
+    const path = ["color", "ink"]
+    const counts = () =>
+      posted.flatMap(m => ("edited" in m ? [[m.type, m.edited]] : []))
+    await send({ type: "ready" })
+    await send({ type: "setValue", path, value: "#111111" })
+    stub.applyEditRefuses.value = true
+    await send({ type: "setDescription", path, description: "Body text" })
+    await send({ type: "setDeprecated", path, deprecated: true, write: 1 })
+    await send({ type: "ready" })
+    expect(counts()).toEqual([
+      ["init", 0],
+      ["update", 2],
+      ["update", 2],
+      ["init", 0],
+    ])
+  })
+
+  describe("an edit VS Code does not make (#223)", () => {
+    const INK = { path: ["color", "ink"] }
+    const setValue = { type: "setValue", ...INK, value: "#111111" } as const
+    const setDescription = {
+      type: "setDescription",
+      ...INK,
+      description: "Body text",
+    } as const
+    const setDeprecated = {
+      type: "setDeprecated",
+      ...INK,
+      deprecated: true,
+      write: 1,
+    } as const
+    const types = (posted: HostToWebview[]) => posted.map(m => m.type)
+    afterEach(() => void vi.restoreAllMocks())
+
+    it.each([setValue, setDescription])(
+      "sends the panel an update when $type is refused",
+      async msg => {
+        const { send, posted, doc } = await openEditor()
+        await send({ type: "ready" })
+        stub.applyEditRefuses.value = true
+        await send(msg)
+        expect(types(posted)).toEqual(["init", "update"])
+        expect(doc.getText()).toBe(TOKENS)
+      },
+    )
+
+    it.each<WebviewToHost>([
+      setValue,
+      setDescription,
+      setDeprecated,
+      { type: "renameNode", ...INK, newName: "text" },
+      { type: "deprecateNodes", paths: [INK.path] },
+    ])("keeps the editor and says why when $type fails", async msg => {
+      stub.settings.global.deprecationWorkflow = true
+      stub.prompts.inputAnswer = ""
+      stub.prompts.pickAnswer = { label: "No replacement", key: "" }
+      const { send, posted } = await openEditor()
+      await send({ type: "ready" })
+      vi.spyOn(stub.workspace, "applyEdit").mockRejectedValueOnce(
+        new Error("failed"),
+      )
+      await send(msg)
+      expect(types(posted)).toEqual(["init", "update"])
+      expect(stub.shown).toEqual(["Error: failed"])
+    })
+
+    describe("leaves an inherited token whole when its copy is refused", () => {
+      const COPY = JSON.stringify({
+        base: { x: { $value: 1, $extensions: { mode: { dark: 2 } } } },
+        copy: { $extends: "{base}" },
+      })
+      const X = { path: ["copy", "x"] }
+      it.each(
+        [
+          { ...setValue, ...X, value: 5 },
+          { ...setDescription, ...X },
+          { ...setDeprecated, ...X },
+          { type: "setType", ...X, tokenType: "number" } as const,
+          { type: "setModeValue", ...X, context: "dark", value: 3 } as const,
+        ].flatMap(msg => [
+          { type: msg.type, nth: 1, msg },
+          { type: msg.type, nth: 2, msg },
+        ]),
+      )("$type, edit $nth", async ({ msg, nth }) => {
+        const { send, doc } = await openEditor("/ws/copy.tokens.json", COPY)
+        const apply = stub.workspace.applyEdit.bind(stub.workspace)
+        let n = 0
+        vi.spyOn(stub.workspace, "applyEdit").mockImplementation(
+          async edit => ++n !== nth && apply(edit),
+        )
+        await send(msg)
+        // Nothing, or the whole token: never one with no value or no modes.
+        expect(json(doc).copy.x).toEqual(
+          nth === 1 ? undefined : json(doc).base.x,
+        )
+      })
+    })
   })
 
   it("addToken and addGroup add under the parent", async () => {

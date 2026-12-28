@@ -12,6 +12,13 @@ Design choices already made for the visual editor (`src/webview/`). Keep them wh
 - **A click anywhere in an editable cell starts the edit.** The text alone is too small a target.
 - **The dropdown arrow in a value cell sits right after the content**, not at the cell's far edge.
 
+How it is built:
+
+- **A pinned heading needs a fixed header height.** Chrome sticks a table cell within the whole table, not within its `<tbody>`, so a group's heading does not leave with its group. Every heading sticks at the header's height instead (`top: 28px`), and each later one covers the one before.
+- **The table uses `border-collapse: separate`.** A pinned cell then draws the divider as its own border. Under `collapse`, that border stays behind with the rows, and a group's first row is half a pixel shorter than the rest.
+- **A click on a cell's empty space goes through `editCellAt`** (`Table.tsx`), which focuses the cell's `.cell[tabindex]` unless the click hit a control. A control counts only inside the clicked `<td>`: `.table-wrap` around every cell has `tabIndex={0}`, so an unbounded `closest("[tabindex]")` matches every click and nothing is ever edited.
+- **Only a cell that holds an alias chip is a flex row** (`.cell:has(> .chip)` in `styles.ts`), so in a narrow mode column the chip shortens inside its own pill. Without it the cell cuts the chip off whole, because `text-overflow` treats an inline-block as one piece. The other cells stay blocks, because bare text in a flex row gets no ellipsis. It is a `:has` rule rather than a class in the markup so that one rule covers editable and read-only cells.
+
 ## Changing several rows
 
 - **Each row has a checkbox**, because a click in the row's cells starts an edit. Cmd or Ctrl-click and Shift-click pick a row from anywhere on it, and those never start one.
@@ -35,6 +42,10 @@ Design choices already made for the visual editor (`src/webview/`). Keep them wh
 
 ## The detail panel
 
+**Its text and number fields write as you type**, once typing pauses, and closing the panel with Escape writes what is left. Escape discards only an unfinished rename, and raw JSON waits for its _Save value_.
+
+**An edit shows in the panel before the file has it**, also when the panel goes to another token and comes back. Only a reference just picked or unlinked waits for the file, while the panel stays on its token. When the edit is refused, the field goes back to what the file has, or does so once you leave it if you are in it.
+
 The header is still open to a better design. Until it gets one:
 
 - **Its actions look like buttons, never bare icons.** Without a button's shape they read as loose icons.
@@ -52,12 +63,25 @@ The header is still open to a better design. Until it gets one:
 - **A mode built from several files writes to its last one.** Editing `darkHighContrast` adds an override there and never changes the `dark` file under it.
 - **The component tier has no modes.** A resolver gives mode columns only to a file that is the last whole file of one of its contexts. A file only a set lists gets none from it.
 - **Tokens Studio `$themes` get no mode columns.** They are sets inside one file, not a file per mode.
+- **A file whose own tokens hold `$extensions.mode` values gets the switch and the columns too.** An edit writes that mode's entry in the same file. When a resolver also lists the file as a mode, the resolver's modes show instead.
+- **A resolver's modes also switch from the status bar**, or with **Token Atlas: Choose Active Token Files** (`src/host/activeSet.ts`). Modes inside the tokens switch only in the editor.
 
 ## Resizing
 
 - **A canceled drag goes back to the width it started from and saves nothing**, for columns and for the panel. The width shown is the width saved.
+- **Both resizers end the drag on `pointercancel` and `lostpointercapture`**, and a new one must too. A drag that ends only on `pointerup` keeps resizing as the pointer moves after an interruption.
+
+## Prompts
+
+The boxes that ask for a name or a reason are VS Code's `showInputBox`, which limits what they can show (checked in VS Code 1.142):
+
+- **The line under the field is VS Code's.** It adds "(Press 'Enter' to confirm or 'Escape' to cancel)" to a `prompt`, and that cannot be turned off. With no `prompt` it shows a default sentence of its own.
+- **Only a validation message replaces that line**, and an info one is drawn on a blue highlight. Both take a plain string, so a key name cannot be set in monospace.
+- **A box that needs explaining has a `prompt`, with VS Code's words after it, and a short placeholder.** What matters goes in the `prompt`, because the placeholder disappears once typing starts. A screen reader's label for the box is the placeholder and the title, not the `prompt`.
+- **Settle new wording from a screenshot of the real box**, since VS Code adds words of its own.
 
 ## Recorded elsewhere
 
 - Editing a token a group inherits: [design.md § 4.3](./design.md#43-aliases--references).
+- Deprecation, inlay hints, lint and rename in code: [design.md § 11](./design.md#11-language-features-and-checks).
 - The setting behind one mode or side by side: `tokenAtlas.modeView` in the [README](../README.md#settings).

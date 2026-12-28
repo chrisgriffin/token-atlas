@@ -8,19 +8,28 @@ import {
   Problems,
   Section,
   TypeSelect,
+  useSent,
+  type Waiting,
 } from "./shared"
 
 interface GroupDetailProps {
   group: GroupNode
   issues?: ValidationIssue[]
-  onChangeDescription: (description: string) => void
+  /** Writes the description; returns the write's number. */
+  onChangeDescription: (description: string) => number
   onRename: (newName: string) => void
   onDelete: () => void
   onMove: (direction: "up" | "down") => void
   onClose: () => void
   /** Opens a group from the header's breadcrumb. */
   onOpenPath?: (path: string[]) => void
-  onChangeDeprecated: (deprecated: boolean | string | undefined) => void
+  /** The last deprecation write `group` answers. */
+  wrote: number
+  /** How many edits of a value or description `group` answers. */
+  edited?: number
+  /** The writes still on their way to `group`. */
+  waiting?: Waiting
+  onChangeDeprecated: (deprecated: boolean | string | undefined) => number
   onChangeType: (type: TokenType | undefined, starterValue?: unknown) => void
 }
 
@@ -38,10 +47,18 @@ export function GroupDetail({
   onMove,
   onClose,
   onOpenPath,
+  wrote,
+  edited,
+  waiting,
   onChangeDeprecated,
   onChangeType,
 }: GroupDetailProps) {
   const tokens = countTokens(group)
+  const [description, sendDescription] = useSent(
+    group,
+    edited,
+    waiting?.description,
+  )
   return (
     <div style={{ padding: "14px 20px 24px" }}>
       <NodeHeader
@@ -86,13 +103,18 @@ export function GroupDetail({
       <Section label="Description">
         <TextInput
           key={group.path.join(".")}
-          value={group.description ?? ""}
+          value={description?.to ?? group.description ?? ""}
           placeholder="Optional $description"
-          onCommit={onChangeDescription}
+          onCommit={text => sendDescription(text, onChangeDescription(text))}
         />
       </Section>
 
-      <DeprecatedField value={group.deprecated} onChange={onChangeDeprecated} />
+      <DeprecatedField
+        node={group}
+        wrote={wrote}
+        waiting={waiting?.reason}
+        onChange={onChangeDeprecated}
+      />
     </div>
   )
 }
