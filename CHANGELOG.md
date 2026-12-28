@@ -2,6 +2,42 @@
 
 All notable changes to Token Atlas are documented here.
 
+## [1.2.2](https://github.com/chrisgriffin/token-atlas/compare/v1.2.1...v1.2.2) (2026-12-27)
+
+### Bug Fixes
+
+* **completion:** know an alias's type when a mode writes its value ([#202](https://github.com/chrisgriffin/token-atlas/issues/202)) ([dacec8e](https://github.com/chrisgriffin/token-atlas/commit/dacec8ee7b6ff93f046b245f355e680f8fd4e333))
+* **completion:** offer no curly reference inside a $ref ([#200](https://github.com/chrisgriffin/token-atlas/issues/200)) ([704dda4](https://github.com/chrisgriffin/token-atlas/commit/704dda49b4802833b14003b6e67f32750def4fe6))
+* **completion:** offer no reference where a value cannot hold one ([#202](https://github.com/chrisgriffin/token-atlas/issues/202)) ([a6cca97](https://github.com/chrisgriffin/token-atlas/commit/a6cca97a817c7fb8fb009f61e4a44ad1bfd8e2e7))
+* **deprecation:** keep the typed reason on an untouched replacement list ([#214](https://github.com/chrisgriffin/token-atlas/issues/214)) ([1ed9f96](https://github.com/chrisgriffin/token-atlas/commit/1ed9f9661d6e1f830326de3190102dfd7cc62fba))
+* **deprecation:** remove and write a replacement exactly as picked ([#210](https://github.com/chrisgriffin/token-atlas/issues/210)) ([111e902](https://github.com/chrisgriffin/token-atlas/commit/111e902029b39c7387a3dcfafdd9f4a3abcd8495))
+* **editor:** count no hex edit of a color no hex can show ([#222](https://github.com/chrisgriffin/token-atlas/issues/222)) ([0297bc6](https://github.com/chrisgriffin/token-atlas/commit/0297bc64954a79e6c3905120b598882b2c184b6d))
+* **editor:** count no pause that leaves a field's value as it was ([#222](https://github.com/chrisgriffin/token-atlas/issues/222)) ([a2e26a0](https://github.com/chrisgriffin/token-atlas/commit/a2e26a06288d3142a04d9f37072a092033081815))
+* **editor:** count only real writes as waiting for an answer ([#218](https://github.com/chrisgriffin/token-atlas/issues/218)) ([c1b8460](https://github.com/chrisgriffin/token-atlas/commit/c1b8460bb7b79b44263be2d1e48199b83c025063))
+* **editor:** drop a reason that was undone before the panel updated ([#207](https://github.com/chrisgriffin/token-atlas/issues/207)) ([f21e38e](https://github.com/chrisgriffin/token-atlas/commit/f21e38e79659c6babd619aa55545596717a6de0f))
+* **editor:** keep a reason on its way when the panel leaves its token ([#217](https://github.com/chrisgriffin/token-atlas/issues/217)) ([ac25a59](https://github.com/chrisgriffin/token-atlas/commit/ac25a59063a71767a1ed73f326349bf2f5c6b42a))
+* **editor:** keep a replacement picked with no reason on its way ([#217](https://github.com/chrisgriffin/token-atlas/issues/217)) ([4e5546d](https://github.com/chrisgriffin/token-atlas/commit/4e5546d38874eeeb9eff67f8148a094782386102))
+* **editor:** keep a write that is still on its way in the reason box ([#207](https://github.com/chrisgriffin/token-atlas/issues/207)) ([5273352](https://github.com/chrisgriffin/token-atlas/commit/52733528e246b794b0a974386fd6cc6568e3f539))
+* **editor:** keep an edit on its way to the file in the panel ([#224](https://github.com/chrisgriffin/token-atlas/issues/224)) ([e2e5fbd](https://github.com/chrisgriffin/token-atlas/commit/e2e5fbdc97ac78beca597dae927229a1c7e80554))
+* **editor:** keep text taken back after a write ([#218](https://github.com/chrisgriffin/token-atlas/issues/218)) ([fc2d814](https://github.com/chrisgriffin/token-atlas/commit/fc2d8143484e6955de81955e3498105ece329aba))
+* **editor:** keep text typed right after a replacement is picked ([#206](https://github.com/chrisgriffin/token-atlas/issues/206)) ([550a7c2](https://github.com/chrisgriffin/token-atlas/commit/550a7c216e4d0a690266d10fc0778d5d79d91bc8))
+* **editor:** keep the deprecation reason box in step with the file ([#203](https://github.com/chrisgriffin/token-atlas/issues/203)) ([bd99de8](https://github.com/chrisgriffin/token-atlas/commit/bd99de8d9efa00d4807ce089f3424afe06bb8fe4))
+* **editor:** let the last reason stored answer every write before it ([#203](https://github.com/chrisgriffin/token-atlas/issues/203)) ([cdbe213](https://github.com/chrisgriffin/token-atlas/commit/cdbe213f9af5bda6e0f877a70930df77a715821a))
+* **editor:** put a field's draft back on each model the host sends ([#223](https://github.com/chrisgriffin/token-atlas/issues/223)) ([53ad167](https://github.com/chrisgriffin/token-atlas/commit/53ad167db25106ef940789834bc4b8e95b2c04a8))
+* **editor:** put a paused commit's refused draft back when typing ends ([#223](https://github.com/chrisgriffin/token-atlas/issues/223)) ([91aad1a](https://github.com/chrisgriffin/token-atlas/commit/91aad1a66acc6e5957461d37e5213f687e36d57c))
+* **editor:** stay in step with an edit VS Code does not make ([#223](https://github.com/chrisgriffin/token-atlas/issues/223)) ([a135bad](https://github.com/chrisgriffin/token-atlas/commit/a135bad3666b935d0ac959123a79cc1591c44742))
+* **editor:** tell the panel of a reason VS Code refused ([#216](https://github.com/chrisgriffin/token-atlas/issues/216)) ([116d34d](https://github.com/chrisgriffin/token-atlas/commit/116d34d73cdb90a195d2cf4eb18d71204ba58ec8))
+* **editor:** unlink part of an edited value to its own value ([#224](https://github.com/chrisgriffin/token-atlas/issues/224)) ([b70d1a9](https://github.com/chrisgriffin/token-atlas/commit/b70d1a91459e5969b63e8ef62aeae365a243377a))
+* keep the reason box through in-flight echoes and drop a stale draft ([d6a95da](https://github.com/chrisgriffin/token-atlas/commit/d6a95da1332a880f7d431d481812c4d34013e805))
+* **release:** guard the publish by the release job alone, and say what can still sign in ([#196](https://github.com/chrisgriffin/token-atlas/issues/196)) ([c7f4893](https://github.com/chrisgriffin/token-atlas/commit/c7f489328175434543d9675b623c6e4a34228aca))
+* **release:** publish from this repo's own job, so the Marketplace accepts the sign-in ([#196](https://github.com/chrisgriffin/token-atlas/issues/196)) ([0e78ad9](https://github.com/chrisgriffin/token-atlas/commit/0e78ad9b5d929ab9f5cba6d150b5e6769cda6ee6))
+* **rename:** write the new name in a deprecation reason as typed ([#212](https://github.com/chrisgriffin/token-atlas/issues/212)) ([9af02ee](https://github.com/chrisgriffin/token-atlas/commit/9af02eee65092060f656adf030f081b74582a4a6))
+* write a deprecation reason typed in the panel when Escape closes it ([efb371b](https://github.com/chrisgriffin/token-atlas/commit/efb371bae3f365b672e6db088a76e74112b6aac6))
+
+### Documentation
+
+* write down the decisions behind the editor and language features ([c23762b](https://github.com/chrisgriffin/token-atlas/commit/c23762b5c479517a6571776b15b8ee42c77ec24a))
+
 ## [1.2.1](https://github.com/chrisgriffin/token-atlas/compare/v1.2.0...v1.2.1) (2026-12-26)
 
 ### Bug Fixes
