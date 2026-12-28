@@ -82,25 +82,58 @@ export function registerActiveSet(context: vscode.ExtensionContext): void {
   statusBar.command = "tokenAtlas.chooseActiveSet"
   statusBar.name = "Token Atlas token set"
 
-  const store = async (
+  /** The active resolution's label. Not read back from workspace state, which
+   *  has a new one before it is saved. */
+  let activeLabel = context.workspaceState.get<string>(LABEL_KEY)
+
+  /** What workspace state holds for a set, by key. */
+  const entriesOf = (
+    entries: string[],
+    inOrder: boolean,
+    label?: string,
+    chosen?: ResolutionArg,
+  ): Array<[string, unknown]> => [
+    [STORAGE_KEY, entries.length ? entries : undefined],
+    [ORDERED_KEY, inOrder || undefined],
+    [LABEL_KEY, (inOrder && label) || undefined],
+    [RESOLUTION_KEY, chosen],
+  ]
+  const write = async ([key, value]: [string, unknown]) =>
+    context.workspaceState.update(key, value)
+
+  /** Runs changes to the set one at a time: a save takes a moment, and what
+   *  comes next, such as a rename, must find the set it leaves. */
+  let last: Promise<unknown> = Promise.resolve()
+  const inTurn = (change: () => Promise<void>): Promise<void> => {
+    const done = last.then(change)
+    last = done.catch(() => {})
+    return done
+  }
+
+  /** Makes a choice the active set once it is saved. One that cannot be puts
+   *  back what was stored, as VS Code holds the new values even then. */
+  const store = (
     entries: string[],
     inOrder = false,
     label?: string,
     chosen?: ResolutionArg,
-  ) => {
-    setActiveSet(entries, inOrder, chosen)
-    await context.workspaceState.update(
-      STORAGE_KEY,
-      entries.length ? entries : undefined,
-    )
-    await context.workspaceState.update(ORDERED_KEY, inOrder || undefined)
-    await context.workspaceState.update(
-      LABEL_KEY,
-      (inOrder && label) || undefined,
-    )
-    await context.workspaceState.update(RESOLUTION_KEY, chosen)
-    await refresh()
-  }
+  ) =>
+    inTurn(async () => {
+      const next = entriesOf(entries, inOrder, label, chosen)
+      const was = next.map(([key]): [string, unknown] => [
+        key,
+        context.workspaceState.get(key),
+      ])
+      try {
+        await Promise.all(next.map(write))
+      } catch (err) {
+        await Promise.allSettled(was.map(write))
+        throw err
+      }
+      activeLabel = label
+      setActiveSet(entries, inOrder, chosen)
+      await refresh()
+    })
 
   /** Make one resolution of `doc` active. */
   const storeResolution = (doc: ResolverDoc, input: Record<string, string>) => {
@@ -128,7 +161,7 @@ export function registerActiveSet(context: vscode.ExtensionContext): void {
     const chosen = files.filter(f => isActive(f.uri))
     // A resolution or theme the set matches exactly is what the author would call it.
     const themeName = activeSetOrdered()
-      ? context.workspaceState.get<string>(LABEL_KEY)
+      ? activeLabel
       : themes.find(t => sameSet(t.entries, activeSet()))?.name
     const parts = chosen.flatMap(
       f => activeGroupsFor(f.uri) ?? [shortName(f.uri)],
@@ -276,35 +309,39 @@ export function registerActiveSet(context: vscode.ExtensionContext): void {
     // Files appearing, vanishing or being excluded changes what "all" covers.
     onDidInvalidateWorkspaceIndex(() => void refresh()),
     // A file renamed or moved keeps its place in the set, under its new name.
-    vscode.workspace.onDidRenameFiles(async ({ files }) => {
-      const move = (entry: string) => {
-        for (const { oldUri, newUri } of files) {
-          const from = oldUri.toString()
-          if (
-            entry === from ||
-            entry.startsWith(`${from}#`) ||
-            entry.startsWith(`${from}/`)
-          ) {
-            return newUri.toString() + entry.slice(from.length)
+    vscode.workspace.onDidRenameFiles(({ files }) =>
+      inTurn(async () => {
+        const move = (entry: string) => {
+          for (const { oldUri, newUri } of files) {
+            const from = oldUri.toString()
+            if (
+              entry === from ||
+              entry.startsWith(`${from}#`) ||
+              entry.startsWith(`${from}/`)
+            ) {
+              return newUri.toString() + entry.slice(from.length)
+            }
           }
+          return entry
         }
-        return entry
-      }
-      const entries = activeSet().map(move)
-      const chosen = activeResolution()
-      const resolver = chosen && move(chosen.resolver)
-      if (
-        entries.every((e, i) => e === activeSet()[i]) &&
-        resolver === chosen?.resolver
-      )
-        return
-      await store(
-        entries,
-        activeSetOrdered(),
-        context.workspaceState.get<string>(LABEL_KEY),
-        chosen && { ...chosen, resolver: resolver! },
-      )
-    }),
+        const entries = activeSet().map(move)
+        const chosen = activeResolution()
+        const resolver = chosen && move(chosen.resolver)
+        if (
+          entries.every((e, i) => e === activeSet()[i]) &&
+          resolver === chosen?.resolver
+        )
+          return
+        const inOrder = activeSetOrdered()
+        const moved = chosen && { ...chosen, resolver: resolver! }
+        // Saved or not, the files have their new names.
+        setActiveSet(entries, inOrder, moved)
+        await Promise.all(
+          entriesOf(entries, inOrder, activeLabel, moved).map(write),
+        )
+        await refresh()
+      }),
+    ),
   )
 
   void refresh()

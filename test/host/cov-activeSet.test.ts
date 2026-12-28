@@ -69,19 +69,29 @@ const flush = async () => {
 let state: Map<string, unknown>
 let subscriptions: Array<{ dispose(): unknown }>
 let updates: number
+/** Whether workspace state refuses to save a key. */
+let refuses: (key: string) => boolean
+/** What a save waits for. */
+let saving: Promise<void>
 
 /** Registers against `stored` workspace state; returns the status bar item. */
 async function register(stored: Record<string, unknown> = {}) {
   state = new Map(Object.entries(stored))
   updates = 0
+  refuses = () => false
+  saving = Promise.resolve()
   registerActiveSet({
     subscriptions,
     workspaceState: {
       get: (key: string) => state.get(key),
       update: async (key: string, value: unknown) => {
         updates++
+        const refused = refuses(key)
         if (value === undefined) state.delete(key)
         else state.set(key, value)
+        await saving
+        // As VS Code does: what it holds is new though the save failed.
+        if (refused) throw new Error("Unable to save.")
       },
     },
   } as never)
@@ -114,6 +124,10 @@ function answerPicks(...answers: Array<(items: Item[]) => unknown>) {
   )
   return asked
 }
+const renamed = (from: string, to: string) =>
+  stub.emit("onDidRenameFiles", {
+    files: [{ oldUri: stub.Uri.file(from), newUri: stub.Uri.file(to) }],
+  })
 const byLabel = (label: string) => (items: Item[]) =>
   items.find(i => i.label === label)
 const tooltip = (item: stub.StubStatusBarItem) =>
@@ -197,6 +211,103 @@ describe("chooseActiveSet with a list of files", () => {
     expect(activeSet()).toEqual([])
     expect(state.has("tokenAtlas.activeSet")).toBe(false)
     expect(item.text).toBe("$(symbol-color) All tokens")
+  })
+})
+
+describe("a choice that could not be saved (#239)", () => {
+  const R = "/ws/app.resolver.json"
+  const pick = (theme: string) => choose({ resolver: uri(R), input: { theme } })
+
+  it.each(["tokenAtlas.activeSet", "tokenAtlas.activeResolution"])(
+    "changes nothing when %s is refused",
+    async refused => {
+      stub.disk.set(A, ink("#000000"))
+      stub.disk.set(B, ink("#ffffff"))
+      stub.disk.set(
+        R,
+        resolver("App", { theme: { contexts: ["light", "dark"] } }),
+      )
+      const item = await register()
+      await pick("light")
+      const stored = Object.fromEntries(state)
+      const set = [...activeSet()]
+      let left = 1 // the save fails; putting back what was stored does not
+      refuses = key => key === refused && left-- > 0
+      await expect(pick("dark")).rejects.toThrow("Unable to save.")
+      invalidateWorkspaceIndex()
+      await flush()
+      expect(Object.fromEntries(state)).toEqual(stored)
+      expect(activeSet()).toEqual(set)
+      expect(activeResolution()).toEqual({
+        resolver: uri(R),
+        input: { theme: "light" },
+      })
+      expect(item.text).toBe("$(symbol-color) App — theme: light")
+    },
+  )
+})
+
+describe("a choice still being saved (#239)", () => {
+  /** Holds every save until it is called. */
+  const hold = () => {
+    let release = () => {}
+    saving = new Promise(r => (release = r))
+    return release
+  }
+  const start = (arg: unknown) =>
+    stub.commands.executeCommand("tokenAtlas.chooseActiveSet", arg)
+  const C = "/ws/brand-c.tokens.json"
+
+  beforeEach(() => {
+    for (const path of [A, B, C]) stub.disk.set(path, ink("#000000"))
+  })
+
+  it("follows a file renamed meanwhile", async () => {
+    await register({ "tokenAtlas.activeSet": [uri(A)] })
+    const release = hold()
+    const choice = start([uri(B)])
+    await flush()
+    renamed(B, "/ws/new.json")
+    await flush()
+    expect(activeSet()).toEqual([uri(A)])
+    release()
+    await choice
+    await flush()
+    expect(activeSet()).toEqual([uri("/ws/new.json")])
+    expect(state.get("tokenAtlas.activeSet")).toEqual([uri("/ws/new.json")])
+  })
+
+  it("is not named in the status bar yet", async () => {
+    const R = "/ws/app.resolver.json"
+    const theme = { contexts: ["light", "dark"] }
+    stub.disk.set(R, resolver("App", { theme }))
+    const item = await register()
+    await choose({ resolver: uri(R), input: { theme: "light" } })
+    const release = hold()
+    const choice = start({ resolver: uri(R), input: { theme: "dark" } })
+    await flush()
+    invalidateWorkspaceIndex()
+    await flush()
+    expect(item.text).toBe("$(symbol-color) App — theme: light")
+    release()
+    await choice
+    expect(item.text).toBe("$(symbol-color) App — theme: dark")
+  })
+
+  it("keeps the next choice when it cannot be saved", async () => {
+    await register({ "tokenAtlas.activeSet": [uri(A)] })
+    const release = hold()
+    refuses = key => key === "tokenAtlas.activeSet"
+    const first = start([uri(B)])
+    const refused = expect(first).rejects.toThrow("Unable to save.")
+    await flush()
+    refuses = () => false
+    const second = start([uri(C)])
+    release()
+    await refused
+    await second
+    expect(activeSet()).toEqual([uri(C)])
+    expect(state.get("tokenAtlas.activeSet")).toEqual([uri(C)])
   })
 })
 
@@ -425,11 +536,6 @@ describe("resolver documents", () => {
 })
 
 describe("a file renamed or moved", () => {
-  const renamed = (from: string, to: string) =>
-    stub.emit("onDidRenameFiles", {
-      files: [{ oldUri: stub.Uri.file(from), newUri: stub.Uri.file(to) }],
-    })
-
   beforeEach(() => {
     stub.disk.set(A, ink("#000000"))
     stub.disk.set(B, ink("#ffffff"))
@@ -462,6 +568,20 @@ describe("a file renamed or moved", () => {
     renamed("/ws/other.json", "/ws/else.json")
     await flush()
     expect(updates).toBe(before)
+  })
+
+  it("follows a renamed file though the new name could not be saved (#239)", async () => {
+    await register({ "tokenAtlas.activeSet": [uri(A)] })
+    refuses = () => true
+    const moved = vi.fn()
+    process.once("unhandledRejection", moved)
+    renamed(A, "/ws/moved.tokens.json")
+    await flush()
+    process.off("unhandledRejection", moved)
+    expect(activeSet()).toEqual([uri("/ws/moved.tokens.json")])
+    expect(state.get("tokenAtlas.activeSet")).toEqual([
+      uri("/ws/moved.tokens.json"),
+    ])
   })
 
   it("follows a renamed resolver", async () => {
