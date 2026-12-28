@@ -253,7 +253,7 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
 
     // The panel's last `setDeprecated` write done with (`State.wrote`).
     let wrote = 0
-    // How many edits of a value or description are done with (`State.edited`).
+    // How many edits of a value, description or type are done with (`State.edited`).
     let edited = 0
     const pushModel = async (type: "init" | "update") => {
       try {
@@ -329,18 +329,18 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
       else TokenEditorProvider.receivers.delete(key)
     })
 
-    /** Makes an edit to the node at `path` for a field that shows it before the
-     *  file has it. Refused, or with nothing to change, it may be followed by
-     *  no update, so it gets one of its own. */
+    /** Makes an edit to the node at `path`, or to several with none, for a panel
+     *  that shows it before the file has it. Refused, or with nothing to
+     *  change, it may be followed by no update, so it gets one of its own. */
     const writeField = async (
-      path: string[],
+      path: string[] | undefined,
       edits: () => Edit[],
       done: () => void,
     ) => {
       let written = false
       try {
         written =
-          (await this.materialize(document, path)) &&
+          (!path || (await this.materialize(document, path))) &&
           (await this.applyEdits(document, edits()))
       } finally {
         done()
@@ -381,10 +381,10 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
           )
           break
         case "setType":
-          if (!(await this.materialize(document, msg.path))) break
-          await this.applyEdits(
-            document,
-            combineEdits(document.getText(), typeSteps(msg)),
+          await writeField(
+            msg.path,
+            () => combineEdits(document.getText(), typeSteps(msg)),
+            () => edited++,
           )
           break
         case "setDeprecated":
@@ -435,12 +435,19 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
           )
             post({ type: "deleted", path: msg.path })
           break
-        case "setTypes": {
-          const text = document.getText()
-          const steps = inFile(text, msg.changes).flatMap(typeSteps)
-          await this.applyEdits(document, combineEdits(text, steps))
+        case "setTypes":
+          await writeField(
+            undefined,
+            () => {
+              const text = document.getText()
+              return combineEdits(
+                text,
+                inFile(text, msg.changes).flatMap(typeSteps),
+              )
+            },
+            () => edited++,
+          )
           break
-        }
         case "deprecateNodes":
           await orRefused(() => deprecateAll(document, msg.paths))
           break

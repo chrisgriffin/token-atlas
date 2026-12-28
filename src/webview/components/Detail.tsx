@@ -38,7 +38,7 @@ interface DetailProps {
   onOpenPath?: (path: string[]) => void
   /** The last deprecation write `token` answers. */
   wrote: number
-  /** How many edits of a value or description `token` answers. */
+  /** How many edits of a value, description or type `token` answers. */
   edited?: number
   /** The writes still on their way to `token`. */
   waiting?: Waiting
@@ -85,6 +85,21 @@ export function Detail({
   // What a reference on its way resolves to comes with the update.
   const reference = sent ? aliasTarget(sent.to) : token.reference
   const isAlias = sent ? reference !== undefined : token.isAlias
+  // Taken off, a type leaves the one a group gives, which comes with the update.
+  const newType = waiting?.type.at(-1)
+  const ownType = newType
+    ? newType.to
+    : token.typeIsInherited
+      ? undefined
+      : token.type
+  const type = newType?.to ?? token.type
+  // The token once every edit lands, a reference just picked included.
+  const newValue = waiting?.value.at(-1)
+  const latest = {
+    ...token,
+    ...(newType && { type: newType.to }),
+    ...(newValue && { value: newValue.to, isAlias: isRef(newValue.to) }),
+  }
   const [description, sendDescription] = useSent(
     token,
     edited,
@@ -106,7 +121,7 @@ export function Detail({
     return [...new Set(keys)].sort()
   }, [referenceCandidates, token])
 
-  const TypeEditor = isAlias ? undefined : getEditor(token.type)
+  const TypeEditor = isAlias ? undefined : getEditor(type)
   const resolvedType = token.resolvedType ?? token.type
   const resolvedText =
     token.resolvedValue === undefined
@@ -152,7 +167,7 @@ export function Detail({
       <AliasPicker
         tokens={referenceCandidates}
         currentPath={token.path}
-        currentType={token.type}
+        currentType={type}
         selectedRef={reference}
         autoFocus
         onPick={reference => {
@@ -176,10 +191,10 @@ export function Detail({
         }
         below={
           <TypeSelect
-            value={token.typeIsInherited ? undefined : token.type}
+            value={ownType}
             inherited={token.typeIsInherited ? token.type : typeViaReference}
             from={typeViaReference ? "reference" : "group"}
-            onChange={next => onChangeType(next, starterFor(token, next))}
+            onChange={next => onChangeType(next, starterFor(latest, next))}
           />
         }
         summary={resolvedText && <span className="mono">{resolvedText}</span>}

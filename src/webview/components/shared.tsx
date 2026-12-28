@@ -233,24 +233,30 @@ const reasonOf = ({ deprecated }: Deprecatable) =>
       ? deprecated
       : ""
 
-/** A write of the panel's that the file has not answered yet. */
+/** A write that the file has not answered yet. */
 export interface Sent<T> {
   write: number
   to: T
+  /** Not made in the panel's own field, so it shows there though the panel
+   *  was open already: an edit in the table, or a new type's first value. */
+  live?: boolean
 }
 
 /** The writes still on their way to a token or group, oldest first. */
 export interface Waiting {
   value: Sent<unknown>[]
   description: Sent<string>[]
+  /** A new `$type`, undefined when its own was taken out. */
+  type: Sent<TokenType | undefined>[]
   /** A deprecation's reason, undefined when it was taken off. */
   reason: Sent<string | undefined>[]
 }
 
 /** The last edit of one of `node`'s fields that the file has not answered: what
  *  the field shows and the next edit builds on. `edited` is how many the host
- *  was done with when it read `node`, and `waiting` are those already on their
- *  way when the panel opens, from an earlier visit. */
+ *  was done with when it read `node`, and `waiting` are all those still on their
+ *  way: the ones there when the panel opens are from an earlier visit, and a
+ *  later one counts when it is `live`. */
 export function useSent<T>(
   node: object,
   edited = Infinity,
@@ -263,7 +269,9 @@ export function useSent<T>(
     setSent(sent.filter(s => s.write > edited))
   }
   const send = (to: T, write: number) => setSent(s => [...s, { write, to }])
-  return [sent.at(-1), send] as const
+  const own = sent.at(-1)
+  const live = waiting.filter(s => s.live).at(-1)
+  return [live && live.write > (own?.write ?? 0) ? live : own, send] as const
 }
 
 /** The reason the file has once a deprecation is written. */

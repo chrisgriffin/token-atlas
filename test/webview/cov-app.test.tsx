@@ -795,6 +795,14 @@ describe("an edit still on its way to the file (#224)", () => {
     expect(panelName()).toBe("md")
     open(path)
   }
+  /** Links the token to the first one the reference search offers. */
+  const linkFirst = () => {
+    fireEvent.click(screen.getByRole("button", { name: "Link to token" }))
+    fireEvent.keyDown(
+      screen.getByPlaceholderText("Search tokens to reference…"),
+      { key: "Enter" },
+    )
+  }
 
   it.each([
     ["token", SM],
@@ -846,11 +854,7 @@ describe("an edit still on its way to the file (#224)", () => {
 
   it("a reference picked, or unlinked, shows on coming back", () => {
     show(SM)
-    fireEvent.click(screen.getByRole("button", { name: "Link to token" }))
-    fireEvent.keyDown(
-      screen.getByPlaceholderText("Search tokens to reference…"),
-      { key: "Enter" },
-    )
+    linkFirst()
     expect(posts("setValue").at(-1)!.value).toBe("{size.md}")
     leaveAndReturn(SM)
     expect(screen.getByTitle("Pick a different token").textContent).toBe(
@@ -922,6 +926,125 @@ describe("an edit still on its way to the file (#224)", () => {
     expect(box().value).toBe(typed)
     act(() => box().blur())
     expect(box().value).toBe(was)
+  })
+
+  describe("a table edit or a new type still on its way (#231)", () => {
+    const INK = ["ink"]
+    const FRESH = ["fresh"]
+    const all = {
+      ...file(),
+      ink: { $type: "color", $value: black },
+      // As + Token adds one: no type, and the bare 0.
+      fresh: { $value: 0 },
+    }
+    /** The row's cells that edit in place: name, value, description. */
+    const cell = (key: string, nth: number) =>
+      document.querySelectorAll<HTMLElement>(
+        `tr[data-key="${key}"] .cell[tabindex]`,
+      )[nth]
+    const hex = () =>
+      document.querySelector<HTMLInputElement>("aside.panel input.mono")!
+    const chosen = () => screen.getByLabelText<HTMLSelectElement>("Token type")
+    const choose = (value: string) =>
+      fireEvent.change(chosen(), { target: { value } })
+
+    it("shows a value edited in the table, and the next edit builds on it", () => {
+      show(INK, all as never)
+      editCell(cell("ink", 1), "#ff0000")
+      expect(hex().value).toBe("#ff0000")
+      text(number(3), "0.5")
+      expect(posts("setValue").at(-1)!.value).toMatchObject({
+        components: [1, 0, 0],
+        alpha: 0.5,
+      })
+      // And the panel's own edit is the newer of the two.
+      expect(number(3).value).toBe("0.5")
+    })
+
+    it("shows a value edited in the table over an older one of the panel's", () => {
+      show(INK, all as never)
+      text(number(0), "0.5")
+      act(() => number(0).blur())
+      editCell(cell("ink", 1), "#0000ff")
+      expect(number(0).value).toBe("0")
+      expect(hex().value).toBe("#0000ff")
+    })
+
+    it("shows a description edited in the table, until VS Code refuses it", () => {
+      show(SM)
+      editCell(cell("size.sm", 2), "New")
+      expect(description().value).toBe("New")
+      init(file(), { edited: 1 })
+      expect(description().value).toBe("Old")
+    })
+
+    it("waits for the file to show a reference typed in the table", () => {
+      show(SM)
+      editCell(cell("size.sm", 1), "{size.md}")
+      expect(posts("setValue").at(-1)!.value).toBe("{size.md}")
+      expect(number().value).toBe("8")
+    })
+
+    it.each([
+      ["token", SM, "number"],
+      ["group", ["size"], ""],
+    ])("shows a %s's new type, until VS Code refuses it", (_, path, was) => {
+      show(path)
+      choose("duration")
+      expect(chosen().value).toBe("duration")
+      leaveAndReturn(path)
+      expect(chosen().value).toBe("duration")
+      init(file(), { edited: 1 })
+      expect(chosen().value).toBe(was)
+    })
+
+    it("shows a type taken off, keeping the value's editor", () => {
+      show(SM)
+      choose("")
+      expect(chosen().value).toBe("")
+      expect(number().value).toBe("8")
+    })
+
+    it("shows a new type's starting value, and the next edit builds on it", () => {
+      show(FRESH, all as never)
+      choose("dimension")
+      expect(posts("setType").at(-1)!.starterValue).toEqual(px(16))
+      text(number(), "4")
+      expect(posts("setValue").at(-1)!.value).toEqual(px(4))
+      // Another type then starts from that value, as it would from the file's.
+      choose("number")
+      expect(posts("setType").at(-1)!.starterValue).toBeUndefined()
+    })
+
+    it("starts a new type with no value over a reference just picked", () => {
+      show(FRESH, all as never)
+      linkFirst()
+      expect(posts("setValue").at(-1)!.value).toMatch(/^\{.+\}$/)
+      choose("dimension")
+      expect(posts("setType").at(-1)!.starterValue).toBeUndefined()
+    })
+
+    it("starts a new type with a value once the old type is taken off", () => {
+      show(FRESH, { fresh: { $type: "number", $value: 0 } } as never)
+      choose("")
+      choose("dimension")
+      expect(posts("setType").at(-1)!.starterValue).toEqual(px(16))
+    })
+
+    it("shows a type picked for several rows", () => {
+      show(FRESH, all as never)
+      for (const key of ["ink", "fresh"])
+        fireEvent.click(
+          document.querySelector(`tr[data-key="${key}"] [role=checkbox]`)!,
+        )
+      fireEvent.click(screen.getByRole("button", { name: /type/i }))
+      fireEvent.click(screen.getByRole("menuitem", { name: "dimension" }))
+      expect(posts("setTypes")).toHaveLength(1)
+      expect(chosen().value).toBe("dimension")
+      expect(number().value).toBe("16")
+      init(all, { edited: 1 })
+      expect(chosen().value).toBe("")
+    })
   })
 })
 
