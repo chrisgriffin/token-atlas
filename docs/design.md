@@ -263,16 +263,16 @@ right.
 - `setValue { path, value }`
 - `setType { path, tokenType, starterValue? }` · `setDescription { path, description }` · `setDeprecated { path, deprecated, replacement?, write? }`
 - `addToken { parentPath, name }` · `addGroup { parentPath, name }`
-- `deleteNode { path }` · `renameNode { path, newName }`
+- `deleteNode { path }` · `renameNode { path, newName }` — a rename VS Code refuses gets an `update` of its own
 - `setTypes { changes[] }` · `deprecateNodes { paths[] }` · `deleteNodes { paths[] }` — a change to several rows at once, each one undo step; each of `changes` is what `setType` carries
 - `moveNode { path, direction }` — the detail panel's move up/down · `reorderNodes { parentPath, order[] }` — the full new order under `parentPath`, from a drag-and-drop
 - `openAsText` — hand the file back to the text editor
 - `openReference { reference }` — open a Referenced by entry in another file: a token file in the Token Editor on that token, a code file as text at the use
 - `setScope { path }` — the table's group scope changed in the webview
 - `setColumnWidths { widths }` — a table column was resized; the host saves the widths for every token file
-- `setMode { context }` — make this context of the file's resolver modifier the active resolution
+- `setMode { context }` — make this context of the file's resolver modifier the active resolution; a failure says why and gets an `update`
 - `setModeValue { context, path, value }` — write the value `path` has in `context`: `$value` in the context's own file, or the token's own entry under `$extensions.mode` when the modes are inside the tokens
-- `setModeView { view }` — the toolbar's one-mode / side-by-side toggle (`single` or `sideBySide`); saved as `tokenAtlas.modeView`
+- `setModeView { view }` — the toolbar's one-mode / side-by-side toggle (`single` or `sideBySide`); saved as `tokenAtlas.modeView`, and a failure to save says why and gets an `update`
 
 **Host → webview** — the host sends state.
 

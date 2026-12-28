@@ -583,7 +583,15 @@ describe("edit intents", () => {
     }
   })
 
-  it("renameNode renames and says so; a refused edit posts nothing", async () => {
+  it("an intent VS Code does not carry out: a refused rename gets an update (#228)", async () => {
+    const { send, posted } = await openEditor()
+    await send({ type: "ready" })
+    stub.applyEditRefuses.value = true
+    await send({ type: "renameNode", path: ["color", "ink"], newName: "text" })
+    expect(posted.map(m => m.type)).toEqual(["init", "update"])
+  })
+
+  it("renameNode renames and says so; a refused edit does not say so", async () => {
     const { send, doc, posted } = await openEditor()
     await send({ type: "renameNode", path: ["color", "paper"], newName: "bg" })
     expect(json(doc).color).toHaveProperty("bg")
@@ -1093,6 +1101,47 @@ describe("modes", () => {
     expect(posted).toContainEqual({
       type: "error",
       message: "Error: ENOENT /ws/dark.tokens.json",
+    })
+  })
+
+  describe("an intent VS Code does not carry out (#228)", () => {
+    const failing = async () => {
+      throw new Error("Unable to write into user settings.")
+    }
+    afterEach(() => void vi.restoreAllMocks())
+
+    it.each<[string, WebviewToHost, () => void]>([
+      [
+        "setMode",
+        { type: "setMode", context: "dark" },
+        () =>
+          stub.commands.registerCommand("tokenAtlas.chooseActiveSet", failing),
+      ],
+      [
+        "setModeView",
+        { type: "setModeView", view: "single" },
+        () => {
+          const { getConfiguration } = stub.workspace
+          vi.spyOn(stub.workspace, "getConfiguration").mockImplementation(
+            (...args) =>
+              Object.assign(getConfiguration(...args), {
+                inspect: () => undefined,
+                update: failing,
+              }),
+          )
+        },
+      ],
+    ])("%s says why and keeps the editor", async (_, msg, fail) => {
+      fail()
+      const { send, posted } = await openLight()
+      await send({ type: "ready" })
+      await send(msg)
+      expect(posted.map(m => m.type)).toEqual(["init", "update"])
+      expect(posted.at(-1)).toMatchObject({
+        modes: { active: "light" },
+        settings: { modeView: "sideBySide" },
+      })
+      expect(stub.shown).toEqual(["Error: Unable to write into user settings."])
     })
   })
 
