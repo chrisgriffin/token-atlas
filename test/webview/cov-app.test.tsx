@@ -989,6 +989,25 @@ describe("an edit still on its way to the file (#224)", () => {
       expect(posts("setType").at(-1)!.starterValue).toBeUndefined()
     })
 
+    it("starts a new type with no value over a reference just picked", () => {
+      show(FRESH, all as never)
+      fireEvent.click(screen.getByRole("button", { name: "Link to token" }))
+      fireEvent.keyDown(
+        screen.getByPlaceholderText("Search tokens to reference…"),
+        { key: "Enter" },
+      )
+      expect(posts("setValue").at(-1)!.value).toMatch(/^\{.+\}$/)
+      choose("dimension")
+      expect(posts("setType").at(-1)!.starterValue).toBeUndefined()
+    })
+
+    it("starts a new type with a value once the old type is taken off", () => {
+      show(FRESH, { fresh: { $type: "number", $value: 0 } } as never)
+      choose("")
+      choose("dimension")
+      expect(posts("setType").at(-1)!.starterValue).toEqual(px(16))
+    })
+
     it("shows a type picked for several rows", () => {
       show(FRESH, all as never)
       for (const key of ["ink", "fresh"])

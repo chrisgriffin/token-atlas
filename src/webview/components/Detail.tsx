@@ -93,6 +93,13 @@ export function Detail({
       ? undefined
       : token.type
   const type = newType?.to ?? token.type
+  // The token once every edit lands, a reference just picked included.
+  const newValue = waiting?.value.at(-1)
+  const latest = {
+    ...token,
+    ...(newType && { type: newType.to }),
+    ...(newValue && { value: newValue.to, isAlias: isRef(newValue.to) }),
+  }
   const [description, sendDescription] = useSent(
     token,
     edited,
@@ -187,12 +194,7 @@ export function Detail({
             value={ownType}
             inherited={token.typeIsInherited ? token.type : typeViaReference}
             from={typeViaReference ? "reference" : "group"}
-            onChange={next =>
-              onChangeType(
-                next,
-                starterFor({ ...token, type, value, isAlias }, next),
-              )
-            }
+            onChange={next => onChangeType(next, starterFor(latest, next))}
           />
         }
         summary={resolvedText && <span className="mono">{resolvedText}</span>}
