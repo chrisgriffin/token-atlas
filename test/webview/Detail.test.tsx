@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -7,6 +8,7 @@ import {
   within,
 } from "@testing-library/react"
 import { Detail } from "../../src/webview/components/Detail"
+import { COMMIT_DELAY_MS } from "../../src/webview/editors/fields"
 import type { TokenNode, TokenType } from "../../src/core/types"
 import { token } from "./fixtures"
 
@@ -298,6 +300,197 @@ describe("Detail value edits", () => {
       blur: { value: 12, unit: "px" },
       inset: true,
     })
+  })
+})
+
+describe("a field follows its value after two pauses that changed nothing (#222)", () => {
+  const red = { colorSpace: "srgb", components: [1, 0, 0], hex: "#ff0000" }
+  const blue = { colorSpace: "srgb", components: [0, 0, 1], alpha: 0.5 }
+  /** No hex can show it, so the box says #000000. */
+  const noHex = { ...red, alpha: "{half}" }
+  const px = (value: number) => ({ value, unit: "px" })
+  const ms = (value: number) => ({ value, unit: "ms" })
+  const border = (color: unknown) => ({ color, width: px(1), style: "solid" })
+  const shadow = (color: unknown) => ({
+    color,
+    offsetX: px(0),
+    offsetY: px(0),
+    blur: px(0),
+    spread: px(0),
+  })
+  const typography = (fontFamily: string) => ({
+    fontFamily,
+    fontSize: px(16),
+    fontWeight: 400,
+    letterSpacing: px(0),
+    lineHeight: 1,
+  })
+  const transition = (x1: number) => ({
+    duration: ms(0),
+    delay: ms(0),
+    timingFunction: [x1, 0, 1, 1],
+  })
+  const notColors = ["nope", "nope!"]
+  const sameColor = ["#FF0000", "#f00"]
+  const colors = ["#00ff00", "#00ffff"]
+  const sameFamily = ["Inter,", "Inter, "]
+  const pastOne = ["1.5", "2"]
+
+  // The field, its type, the value, which text or number box, what is typed,
+  // the value it changes to from elsewhere, and what the box then shows.
+  it.each<
+    [
+      string,
+      string,
+      unknown,
+      "textbox" | "spinbutton",
+      number,
+      string[],
+      unknown,
+      string,
+    ]
+  >([
+    ["hex", "color", red, "textbox", 0, notColors, blue, "#0000ff80"],
+    [
+      "hex, same color",
+      "color",
+      red,
+      "textbox",
+      0,
+      sameColor,
+      blue,
+      "#0000ff80",
+    ],
+    [
+      "channel",
+      "color",
+      red,
+      "spinbutton",
+      0,
+      ["1.00001", "1.00002"],
+      blue,
+      "0",
+    ],
+    ["alpha", "color", red, "spinbutton", 3, pastOne, blue, "0.5"],
+    [
+      "alpha, written",
+      "color",
+      { ...red, alpha: 1 },
+      "spinbutton",
+      3,
+      pastOne,
+      blue,
+      "0.5",
+    ],
+    ["hex, bad alpha", "color", noHex, "textbox", 0, colors, blue, "#0000ff80"],
+    [
+      "border hex, bad alpha",
+      "border",
+      border(noHex),
+      "textbox",
+      0,
+      colors,
+      border(blue),
+      "#0000ff80",
+    ],
+    [
+      "border hex",
+      "border",
+      border(red),
+      "textbox",
+      0,
+      notColors,
+      border(blue),
+      "#0000ff80",
+    ],
+    [
+      "shadow hex, same color",
+      "shadow",
+      shadow(red),
+      "textbox",
+      0,
+      sameColor,
+      shadow(blue),
+      "#0000ff80",
+    ],
+    [
+      "gradient hex",
+      "gradient",
+      [{ color: red, position: 0 }],
+      "textbox",
+      0,
+      notColors,
+      [{ color: blue, position: 0 }],
+      "#0000ff80",
+    ],
+    [
+      "font family",
+      "fontFamily",
+      "Inter",
+      "textbox",
+      0,
+      sameFamily,
+      "Lato",
+      "Lato",
+    ],
+    [
+      "typography font family",
+      "typography",
+      typography("Inter"),
+      "textbox",
+      0,
+      sameFamily,
+      typography("Lato"),
+      "Lato",
+    ],
+    [
+      "curve x1",
+      "cubicBezier",
+      [1, 0, 1, 1],
+      "spinbutton",
+      0,
+      pastOne,
+      [0.5, 0, 1, 1],
+      "0.5",
+    ],
+    [
+      "transition curve x1",
+      "transition",
+      transition(1),
+      "spinbutton",
+      2,
+      pastOne,
+      transition(0.5),
+      "0.5",
+    ],
+  ])("%s", (_, type, value, role, nth, typed, next, shown) => {
+    vi.useFakeTimers()
+    try {
+      const props = handlers()
+      const at = (v: unknown) => (
+        <Detail
+          token={token(["t"], v, { type: type as TokenType })}
+          allTokens={[]}
+          externalTokens={[]}
+          {...props}
+        />
+      )
+      const { rerender } = render(at(value))
+      // "Edit as JSON" is a textbox too, after the editor's own.
+      const box = () => screen.getAllByRole<HTMLInputElement>(role)[nth]
+      act(() => box().focus())
+      for (const text of typed) {
+        fireEvent.change(box(), { target: { value: text } })
+        act(() => vi.advanceTimersByTime(COMMIT_DELAY_MS))
+      }
+      act(() => box().blur())
+      // The file has what was written, if anything was, then another value.
+      rerender(at(props.onChangeValue.mock.lastCall?.[0] ?? value))
+      rerender(at(next))
+      expect(box().value).toBe(shown)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 
