@@ -11,6 +11,7 @@ import type {
   GroupNode,
   TokenDocumentModel,
   TokenNode,
+  TokenType,
   ValidationIssue,
   ValidationResult,
 } from "../core/types"
@@ -30,7 +31,7 @@ import { GroupDetail } from "./components/GroupDetail"
 import { Issues } from "./components/Issues"
 import { reasonWritten, type Sent, type Waiting } from "./components/shared"
 import { Braces, Close, ModeColumns, ModeSingle } from "./icons"
-import { listGroups } from "./lib/groups"
+import { findGroup, listGroups } from "./lib/groups"
 import { keep, NONE } from "./lib/picked"
 import { scopeOf, sectionsOf } from "./lib/sections"
 import { focusTable, useTableFocus } from "./lib/useTableFocus"
@@ -304,14 +305,17 @@ export function App() {
         : undefined
     return keepWaiting(path, "reason", write, reason)
   }
-  const here = (field: keyof Waiting) =>
-    waiting.filter(w => w.key === selectedKey && w.field === field)
-  const waitingHere = {
-    value: here("value"),
-    description: here("description"),
-    type: here("type"),
-    reason: here("reason"),
-  } as Waiting
+  const waitingFor = (key: string | null) => {
+    const of = (field: keyof Waiting) =>
+      waiting.filter(w => w.key === key && w.field === field)
+    return {
+      value: of("value"),
+      description: of("description"),
+      type: of("type"),
+      reason: of("reason"),
+    } as Waiting
+  }
+  const waitingHere = waitingFor(selectedKey)
 
   const open = (path: string[]) => {
     setSelectedPath(path)
@@ -341,7 +345,44 @@ export function App() {
     return <div style={{ padding: 16, opacity: 0.7 }}>Loading tokens…</div>
   }
 
-  // Below the early returns, so both act on a loaded model.
+  // Below the early returns, so these act on a loaded model.
+  /** The type the groups above `path` give, new ones and removals on their
+   *  way included unless `asRead`, which is the file's own. */
+  const givenType = (path: string[], asRead = false): TokenType | undefined => {
+    if (!path.length) return undefined
+    const above = path.slice(0, -1)
+    const sent = asRead ? undefined : waitingFor(above.join(".")).type.at(-1)
+    const own = sent ? sent.to : findGroup(model.root, above)?.type
+    return own ?? givenType(above, asRead)
+  }
+  /** `token` once the type and value on their way land, a reference just
+   *  picked included: what an edit made meanwhile builds on. */
+  const latest = (token: TokenNode): TokenNode => {
+    const sent = waitingFor(token.path.join("."))
+    const newType = sent.type.at(-1)
+    const newValue = sent.value.at(-1)
+    const own = newType
+      ? newType.to
+      : token.typeIsInherited
+        ? undefined
+        : token.type
+    // The model's type stands only where no group gave it ($extends filled
+    // it in): one a group gave goes with a removal on its way.
+    const fromExtends = !newType && !givenType(token.path, true)
+    const type =
+      own ?? givenType(token.path) ?? (fromExtends ? token.type : undefined)
+    return {
+      ...token,
+      type,
+      typeIsInherited: !own && !!type,
+      ...(newValue && {
+        value: newValue.to,
+        isAlias: isRef(newValue.to),
+        valueFromRef: undefined,
+      }),
+    }
+  }
+
   const addNode = (kind: "token" | "group") => {
     // Add inside a selected group, beside a selected token, else in the
     // group the table is scoped to, else at the root.
@@ -505,6 +546,7 @@ export function App() {
             scopePath={scopePath}
             selectedKey={selectedPath?.join(".") ?? null}
             issues={issuesByPath}
+            latest={latest}
             onSelect={setSelectedPath}
             onOpen={open}
             edits={{
@@ -614,6 +656,7 @@ export function App() {
               wrote={wrote}
               edited={edited}
               waiting={waitingHere}
+              latest={latest(selected)}
               onChangeDeprecated={(deprecated, replacement) =>
                 writeDeprecated(selected.path, deprecated, replacement)
               }
@@ -630,6 +673,7 @@ export function App() {
           tokens={pickedTokens}
           onChangeType={tokenType => {
             const changes = pickedTokens
+              .map(latest)
               .filter(
                 t => tokenType !== (t.typeIsInherited ? undefined : t.type),
               )

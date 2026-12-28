@@ -19,6 +19,7 @@ import { all, extend, NONE, toggle, type Picked } from "../lib/picked"
 import { scopeOf, sectionsOf } from "../lib/sections"
 import { rowWindow } from "../lib/rowWindow"
 import { useBand, useRowHeights } from "../lib/useBand"
+import { isRef } from "../editors/fields"
 import { InlineCell } from "./InlineCell"
 import { DeprecatedPill, InheritedPill } from "./shared"
 import { AliasPicker } from "./AliasPicker"
@@ -98,6 +99,8 @@ interface TableProps {
   selectedKey: string | null
   /** Validation issues keyed by dotted path. */
   issues: Map<string, ValidationIssue[]>
+  /** A row's token with the edits still on their way to the file. */
+  latest?: (token: TokenNode) => TokenNode
   onSelect: (path: string[]) => void
   onOpen: (path: string[]) => void
   edits: TableEdits
@@ -123,6 +126,8 @@ export interface TableModes extends Pick<Modes, "own" | "values" | "inline"> {
  *  no `setValue` is read-only. */
 interface Cell {
   token: TokenNode
+  /** The token an edit here builds on, with the edits still on their way. */
+  latest: TokenNode
   setValue?: (value: unknown) => void
   /** The mode this token writes no value for, so the cell shows its `$value`. */
   fallbackIn?: string
@@ -200,6 +205,7 @@ export function Table({
   scopePath,
   selectedKey,
   issues,
+  latest = token => token,
   onSelect,
   onOpen,
   edits,
@@ -708,12 +714,18 @@ export function Table({
                             if (c === modes.own)
                               return {
                                 token: node,
+                                latest: latest(node),
                                 setValue: v => edits.setValue(node.path, v),
                                 aliases,
                               }
                             const cell = modes.values[c]?.[key]
+                            const token = modeToken(node, cell)
                             return {
-                              token: modeToken(node, cell),
+                              token,
+                              // One that follows Value builds on Value's.
+                              latest: cell?.fallback
+                                ? latest(node)
+                                : { ...token, type: latest(node).type },
                               setValue:
                                 modes.inline || cell?.file
                                   ? v => modes.setValue(c, node.path, v)
@@ -725,6 +737,7 @@ export function Table({
                         : [
                             {
                               token: node,
+                              latest: latest(node),
                               setValue: v => edits.setValue(node.path, v),
                               aliases,
                             },
@@ -981,6 +994,7 @@ function rowContext(token: TokenNode): string {
  *  in front of its chip and its resolved value in the tooltip. */
 function ValueCell({
   token,
+  latest,
   setValue,
   fallbackIn,
   aliases,
@@ -996,6 +1010,10 @@ function ValueCell({
   // A `$ref` into another token's value (a property reference) holds the
   // pointer object as its value; what it stands for is the resolved value.
   const value = token.valueFromRef ? resolved : token.value
+  // An edit here builds on the newest value, or on the one shown when that is
+  // a reference, which has no color space or alpha of its own.
+  const newest = latest.valueFromRef ? resolved : latest.value
+  const base = isRef(newest) ? value : newest
   const text = token.isAlias
     ? `{${token.reference}}`
     : summarize(value, token.type)
@@ -1009,6 +1027,7 @@ function ValueCell({
       <Glyph
         value={value}
         type={token.type}
+        base={base}
         onPick={setValue && token.type === "color" ? setValue : undefined}
         tabbable={tabbable}
       />
@@ -1034,7 +1053,10 @@ function ValueCell({
           tabbable={tabbable}
           title={title ?? "Click to edit"}
           commit={t => {
-            const parsed = parseInline(t, token.type, value)
+            // With its own type just taken off and no other, it reads as
+            // before; one a group gave goes with the group's.
+            const was = token.typeIsInherited ? undefined : token.type
+            const parsed = parseInline(t, latest.type ?? was, base)
             if (parsed === undefined) return false
             setValue(parsed)
             return true

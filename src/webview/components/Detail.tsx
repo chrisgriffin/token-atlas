@@ -42,6 +42,8 @@ interface DetailProps {
   edited?: number
   /** The writes still on their way to `token`. */
   waiting?: Waiting
+  /** `token` once those writes land, a reference just picked included. */
+  latest?: TokenNode
   onChangeDeprecated: (
     deprecated: boolean | string | undefined,
     replacement?: string,
@@ -67,6 +69,7 @@ export function Detail({
   wrote,
   edited,
   waiting,
+  latest = token,
   onChangeDeprecated,
   onChangeType,
   references,
@@ -93,13 +96,6 @@ export function Detail({
       ? undefined
       : token.type
   const type = newType?.to ?? token.type
-  // The token once every edit lands, a reference just picked included.
-  const newValue = waiting?.value.at(-1)
-  const latest = {
-    ...token,
-    ...(newType && { type: newType.to }),
-    ...(newValue && { value: newValue.to, isAlias: isRef(newValue.to) }),
-  }
   const [description, sendDescription] = useSent(
     token,
     edited,
