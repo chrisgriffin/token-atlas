@@ -253,7 +253,8 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
 
     // The panel's last `setDeprecated` write done with (`State.wrote`).
     let wrote = 0
-    // How many edits of a value, description or type are done with (`State.edited`).
+    // How many edits of a value, in any mode, a description or a type are done
+    // with (`State.edited`).
     let edited = 0
     const pushModel = async (type: "init" | "update") => {
       try {
@@ -329,23 +330,65 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
       else TokenEditorProvider.receivers.delete(key)
     })
 
-    /** Makes an edit to the node at `path`, or to several with none, for a panel
-     *  that shows it before the file has it. Refused, or with nothing to
-     *  change, it may be followed by no update, so it gets one of its own. */
-    const writeField = async (
-      path: string[] | undefined,
-      edits: () => Edit[],
-      done: () => void,
-    ) => {
+    /** Makes an edit for a panel, or a table cell, that goes by it before the
+     *  file has it. Refused, or with nothing to change, it may be followed by
+     *  no update, so it gets one of its own. */
+    const writeAs = async (write: () => Promise<boolean>, done: () => void) => {
       let written = false
       try {
-        written =
-          (!path || (await this.materialize(document, path))) &&
-          (await this.applyEdits(document, edits()))
+        written = await write()
       } finally {
         done()
       }
       if (!written) await pushModel("update")
+    }
+
+    /** `writeAs` for the node at `path`, or for several with none. */
+    const writeField = (
+      path: string[] | undefined,
+      edits: () => Edit[],
+      done: () => void,
+    ) =>
+      writeAs(
+        async () =>
+          (!path || (await this.materialize(document, path))) &&
+          (await this.applyEdits(document, edits())),
+        done,
+      )
+
+    /** Writes the value a token has in another mode; false when nothing was. */
+    const writeMode = async ({
+      context,
+      path,
+      value,
+    }: Extract<WebviewToHost, { type: "setModeValue" }>): Promise<boolean> => {
+      const found = await modesFor(document)
+      if (!found) {
+        // The columns pushModel shows: inherited tokens' modes included.
+        const tokens = resolveAliases(
+          parseTokens(document.getText()),
+          await externalIndexFor(document.uri),
+          localScopeFor(document.uri),
+        )
+        return (
+          modeNames(tokens.values()).includes(context) &&
+          (await this.materialize(document, path)) &&
+          (await this.applyEdits(
+            document,
+            computeModeEdits(document.getText(), path, context, value),
+          ))
+        )
+      }
+      const file = found.modes.values[context]?.[path.join(".")]?.file
+      if (!file) return false
+      const dir = vscode.Uri.joinPath(vscode.Uri.parse(found.resolver), "..")
+      const target = await vscode.workspace.openTextDocument(
+        vscode.Uri.joinPath(dir, file),
+      )
+      return this.applyEdits(
+        target,
+        computeSetEdits(target.getText(), path, "$value", value),
+      )
     }
 
     const handle = async (msg: WebviewToHost): Promise<void> => {
@@ -515,44 +558,12 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
           )
           break
         }
-        case "setModeValue": {
-          const found = await modesFor(document)
-          if (!found) {
-            // The columns pushModel shows: inherited tokens' modes included.
-            const tokens = resolveAliases(
-              parseTokens(document.getText()),
-              await externalIndexFor(document.uri),
-              localScopeFor(document.uri),
-            )
-            if (!modeNames(tokens.values()).includes(msg.context)) break
-            if (!(await this.materialize(document, msg.path))) break
-            await this.applyEdits(
-              document,
-              computeModeEdits(
-                document.getText(),
-                msg.path,
-                msg.context,
-                msg.value,
-              ),
-            )
-            break
-          }
-          const file =
-            found.modes.values[msg.context]?.[msg.path.join(".")]?.file
-          if (!file) break
-          const dir = vscode.Uri.joinPath(
-            vscode.Uri.parse(found.resolver),
-            "..",
-          )
-          const target = await vscode.workspace.openTextDocument(
-            vscode.Uri.joinPath(dir, file),
-          )
-          await this.applyEdits(
-            target,
-            computeSetEdits(target.getText(), msg.path, "$value", msg.value),
+        case "setModeValue":
+          await writeAs(
+            () => writeMode(msg),
+            () => edited++,
           )
           break
-        }
         case "setModeView": {
           // Where a value already decides it: a workspace value beats a user
           // one. Window-scoped, so no folder can hold its own.

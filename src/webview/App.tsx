@@ -52,8 +52,9 @@ export function clampPanelWidth(w: number, viewportWidth: number): number {
 const isWithin = (path: string[], node: string[]) =>
   node.length <= path.length && node.every((seg, i) => path[i] === seg)
 
-/** A write kept until the file has it, for the token or group at `key`. */
-type Kept = Sent<unknown> & { key: string; field: keyof Waiting }
+/** A write kept until the file has it, for the token or group at `key`, or for
+ *  its value in another mode's column. */
+type Kept = Sent<unknown> & { key: string; field: keyof Waiting; mode?: string }
 
 export function App() {
   const [uri, setUri] = useState("")
@@ -240,8 +241,10 @@ export function App() {
         own: modes.own,
         values: modes.values,
         shown: modeView === "sideBySide" ? modes.contexts : [modes.active],
-        setValue: (context, path, value) =>
-          post({ type: "setModeValue", context, path, value }),
+        setValue: (mode, path, value) => {
+          post({ type: "setModeValue", context: mode, path, value })
+          keepWaiting(path, "value", ++edits.current, value, false, mode)
+        },
       },
     [modes, modeView],
   )
@@ -259,8 +262,10 @@ export function App() {
     write: number,
     to: unknown,
     live = false,
+    mode?: string,
   ) => {
-    setWaiting(was => [...was, { key: path.join("."), field, write, to, live }])
+    const kept = { key: path.join("."), field, write, to, live, mode }
+    setWaiting(was => [...was, kept])
     return write
   }
   const setValue = (path: string[], value: unknown, live = false) => {
@@ -305,9 +310,9 @@ export function App() {
         : undefined
     return keepWaiting(path, "reason", write, reason)
   }
-  const waitingFor = (key: string | null) => {
+  const waitingFor = (key: string | null, mode?: string) => {
     const of = (field: keyof Waiting) =>
-      waiting.filter(w => w.key === key && w.field === field)
+      waiting.filter(w => w.key === key && w.field === field && w.mode === mode)
     return {
       value: of("value"),
       description: of("description"),
@@ -355,26 +360,36 @@ export function App() {
     const own = sent ? sent.to : findGroup(model.root, above)?.type
     return own ?? givenType(above, asRead)
   }
-  /** `token` once the type and value on their way land, a reference just
-   *  picked included: what an edit made meanwhile builds on. */
-  const latest = (token: TokenNode): TokenNode => {
-    const sent = waitingFor(token.path.join("."))
+  /** `token` once the type, value and description on their way land, a
+   *  reference just picked included: what an edit made meanwhile builds on.
+   *  In another mode's column the value is that mode's, or the token's own
+   *  where the mode `follows` it. */
+  const latest = (
+    token: TokenNode,
+    mode?: string,
+    follows = true,
+  ): TokenNode => {
+    const key = token.path.join(".")
+    const sent = waitingFor(key)
     const newType = sent.type.at(-1)
-    const newValue = sent.value.at(-1)
+    const newValue =
+      (mode === undefined ? undefined : waitingFor(key, mode).value.at(-1)) ??
+      (follows ? sent.value.at(-1) : undefined)
     const own = newType
       ? newType.to
       : token.typeIsInherited
         ? undefined
         : token.type
-    // The model's type stands only where no group gave it ($extends filled
-    // it in): one a group gave goes with a removal on its way.
-    const fromExtends = !newType && !givenType(token.path, true)
-    const type =
-      own ?? givenType(token.path) ?? (fromExtends ? token.type : undefined)
+    // With no change to it on its way, the model's type stands: $extends may
+    // have given it, and not a group above.
+    const given = givenType(token.path)
+    const stands = !newType && given === givenType(token.path, true)
+    const type = stands ? token.type : (own ?? given)
     return {
       ...token,
       type,
       typeIsInherited: !own && !!type,
+      description: sent.description.at(-1)?.to ?? token.description,
       ...(newValue && {
         value: newValue.to,
         isAlias: isRef(newValue.to),
@@ -673,7 +688,7 @@ export function App() {
           tokens={pickedTokens}
           onChangeType={tokenType => {
             const changes = pickedTokens
-              .map(latest)
+              .map(t => latest(t))
               .filter(
                 t => tokenType !== (t.typeIsInherited ? undefined : t.type),
               )

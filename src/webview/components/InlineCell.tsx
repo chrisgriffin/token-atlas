@@ -13,6 +13,7 @@ export function InlineCell({
   mono,
   placeholder,
   commit,
+  stale,
   grow,
   tabbable = true,
   children,
@@ -23,6 +24,9 @@ export function InlineCell({
   mono?: boolean
   placeholder?: string
   commit: (text: string) => boolean
+  /** A newer edit than `text` is on its way to the file, so `text` typed again
+   *  is an edit too. */
+  stale?: boolean
   /** While editing, widen past a narrow column to fit the text. */
   grow?: boolean
   /** In the Tab order; the table passes false for every row but the selected one. */
@@ -32,6 +36,9 @@ export function InlineCell({
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(text)
   const [bad, setBad] = useState(false)
+  // Whether anything was typed, the text it had included. Without it there is
+  // no edit, also when an update changes `text` under the open cell.
+  const typed = useRef(false)
   // Set when Enter or Escape closed the cell: the blur that moving focus
   // causes must not commit a second time, or commit a cancelled draft.
   const closed = useRef(false)
@@ -49,7 +56,7 @@ export function InlineCell({
         className={`cell${mono ? " mono" : ""}${className ? ` ${className}` : ""}${text ? "" : " empty"}`}
         title={title ?? "Click to edit"}
         onFocus={() => {
-          closed.current = false
+          closed.current = typed.current = false
           setDraft(text)
           setBad(false)
           setEditing(true)
@@ -62,7 +69,7 @@ export function InlineCell({
       </span>
     )
   }
-  const changed = draft.trim() !== text.trim()
+  const changed = () => typed.current && (draft.trim() !== text.trim() || stale)
   return (
     <input
       autoFocus
@@ -71,7 +78,10 @@ export function InlineCell({
       value={draft}
       placeholder={placeholder}
       spellCheck={false}
+      // React's onChange leaves out an input that ends as it was.
+      onInput={() => (typed.current = true)}
       onChange={e => {
+        typed.current = true
         setDraft(e.target.value)
         setBad(false)
       }}
@@ -81,14 +91,14 @@ export function InlineCell({
         // The Enter that confirms an IME composition belongs to the IME.
         if (e.nativeEvent.isComposing) return
         if (e.key === "Enter") {
-          if (changed && !commit(draft)) setBad(true)
+          if (changed() && !commit(draft)) setBad(true)
           else close(e.currentTarget)
         } else if (e.key === "Escape") {
           close(e.currentTarget)
         }
       }}
       onBlur={() => {
-        if (changed && !closed.current) commit(draft) // rejected text simply reverts
+        if (changed() && !closed.current) commit(draft) // rejected text simply reverts
         setEditing(false)
       }}
     />

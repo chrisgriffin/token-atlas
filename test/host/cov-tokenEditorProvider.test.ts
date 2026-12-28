@@ -1096,6 +1096,33 @@ describe("modes", () => {
     })
   })
 
+  describe("setModeValue counts among the edits done with (#245)", () => {
+    const set = { type: "setModeValue" as const, path: ["color", "bg"] }
+    const last = (posted: HostToWebview[]) => posted.at(-1)!
+
+    it("once it is written", async () => {
+      const { send, posted } = await openLight()
+      await send({ type: "ready" })
+      await send({ ...set, context: "dark", value: "#111111" })
+      invalidateWorkspaceIndex()
+      await vi.waitFor(() =>
+        expect(last(posted)).toMatchObject({ type: "update", edited: 1 }),
+      )
+    })
+
+    it.each([
+      ["is refused", "dark", true],
+      ["has nowhere to write", "none", false],
+    ])("and gets an update when it %s", async (_, context, refuses) => {
+      const { send, posted } = await openLight()
+      await send({ type: "ready" })
+      stub.applyEditRefuses.value = refuses
+      await send({ ...set, context, value: "#111111" })
+      expect(posted.map(m => m.type)).toEqual(["init", "update"])
+      expect(last(posted)).toMatchObject({ edited: 1 })
+    })
+  })
+
   it("setModeValue into a file that will not open posts the error", async () => {
     const { send, posted } = await openLight()
     stub.disk.delete("/ws/dark.tokens.json")
