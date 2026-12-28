@@ -1429,6 +1429,51 @@ describe("an edit still on its way to the file (#224)", () => {
         expect(posts("setModeValue")).toHaveLength(1)
       })
 
+      it("an empty cell typed back to empty after a keystroke closes, writing nothing", () => {
+        render(<App />)
+        showModes({ value: undefined, resolved: undefined })
+        editCell(cell("ink", 2), "#ff0000")
+        act(() => cell("ink", 2).focus())
+        const input = document.activeElement as HTMLInputElement
+        fireEvent.change(input, { target: { value: "#" } })
+        fireEvent.change(input, { target: { value: "" } })
+        fireEvent.keyDown(input, { key: "Enter" })
+        expect(posts("setModeValue")).toHaveLength(1)
+        expect(document.querySelector("input.inline")).toBeNull()
+      })
+
+      it("a value typed back under a new type on its way closes, writing nothing", () => {
+        show(INK, all as never)
+        editCell(cell("ink", 1), "#ff0000")
+        choose("dimension")
+        retype(cell("ink", 1), "#000000")
+        expect(posts("setValue")).toHaveLength(1)
+        expect(document.querySelector("input.inline")).toBeNull()
+      })
+
+      it.each(["Enter", "Tab"])(
+        "a following cell typed back writes no override for Value's edit, on %s",
+        key => {
+          render(<App />)
+          showModes({ value: black, resolved: black, fallback: true })
+          editCell(cell("ink", 1), "#ff0000")
+          retype(cell("ink", 2), "#000000", key)
+          expect(posts("setModeValue")).toEqual([])
+          expect(document.querySelector("input.inline")).toBeNull()
+        },
+      )
+
+      it("a following cell typed back undoes its own edit on its way", () => {
+        render(<App />)
+        showModes({ value: black, resolved: black, fallback: true })
+        editCell(cell("ink", 2), "#ff0000")
+        retype(cell("ink", 2), "#000000")
+        expect(posts("setModeValue").map(m => m.value)).toEqual([
+          expect.objectContaining({ components: [1, 0, 0] }),
+          black,
+        ])
+      })
+
       it("a cell opened and left, or typed back with nothing newer, writes nothing", () => {
         show(SM)
         retype(cell("size.md", 1), "8")

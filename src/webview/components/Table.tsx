@@ -134,6 +134,9 @@ interface Cell {
   token: TokenNode
   /** The token an edit here builds on, with the edits still on their way. */
   latest: TokenNode
+  /** An edit of this cell's own is on its way, which typing back what it
+   *  shows undoes; one to Value a following cell builds on is not. */
+  stale: boolean
   setValue?: (value: unknown) => void
   /** The mode this token writes no value for, so the cell shows its `$value`. */
   fallbackIn?: string
@@ -722,6 +725,7 @@ export function Table({
                               return {
                                 token: node,
                                 latest: latest(node),
+                                stale: latest(node).value !== node.value,
                                 setValue: v => edits.setValue(node.path, v),
                                 aliases,
                               }
@@ -731,6 +735,8 @@ export function Table({
                               token,
                               // One that follows Value builds on Value's.
                               latest: latest(token, c, !!cell?.fallback),
+                              stale:
+                                latest(token, c, false).value !== token.value,
                               setValue:
                                 modes.inline || cell?.file
                                   ? v => modes.setValue(c, node.path, v)
@@ -743,6 +749,7 @@ export function Table({
                             {
                               token: node,
                               latest: latest(node),
+                              stale: latest(node).value !== node.value,
                               setValue: v => edits.setValue(node.path, v),
                               aliases,
                             },
@@ -1004,6 +1011,7 @@ function rowContext(token: TokenNode): string {
 function ValueCell({
   token,
   latest,
+  stale,
   setValue,
   fallbackIn,
   aliases,
@@ -1064,11 +1072,12 @@ function ValueCell({
           placeholder="—"
           tabbable={tabbable}
           title={title ?? "Click to edit"}
-          stale={latest.value !== token.value}
+          stale={stale}
           commit={t => {
-            // Typed back to what it shows, it is the file's value again, whole.
-            if (text && !newType && t.trim() === text.trim()) {
-              setValue(token.value)
+            // Typed back to what it shows, it is the file's value again, whole;
+            // with nothing shown or a new type on its way, it writes nothing.
+            if (t.trim() === text.trim()) {
+              if (text && !newType) setValue(token.value)
               return true
             }
             // With its own type just taken off and no other, it reads as
