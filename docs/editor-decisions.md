@@ -42,7 +42,7 @@ How it is built:
 
 ## The detail panel
 
-**Its text and number fields write as you type**, once typing pauses, and closing the panel with Escape writes what is left. Escape discards only an unfinished rename, and raw JSON waits for its _Save value_.
+**Its text and number fields write as you type**, once typing pauses, and closing the panel with Escape writes what is left. Escape discards only an unfinished rename, and raw JSON waits for its _Save value_. Text a field cannot use writes nothing, and the field shows its value again once you leave it.
 
 **An edit shows in the panel before the file has it**, also when the panel goes to another token and comes back. Only a reference just picked or unlinked waits for the file, while the panel stays on its token. When the edit is refused, the field goes back to what the file has, or does so once you leave it if you are in it.
 

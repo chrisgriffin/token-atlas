@@ -567,6 +567,29 @@ describe("App, an edit VS Code refuses", () => {
     init(doc, { type: "update" })
     expect(field.value).toBe("")
   })
+
+  it("shows it again after a pause that wrote nothing, answered once the field is left (#230)", () => {
+    vi.useFakeTimers()
+    render(<App />)
+    const file = {
+      a: { $type: "number", $value: 8, $description: "Old" },
+    }
+    init(file, { selected: ["a"], edited: 0 })
+    const field = screen.getByPlaceholderText<HTMLInputElement>(
+      "Optional $description",
+    )
+    act(() => field.focus())
+    fireEvent.change(field, { target: { value: "Older" } })
+    fireEvent.change(field, { target: { value: "Old" } })
+    act(() => vi.advanceTimersByTime(COMMIT_DELAY_MS))
+    expect(posts("setDescription")).toEqual([])
+    fireEvent.change(field, { target: { value: "Refused" } })
+    act(() => field.blur())
+    expect(posts("setDescription")).toHaveLength(1)
+    expect(field.value).toBe("Refused")
+    init(file, { type: "update", edited: 1 })
+    expect(field.value).toBe("Old")
+  })
 })
 
 describe("App table edits", () => {

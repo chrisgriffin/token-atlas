@@ -291,6 +291,26 @@ describe("a model that answers with the value unchanged", () => {
     expect(input.value).toBe("Body text")
   })
 
+  it.each([
+    ["text", "", "Body text"],
+    ["number", "8", "16"],
+  ] as const)(
+    "puts a %s field's draft back after a pause that wrote nothing (#230)",
+    (kind, was, typed) => {
+      // Typed and taken back within one pause, which writes nothing.
+      const { onCommit, input, answer } = typeInto(kind, "9")
+      fireEvent.change(input, { target: { value: was } })
+      pause()
+      expect(onCommit).not.toHaveBeenCalled()
+      fireEvent.change(input, { target: { value: typed } })
+      fireEvent.blur(input)
+      expect(onCommit).toHaveBeenCalledTimes(1)
+      expect(input.value).toBe(typed)
+      answer()
+      expect(input.value).toBe(was)
+    },
+  )
+
   it("leaves the draft alone while typing", () => {
     const { input, answer } = typeInto("text", "Bod")
     pause()
