@@ -397,6 +397,48 @@ describe("edit intents", () => {
     expect(posted.at(-1)).toMatchObject({ type: "init", wrote: 0 })
   })
 
+  describe("tells the panel of a reason it could not write (#216)", () => {
+    const open = async () => {
+      const editor = await openEditor()
+      await editor.send({ type: "ready" })
+      return {
+        write: () =>
+          editor.send({
+            type: "setDeprecated",
+            path: ["color", "ink"],
+            deprecated: "Newer",
+            write: 1,
+          }),
+        /** The reason and the write count of the first update. */
+        update: () => {
+          const m = editor.posted.find(m => m.type === "update")
+          return (
+            m && [indexTokens(m.model).get("color.ink")?.deprecated, m.wrote]
+          )
+        },
+      }
+    }
+
+    it("with an update of its own when VS Code refuses the edit", async () => {
+      const { write, update } = await open()
+      stub.applyEditRefuses.value = true
+      await write()
+      expect(update()).toEqual([undefined, 1])
+    })
+
+    it("in the next update when the edit fails", async () => {
+      const { write, update } = await open()
+      vi.spyOn(stub.workspace, "applyEdit").mockRejectedValueOnce(
+        new Error("failed"),
+      )
+      await write()
+      stub.emit("onDidChangeConfiguration", {
+        affectsConfiguration: () => true,
+      })
+      await vi.waitFor(() => expect(update()).toEqual([undefined, 1]))
+    })
+  })
+
   it("addToken and addGroup add under the parent", async () => {
     const { send, doc } = await openEditor()
     await send({ type: "addToken", parentPath: ["color"], name: "accent" })
