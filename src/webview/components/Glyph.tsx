@@ -20,11 +20,14 @@ import {
 export function Glyph({
   value,
   type,
+  base = value,
   onPick,
   tabbable,
 }: {
   value: unknown
   type: TokenType | undefined
+  /** The value a picked color keeps the space and alpha of, when not `value`. */
+  base?: unknown
   /** Given for an editable color: the swatch opens the picker. */
   onPick?: (value: unknown) => void
   /** Whether that picker is a Tab stop; the table's selected row only. */
@@ -35,7 +38,7 @@ export function Glyph({
       const hex = toHex(value)
       if (!hex) return null
       if (!onPick) return <Swatch background={hex} width={12} />
-      const space = isDtcgColor(value) ? value.colorSpace : "srgb"
+      const space = isDtcgColor(base) ? base.colorSpace : "srgb"
       return (
         <span className="glyph">
           <ColorSwatchInput
@@ -46,7 +49,7 @@ export function Glyph({
             onPick={picked =>
               onPick({
                 ...buildFromHex(picked, space)!,
-                alpha: isDtcgColor(value) ? value.alpha : undefined,
+                alpha: isDtcgColor(base) ? base.alpha : undefined,
               })
             }
           />

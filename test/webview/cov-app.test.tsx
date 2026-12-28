@@ -1045,6 +1045,170 @@ describe("an edit still on its way to the file (#224)", () => {
       init(all, { edited: 1 })
       expect(chosen().value).toBe("")
     })
+
+    describe("the table and the bar build on an edit still on its way (#237)", () => {
+      const swatch = (key: string) =>
+        document.querySelector<HTMLInputElement>(
+          `tr[data-key="${key}"] input[type=color]`,
+        )!
+      const written = () => posts("setValue").at(-1)!.value
+      const pickRow = (key: string) =>
+        fireEvent.click(
+          document.querySelector(`tr[data-key="${key}"] [role=checkbox]`)!,
+        )
+      const bulkType = (name: string) => {
+        fireEvent.click(screen.getByRole("button", { name: /type/i }))
+        fireEvent.click(screen.getByRole("menuitem", { name }))
+        return posts("setTypes").at(-1)!.changes
+      }
+
+      it("a swatch keeps the alpha changed in the panel", () => {
+        show(INK, all as never)
+        text(number(3), "0.5")
+        fireEvent.change(swatch("ink"), { target: { value: "#ff0000" } })
+        expect(written()).toMatchObject({ components: [1, 0, 0], alpha: 0.5 })
+      })
+
+      it("a swatch keeps the file's alpha once VS Code refused the panel's", () => {
+        show(INK, all as never)
+        text(number(3), "0.5")
+        init(all, { edited: 1 })
+        fireEvent.change(swatch("ink"), { target: { value: "#ff0000" } })
+        expect(written()).toHaveProperty("alpha", undefined)
+      })
+
+      it("a color typed in a cell keeps the color space changed in the panel", () => {
+        show(INK, all as never)
+        fireEvent.change(screen.getByDisplayValue("srgb"), {
+          target: { value: "display-p3" },
+        })
+        editCell(cell("ink", 1), "#ff0000")
+        expect(written()).toMatchObject({ colorSpace: "display-p3" })
+      })
+
+      it("a swatch reads the file's color under a reference just picked", () => {
+        const half = { ...black, alpha: 0.5 }
+        show(INK, { ...all, ink: { $type: "color", $value: half } } as never)
+        linkFirst()
+        expect(written()).toMatch(/^\{.+\}$/)
+        fireEvent.change(swatch("ink"), { target: { value: "#ff0000" } })
+        expect(written()).toMatchObject({ components: [1, 0, 0], alpha: 0.5 })
+      })
+
+      it("a value typed in a cell is read as the row's new type", () => {
+        show(FRESH, all as never)
+        choose("dimension")
+        editCell(cell("fresh", 1), "8px")
+        expect(written()).toEqual(px(8))
+      })
+
+      it.each([
+        ["taken off in the panel", () => choose("")],
+        ["taken off in the bar", () => bulkType("untyped")],
+      ])(
+        "a type %s leaves the group's, so 0 is no starting point",
+        (_, off) => {
+          const none = { $type: "number", $value: 0 }
+          const at = ["opacity", "none"]
+          show(at, { opacity: { $type: "number", none } } as never)
+          pickRow("opacity.none")
+          off()
+          choose("dimension")
+          expect(posts("setType").at(-1)!.starterValue).toBeUndefined()
+          expect(bulkType("duration")).toEqual([
+            { path: at, tokenType: "duration", starterValue: undefined },
+          ])
+        },
+      )
+
+      it("a value typed in a cell is read as its group's new type", () => {
+        show(["size"], {
+          size: { $type: "number", in: { sm: { $value: 8 } } },
+        } as never)
+        choose("dimension")
+        editCell(cell("size.in.sm", 1), "8px")
+        expect(written()).toEqual(px(8))
+      })
+
+      it("a swatch of a mode that follows Value keeps the panel's alpha", () => {
+        vi.useFakeTimers()
+        render(<App />)
+        const cellOf = { value: black, resolved: black, fallback: true }
+        init(all, {
+          selected: INK,
+          edited: 0,
+          modes: {
+            inline: true,
+            modifier: "mode",
+            contexts: ["$value", "dark"],
+            own: "$value",
+            active: "$value",
+            values: { dark: { ink: cellOf } },
+          } satisfies Modes,
+          settings: { ...settings, modeView: "sideBySide" },
+        })
+        text(number(3), "0.5")
+        const swatches = document.querySelectorAll(
+          'tr[data-key="ink"] input[type=color]',
+        )
+        fireEvent.change(swatches[1], { target: { value: "#ff0000" } })
+        expect(posts("setModeValue").at(-1)!.value).toMatchObject({
+          components: [1, 0, 0],
+          alpha: 0.5,
+        })
+      })
+
+      it("a value typed in a cell is read as before once its own type is taken off", () => {
+        const step = {
+          $type: "dimension",
+          sm: { $type: "dimension", $value: px(4) },
+        }
+        show(["step", "sm"], { step } as never)
+        choose("")
+        editCell(cell("step.sm", 1), "8px")
+        expect(written()).toEqual(px(8))
+      })
+
+      it("a value typed in another mode's cell is read as the row's new type", () => {
+        vi.useFakeTimers()
+        render(<App />)
+        const modes: Modes = {
+          inline: true,
+          modifier: "mode",
+          contexts: ["$value", "dark"],
+          own: "$value",
+          active: "$value",
+          values: { dark: { fresh: { value: 0, resolved: 0 } } },
+        }
+        init(all, {
+          selected: FRESH,
+          edited: 0,
+          modes,
+          settings: { ...settings, modeView: "sideBySide" },
+        })
+        choose("dimension")
+        editCell(cell("fresh", 2), "8px")
+        expect(posts("setModeValue").at(-1)!.value).toEqual(px(8))
+      })
+
+      it("a second type for the picked rows is written, the file's own included", () => {
+        show(SM)
+        pickRow("size.sm")
+        bulkType("duration")
+        expect(bulkType("number")).toEqual([
+          { path: SM, tokenType: "number", starterValue: undefined },
+        ])
+      })
+
+      it("a type for the picked rows keeps a value typed in the table", () => {
+        show(SM, all as never)
+        editCell(cell("fresh", 1), "12")
+        pickRow("fresh")
+        expect(bulkType("number")).toEqual([
+          { path: FRESH, tokenType: "number", starterValue: undefined },
+        ])
+      })
+    })
   })
 })
 
