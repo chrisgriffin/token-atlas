@@ -128,8 +128,9 @@ interface State {
   /** The last `setDeprecated` write done with, landed or not, when the file
    *  was read for this; 0 for none. */
   wrote: number
-  /** How many `setValue` and `setDescription` edits were done with then,
-   *  landed or not, since `ready`. They come in order, so a count will do. */
+  /** How many `setValue`, `setDescription`, `setType` and `setTypes` edits were
+   *  done with then, landed or not, since `ready`. They come in order, so a
+   *  count will do. */
   edited: number
   settings: EditorSettings
   /** Group the table is scoped to, chosen in the Tokens panel. */

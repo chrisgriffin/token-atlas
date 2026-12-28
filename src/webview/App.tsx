@@ -5,6 +5,7 @@ import type {
   Modes,
   ModeView,
   TokenReference,
+  TypeChange,
 } from "../shared/protocol"
 import type {
   GroupNode,
@@ -24,7 +25,7 @@ import { nodePath } from "../core/parse"
 import { setSettings, settings } from "./lib/settings"
 import { modeLabel, Table, type TableModes } from "./components/Table"
 import { Detail } from "./components/Detail"
-import { ModelRead } from "./editors/fields"
+import { isRef, ModelRead } from "./editors/fields"
 import { GroupDetail } from "./components/GroupDetail"
 import { Issues } from "./components/Issues"
 import { reasonWritten, type Sent, type Waiting } from "./components/shared"
@@ -49,6 +50,9 @@ export function clampPanelWidth(w: number, viewportWidth: number): number {
 /** Whether `path` is `node` or lies inside it. */
 const isWithin = (path: string[], node: string[]) =>
   node.length <= path.length && node.every((seg, i) => path[i] === seg)
+
+/** A write kept until the file has it, for the token or group at `key`. */
+type Kept = Sent<unknown> & { key: string; field: keyof Waiting }
 
 export function App() {
   const [uri, setUri] = useState("")
@@ -82,14 +86,13 @@ export function App() {
   // read this model, so the reason box knows which ones the file answers.
   const writes = useRef(0)
   const [wrote, setWrote] = useState(0)
-  // The same for every edit of a value or a description, the table's included.
+  // The same for every edit of a value, a description or a type, the table's
+  // included.
   const edits = useRef(0)
   const [edited, setEdited] = useState(0)
   // The writes no model has answered yet, kept here because the panel's fields
   // go when it moves to another token: those opened again start from them.
-  const [waiting, setWaiting] = useState<
-    (Sent<unknown> & { key: string; field: keyof Waiting })[]
-  >([])
+  const [waiting, setWaiting] = useState<Kept[]>([])
   // Each model read, so a field's draft goes back to what the file has.
   const [reads, setReads] = useState(0)
   // Names + Token and + Group have posted that no model has shown yet, by
@@ -254,17 +257,38 @@ export function App() {
     field: keyof Waiting,
     write: number,
     to: unknown,
+    live = false,
   ) => {
-    setWaiting(was => [...was, { key: path.join("."), field, write, to }])
+    setWaiting(was => [...was, { key: path.join("."), field, write, to, live }])
     return write
   }
-  const setValue = (path: string[], value: unknown) => {
+  const setValue = (path: string[], value: unknown, live = false) => {
     post({ type: "setValue", path, value })
-    return keepWaiting(path, "value", ++edits.current, value)
+    return keepWaiting(path, "value", ++edits.current, value, live)
   }
-  const setDescription = (path: string[], description: string) => {
+  const setDescription = (
+    path: string[],
+    description: string,
+    live = false,
+  ) => {
     post({ type: "setDescription", path, description })
-    return keepWaiting(path, "description", ++edits.current, description)
+    return keepWaiting(path, "description", ++edits.current, description, live)
+  }
+  /** Keeps the new types one message writes, and the values they start with. */
+  const keepTypes = (changes: TypeChange[]) => {
+    const write = ++edits.current
+    const kept = changes.flatMap(({ path, tokenType, starterValue }) => {
+      const at = { key: path.join("."), write, live: true }
+      const type: Kept = { ...at, field: "type", to: tokenType }
+      return starterValue === undefined
+        ? [type]
+        : [type, { ...at, field: "value" as const, to: starterValue }]
+    })
+    setWaiting(was => [...was, ...kept])
+  }
+  const setType = (change: TypeChange) => {
+    post({ type: "setType", ...change })
+    keepTypes([change])
   }
   const writeDeprecated = (
     path: string[],
@@ -285,6 +309,7 @@ export function App() {
   const waitingHere = {
     value: here("value"),
     description: here("description"),
+    type: here("type"),
     reason: here("reason"),
   } as Waiting
 
@@ -484,8 +509,11 @@ export function App() {
             onOpen={open}
             edits={{
               rename,
-              setValue,
-              setDescription,
+              // Shown at once in a panel open on the token, except a
+              // reference: that waits for the file, as one picked there does.
+              setValue: (path, value) => setValue(path, value, !isRef(value)),
+              setDescription: (path, description) =>
+                setDescription(path, description, true),
               reorder: (parentPath, order) =>
                 post({ type: "reorderNodes", parentPath, order }),
             }}
@@ -539,12 +567,7 @@ export function App() {
                 writeDeprecated(selected.path, deprecated)
               }
               onChangeType={(tokenType, starterValue) =>
-                post({
-                  type: "setType",
-                  path: selected.path,
-                  tokenType,
-                  starterValue,
-                })
+                setType({ path: selected.path, tokenType, starterValue })
               }
             />
           </aside>
@@ -595,12 +618,7 @@ export function App() {
                 writeDeprecated(selected.path, deprecated, replacement)
               }
               onChangeType={(tokenType, starterValue) =>
-                post({
-                  type: "setType",
-                  path: selected.path,
-                  tokenType,
-                  starterValue,
-                })
+                setType({ path: selected.path, tokenType, starterValue })
               }
             />
           </aside>
@@ -610,20 +628,19 @@ export function App() {
       {pickedTokens.length > 0 && (
         <SelectionBar
           tokens={pickedTokens}
-          onChangeType={tokenType =>
-            post({
-              type: "setTypes",
-              changes: pickedTokens
-                .filter(
-                  t => tokenType !== (t.typeIsInherited ? undefined : t.type),
-                )
-                .map(t => ({
-                  path: t.path,
-                  tokenType,
-                  starterValue: starterFor(t, tokenType),
-                })),
-            })
-          }
+          onChangeType={tokenType => {
+            const changes = pickedTokens
+              .filter(
+                t => tokenType !== (t.typeIsInherited ? undefined : t.type),
+              )
+              .map(t => ({
+                path: t.path,
+                tokenType,
+                starterValue: starterFor(t, tokenType),
+              }))
+            post({ type: "setTypes", changes })
+            keepTypes(changes)
+          }}
           onDeprecate={
             settings().deprecationWorkflow
               ? tokens => {

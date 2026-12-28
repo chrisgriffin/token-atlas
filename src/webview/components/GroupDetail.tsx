@@ -25,7 +25,7 @@ interface GroupDetailProps {
   onOpenPath?: (path: string[]) => void
   /** The last deprecation write `group` answers. */
   wrote: number
-  /** How many edits of a value or description `group` answers. */
+  /** How many edits of a value, description or type `group` answers. */
   edited?: number
   /** The writes still on their way to `group`. */
   waiting?: Waiting
@@ -59,6 +59,8 @@ export function GroupDetail({
     edited,
     waiting?.description,
   )
+  const newType = waiting?.type.at(-1)
+  const type = newType ? newType.to : group.type
   return (
     <div style={{ padding: "14px 20px 24px" }}>
       <NodeHeader
@@ -74,7 +76,7 @@ export function GroupDetail({
         }
         below={
           <TypeSelect
-            value={group.type}
+            value={type}
             inherited={group.inheritedType}
             onChange={onChangeType}
           />
@@ -89,11 +91,11 @@ export function GroupDetail({
 
       <Problems issues={issues} />
 
-      {(group.type ?? group.inheritedType) && (
+      {(type ?? group.inheritedType) && (
         <Section label="Contents">
           <span style={{ opacity: 0.8 }}>
-            <code>$type {group.type ?? group.inheritedType}</code>
-            {group.type
+            <code>$type {type ?? group.inheritedType}</code>
+            {type
               ? " applies to every descendant without its own"
               : " inherited from an ancestor"}
           </span>

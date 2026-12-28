@@ -44,7 +44,7 @@ How it is built:
 
 **Its text and number fields write as you type**, once typing pauses, and closing the panel with Escape writes what is left. Escape discards only an unfinished rename, and raw JSON waits for its _Save value_.
 
-**An edit shows in the panel before the file has it**, also when the panel goes to another token and comes back. Only a reference just picked or unlinked waits for the file, while the panel stays on its token. When the edit is refused, the field goes back to what the file has, or does so once you leave it if you are in it.
+**An edit shows in the panel before the file has it**: one made there, a value or description edited in the table, and a new type from the bar under it. It also shows when the panel goes to another token and comes back. Only a reference just picked or unlinked waits for the file, while the panel stays on its token. When the edit is refused, the field goes back to what the file has, or does so once you leave it if you are in it.
 
 The header is still open to a better design. Until it gets one:
 
