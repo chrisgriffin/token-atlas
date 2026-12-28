@@ -23,7 +23,14 @@ import {
   type Duration,
 } from "./fields"
 import { CubicBezierEditor, FontWeightEditor, writeFamily } from "./primitive"
-import { buildFromHex, hexText, isDtcgColor } from "./color"
+import {
+  buildFromColor,
+  fromHexBox,
+  hexText,
+  isDtcgColor,
+  toColor,
+  type DtcgColor,
+} from "./color"
 import { STROKE_KEYWORDS } from "../lib/css"
 import { settings } from "../lib/settings"
 import { starterColor } from "../lib/defaults"
@@ -78,11 +85,19 @@ const fieldsOf =
     </Field>
   )
 
+/** What an edit keeps of a color that is not a color object, such as a
+ *  legacy string: its alpha, in the configured space. */
+const legacyColor = (
+  value: unknown,
+): Pick<DtcgColor, "colorSpace" | "alpha"> => {
+  const parsed = toColor(value)
+  const colorSpace = settings().defaultColorSpace
+  return parsed ? buildFromColor(parsed, colorSpace) : { colorSpace }
+}
+
 /** A compact color sub-field: swatch picker and hex text, writing a 2025.10
  *  colour object in the colour's own space (the configured one for a legacy
- *  string). Text that is not a colour writes nothing. Alpha digits left as
- *  shown keep the exact alpha, which the hex rounds and the native picker
- *  cannot show. */
+ *  string). Text that is not a colour writes nothing. */
 function ColorSubField({
   value,
   onChange,
@@ -91,28 +106,16 @@ function ColorSubField({
   onChange: (c: unknown) => void
 }) {
   const hex = hexText(value)
+  const color = isDtcgColor(value) ? value : legacyColor(value)
   const write = (input: string) => {
-    const text = input.trim().toLowerCase()
-    const space = isDtcgColor(value)
-      ? value.colorSpace
-      : settings().defaultColorSpace
-    const built = buildFromHex(text, space)
-    if (!built) return false
-    const keep =
-      isDtcgColor(value) && text.slice(7) === hex.slice(7)
-        ? value.alpha
-        : undefined
-    const next = keep === undefined ? built : { ...built, alpha: keep }
+    const next = fromHexBox(input, hex, color.colorSpace, color.alpha)
+    if (!next) return false
     onChange(next)
     return hexText(next) !== hex
   }
   return (
     <Row>
-      <ColorSwatchInput
-        hex={hex}
-        size={26}
-        onPick={picked => write(picked + hex.slice(7))}
-      />
+      <ColorSwatchInput hex={hex} size={26} onPick={write} />
       <TextInput mono value={hex} onCommit={write} />
     </Row>
   )
