@@ -20,7 +20,7 @@ import {
   CHANNEL_LABELS,
   buildFromColor,
   buildFromComponents,
-  buildFromHex,
+  fromHexBox,
   isDtcgColor,
   toColor,
   hexText,
@@ -42,17 +42,9 @@ export function ColorEditor({ value, onChange }: EditorProps) {
     if (c) onChange(buildFromColor(c, space, color.alpha))
   }
 
-  // Alpha digits typed, #rrggbbaa, set the alpha. Without them, or with those
-  // shown, it stays exact: the hex rounds it.
   const changeHex = (h: string) => {
-    const text = h.trim().toLowerCase()
-    const built = buildFromHex(text, color.colorSpace)
-    if (!built) return false
-    const digits = /^#[0-9a-f]{8}$/.test(text) ? text.slice(7) : ""
-    const next =
-      digits && digits !== hex.slice(7)
-        ? built
-        : { ...built, alpha: color.alpha }
+    const next = fromHexBox(h, hex, color.colorSpace, color.alpha)
+    if (!next) return false
     onChange(next)
     return hexText(next) !== hex
   }

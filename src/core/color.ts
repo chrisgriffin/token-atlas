@@ -256,7 +256,8 @@ export function buildFromColor(
   alpha?: number,
 ): DtcgColor {
   const converted = source.to(colorjsId(colorSpace))
-  const a = alpha ?? source.alpha
+  // An alpha colorjs parsed from a CSS string is a `Number` object.
+  const a = Number(alpha ?? source.alpha)
   const out: DtcgColor = {
     colorSpace,
     components: converted.coords.map(num),

@@ -38,6 +38,7 @@ How it is built:
 - **A color you can edit has a color picker**, wherever it appears: a table cell, the detail panel, or a color inside a shadow, border or gradient.
 - **The alias picker shows a swatch and the token's path in monospace.** A token that is not a color gets its type's icon.
 - **No Value and Alias tabs.** The detail panel has one Value section, which shows whichever the token holds.
+- **A color typed without alpha in one of the panel's hex boxes keeps the alpha it had.** Eight digits set it, `ff` for opaque, and so does alpha in `rgb()` or other color text. A short hex does not: `#ff00` is also a pause on the way to `#ff0000`.
 - **Color channels show the numbers the file holds.** sRGB red, green and blue stay 0 to 1, not 0 to 255.
 
 ## The detail panel

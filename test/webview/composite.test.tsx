@@ -8,6 +8,7 @@ import {
   TransitionEditor,
   TypographyEditor,
 } from "../../src/webview/editors/composite"
+import { ColorEditor } from "../../src/webview/editors/primitive"
 
 /**
  * The composite editors each own a small shape decision — what a sub-field
@@ -490,6 +491,90 @@ describe("Composite colour sub-fields", () => {
       alpha: 0.25,
     })
   })
+
+  const own = (value: unknown, onChange: (v: unknown) => void) => (
+    <ColorEditor value={value} onChange={onChange} />
+  )
+  const boxes: Array<
+    [string, typeof own, (written: never) => { alpha?: number }]
+  > = [
+    ["a color token", own, w => w],
+    [
+      "a border",
+      (color, onChange) => (
+        <BorderEditor value={{ color }} onChange={onChange} />
+      ),
+      w => (w as { color: object }).color,
+    ],
+    [
+      "a shadow",
+      (color, onChange) => (
+        <ShadowEditor value={{ color }} onChange={onChange} />
+      ),
+      w => (w as { color: object }).color,
+    ],
+    [
+      "a gradient",
+      (color, onChange) => (
+        <GradientEditor value={[{ color, position: 0 }]} onChange={onChange} />
+      ),
+      w => (w as Array<{ color: object }>)[0].color,
+    ],
+  ]
+  describe.each(boxes)(
+    "alpha typed in a hex box: %s (#238)",
+    (_, box, read) => {
+      const lime = { ...black, alpha: 0.503 }
+      it.each<[string, string, unknown, number | undefined]>([
+        ["six digits keep the exact alpha", "#00ff00", lime, 0.503],
+        [
+          "six digits keep a legacy string's alpha",
+          "#00ff00",
+          "#00000080",
+          0.502,
+        ],
+        ["the digits shown keep the exact alpha", "#00ff0080", lime, 0.503],
+        ["other digits are written", "#00ff0040", lime, 0.251],
+        ["ff makes it opaque", "#00ff00ff", lime, undefined],
+        ["a pause on a short hex keeps it", "#0f00", lime, 0.503],
+        ["a function's alpha is written", "rgb(0 255 0 / 0.25)", lime, 0.25],
+        ["so is a comma one's", "rgba(0, 255, 0, 0.25)", lime, 0.25],
+        ["so is a full one", "rgb(0 255 0 / 1)", lime, undefined],
+        ["so is a full comma one", "rgba(0, 255, 0, 1)", lime, undefined],
+        ["so is one after spaces alone", "rgba(0 255 0 0.25)", lime, 0.25],
+        ["so is color()'s", "color(srgb 0 1 0 / 0.25)", lime, 0.25],
+        [
+          "so is a full one in color()",
+          "color(srgb 0 1 0 / 1)",
+          lime,
+          undefined,
+        ],
+        ["one not typed yet keeps it", "rgb(0 255 0 / )", lime, 0.503],
+        ["color() without one keeps it", "color(srgb 0 1 0)", lime, 0.503],
+        [
+          "an opaque legacy one stays so",
+          "#00ff00",
+          "rgba(0, 0, 0, 1)",
+          undefined,
+        ],
+        ["so is transparent's", "transparent", lime, 0],
+        ["a function without one keeps it", "rgb(0, 255, 0)", lime, 0.503],
+        ["a name keeps it", "lime", lime, 0.503],
+        ["an opaque color stays opaque", "#00ff00", black, undefined],
+      ])("%s", (_, typed, was, alpha) => {
+        const onChange = vi.fn()
+        render(box(was, onChange))
+        type(document.querySelector<HTMLElement>("input.mono")!, typed)
+        const written = read(onChange.mock.lastCall![0] as never)
+        expect(written.alpha).toBe(alpha)
+        // In the order every other control writes them, for a clean diff.
+        const keys = ["colorSpace", "components", "alpha", "hex"]
+        expect(Object.keys(written)).toEqual(
+          keys.filter(k => k !== "alpha" || alpha !== undefined),
+        )
+      })
+    },
+  )
 
   it("starts a new shadow layer and gradient stop with colour objects (#8)", () => {
     const onChange = vi.fn()

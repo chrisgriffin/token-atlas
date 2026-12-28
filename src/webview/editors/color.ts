@@ -3,7 +3,7 @@
  * core (src/core/color.ts) so the host's DocumentColorProvider shares it; this
  * file re-exports the webview-facing surface and adds what a hex box shows.
  */
-import { toHex } from "../../core/color"
+import { buildFromHex, toHex, type DtcgColor } from "../../core/color"
 
 export {
   COLOR_SPACES,
@@ -11,10 +11,40 @@ export {
   isDtcgColor,
   toColor,
   buildFromColor,
-  buildFromHex,
   buildFromComponents,
   type DtcgColor,
 } from "../../core/color"
 
 /** What a hex box shows for a color value, black when no hex can. */
 export const hexText = (value: unknown): string => toHex(value) ?? "#000000"
+
+/** Whether color text that is not a hex, such as `rgb(0 0 0 / 0.5)`, has a
+ *  part after its three channels: its alpha. */
+const hasAlphaPart = (text: string) =>
+  text
+    .replace(/^color\(\s*\S+|^[a-z]+\(|\)$/g, "")
+    .split(/[\s,/]+/)
+    .filter(Boolean).length > 3
+
+/**
+ * The color typed in a hex box that shows `shown` for a color with `alpha`, or
+ * null when the text is no color. Alpha that is typed is written. Without it,
+ * or with the digits shown, the alpha stays exact: the hex rounds it. A short
+ * hex writes none, as `#ff00` is also a pause on the way to `#ff0000`.
+ */
+export function fromHexBox(
+  typed: string,
+  shown: string,
+  colorSpace: string,
+  alpha: number | undefined,
+): DtcgColor | null {
+  const text = typed.trim().toLowerCase()
+  const built = buildFromHex(text, colorSpace)
+  if (!built) return null
+  const { alpha: written = 1, hex, ...rest } = built
+  const writes = text.startsWith("#")
+    ? text.length === 9 && text.slice(7) !== shown.slice(7)
+    : written !== 1 || hasAlphaPart(text)
+  const next = writes ? (written === 1 ? undefined : written) : alpha
+  return { ...rest, ...(next !== undefined && { alpha: next }), hex }
+}
