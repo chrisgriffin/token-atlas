@@ -3,7 +3,14 @@
  * core (src/core/color.ts) so the host's DocumentColorProvider shares it; this
  * file re-exports the webview-facing surface and adds what a hex box shows.
  */
-import { buildFromHex, toHex, type DtcgColor } from "../../core/color"
+import {
+  buildFromColor,
+  buildFromHex,
+  isDtcgColor,
+  toColor,
+  toHex,
+  type DtcgColor,
+} from "../../core/color"
 
 export {
   COLOR_SPACES,
@@ -18,6 +25,17 @@ export {
 /** What a hex box shows for a color value, black when no hex can. */
 export const hexText = (value: unknown): string => toHex(value) ?? "#000000"
 
+/** What an edit keeps of `value`: a color's own space and alpha, or for color
+ *  text, such as a legacy hex, its alpha in `textSpace`. */
+export function keptOf(
+  value: unknown,
+  textSpace: string,
+): Pick<DtcgColor, "colorSpace" | "alpha"> {
+  if (isDtcgColor(value)) return value
+  const parsed = toColor(value)
+  return parsed ? buildFromColor(parsed, textSpace) : { colorSpace: textSpace }
+}
+
 /** Whether color text that is not a hex, such as `rgb(0 0 0 / 0.5)`, has a
  *  part after its three channels: its alpha. */
 const hasAlphaPart = (text: string) =>
@@ -28,9 +46,10 @@ const hasAlphaPart = (text: string) =>
 
 /**
  * The color typed in a hex box that shows `shown` for a color with `alpha`, or
- * null when the text is no color. Alpha that is typed is written. Without it,
- * or with the digits shown, the alpha stays exact: the hex rounds it. A short
- * hex writes none, as `#ff00` is also a pause on the way to `#ff0000`.
+ * null when the text is no color. Alpha that is typed is written, `ff` always
+ * as opaque. Without it, or with the other digits shown, the alpha stays
+ * exact: the hex rounds it. One that is no number is dropped. A short hex
+ * writes none, as `#ff00` is also a pause on the way to `#ff0000`.
  */
 export function fromHexBox(
   typed: string,
@@ -43,8 +62,9 @@ export function fromHexBox(
   if (!built) return null
   const { alpha: written = 1, hex, ...rest } = built
   const writes = text.startsWith("#")
-    ? text.length === 9 && text.slice(7) !== shown.slice(7)
+    ? text.length === 9 && (written === 1 || text.slice(7) !== shown.slice(7))
     : written !== 1 || hasAlphaPart(text)
-  const next = writes ? (written === 1 ? undefined : written) : alpha
+  const kept = typeof alpha === "number" ? alpha : undefined
+  const next = writes ? (written === 1 ? undefined : written) : kept
   return { ...rest, ...(next !== undefined && { alpha: next }), hex }
 }

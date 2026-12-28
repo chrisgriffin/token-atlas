@@ -1,11 +1,11 @@
 /**
- * Parse text typed into a table cell back into a token value. Returns
- * `undefined` when the text cannot be read as the token's type, so the cell
- * can refuse the edit instead of writing garbage.
+ * Parse text typed into a table cell that showed `shown` back into a token
+ * value, over `current`. Returns `undefined` when the text cannot be read as
+ * the token's type, so the cell can refuse the edit instead of writing garbage.
  */
-import { buildFromHex, isDtcgColor } from "../../core/color"
 import { FONT_WEIGHT_KEYWORDS } from "../../core/types"
 import type { EditorSettings } from "../../shared/protocol"
+import { fromHexBox, keptOf } from "../editors/color"
 import { settings as currentSettings } from "./settings"
 import { STROKE_KEYWORDS } from "./css"
 
@@ -32,6 +32,7 @@ export function parseInline(
   text: string,
   type: string | undefined,
   current: unknown,
+  shown = "",
   s: EditorSettings = currentSettings(),
 ): unknown {
   const t = text.trim()
@@ -40,10 +41,13 @@ export function parseInline(
   if (/^\{[^{}]+\}$/.test(t) && json(t) === undefined) return t
   switch (type) {
     case "color": {
-      const space = isDtcgColor(current)
-        ? current.colorSpace
-        : s.defaultColorSpace
-      return buildFromHex(t, space) ?? undefined
+      const { colorSpace, alpha } = keptOf(current, s.defaultColorSpace)
+      // A cell writes once the edit is done, so a short hex is no pause on the
+      // way to a longer one: `#f008` sets the alpha as `#ff000088` does.
+      const hex = /^#[0-9a-f]{4}$/i.test(t)
+        ? t.replace(/[0-9a-f]/gi, "$&$&")
+        : t
+      return fromHexBox(hex, shown, colorSpace, alpha) ?? undefined
     }
     case "dimension":
       return unitValue(t, ["px", "rem"])
