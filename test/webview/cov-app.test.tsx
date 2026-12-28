@@ -292,6 +292,23 @@ describe("#192 a deprecation reason is written", () => {
     expect(written()).toEqual(["Old. x", "Old."])
   })
 
+  it("with a replacement picked after two pauses that wrote nothing (#218)", () => {
+    show(["size", "sm"])
+    for (const spaced of ["Old. ", "Old.  "]) {
+      text(spaced)
+      pause()
+    }
+    act(() => box().blur())
+    expect(written()).toEqual([])
+    fireEvent.change(screen.getByRole("combobox", { name: "Replacement" }), {
+      target: { value: "size.md" },
+    })
+    expect(box().value).toBe("Old; use {size.md} instead")
+    text(`${box().value} now`)
+    pause()
+    expect(written().at(-1)).toBe("Old; use {size.md} instead now")
+  })
+
   it("with the replacement picked before the file has it", () => {
     show(["size", "sm"])
     text("Newer.")

@@ -30,7 +30,7 @@ export const ModelRead = createContext(0)
 
 /**
  * Draft state for an input that commits while typing. `commit` receives the
- * draft and decides whether it is worth writing.
+ * draft and decides whether it is worth writing: false says it wrote nothing.
  *
  * While you type, the draft is left alone when `value` changes: the change is
  * usually this input's own commit coming back, and resyncing would rewrite
@@ -40,7 +40,10 @@ export const ModelRead = createContext(0)
  * dropped, when the input unmounts — switching tokens mid-word keeps the
  * word.
  */
-function useLiveDraft(value: string, commit: (draft: string) => void) {
+function useLiveDraft(
+  value: string,
+  commit: (draft: string) => boolean | void,
+) {
   const [draft, setDraft] = useState(value)
   const typing = useRef(false)
   const pending = useRef<string | undefined>(undefined)
@@ -50,7 +53,7 @@ function useLiveDraft(value: string, commit: (draft: string) => void) {
   const latestValue = useRef(value)
   latestValue.current = value
 
-  /** How many commits `value` has not answered yet. */
+  /** How many commits `value` has not answered yet, from the first written. */
   const sent = useRef(0)
   const read = useContext(ModelRead)
   useEffect(() => {
@@ -65,8 +68,9 @@ function useLiveDraft(value: string, commit: (draft: string) => void) {
     if (pending.current === undefined) return
     const d = pending.current
     pending.current = undefined
-    sent.current++
-    latestCommit.current(d)
+    // Unwritten, a draft still counts once a write is on its way: it is newer
+    // than that write's answer.
+    if (latestCommit.current(d) !== false || sent.current) sent.current++
   }
 
   useEffect(() => flush, [])
@@ -230,7 +234,8 @@ export function TextInput({
   mono,
 }: {
   value: string
-  onCommit: (v: string) => void
+  /** False says the text was not worth writing. */
+  onCommit: (v: string) => boolean | void
   placeholder?: string
   mono?: boolean
 }) {
@@ -273,7 +278,8 @@ export function NumberInput({
   const parse = (d: string) => (d.trim() === "" ? NaN : Number(d))
   const live = useLiveDraft(String(value), d => {
     const n = parse(d)
-    if (!Number.isNaN(n) && n !== latest.current) onCommit(n)
+    if (Number.isNaN(n) || n === latest.current) return false
+    onCommit(n)
   })
   const done = () => {
     live.done()
