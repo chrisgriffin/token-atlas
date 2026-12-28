@@ -772,6 +772,14 @@ describe("an edit still on its way to the file (#224)", () => {
     expect(panelName()).toBe("md")
     open(path)
   }
+  /** Links the token to the first one the reference search offers. */
+  const linkFirst = () => {
+    fireEvent.click(screen.getByRole("button", { name: "Link to token" }))
+    fireEvent.keyDown(
+      screen.getByPlaceholderText("Search tokens to reference…"),
+      { key: "Enter" },
+    )
+  }
 
   it.each([
     ["token", SM],
@@ -823,11 +831,7 @@ describe("an edit still on its way to the file (#224)", () => {
 
   it("a reference picked, or unlinked, shows on coming back", () => {
     show(SM)
-    fireEvent.click(screen.getByRole("button", { name: "Link to token" }))
-    fireEvent.keyDown(
-      screen.getByPlaceholderText("Search tokens to reference…"),
-      { key: "Enter" },
-    )
+    linkFirst()
     expect(posts("setValue").at(-1)!.value).toBe("{size.md}")
     leaveAndReturn(SM)
     expect(screen.getByTitle("Pick a different token").textContent).toBe(
@@ -991,11 +995,7 @@ describe("an edit still on its way to the file (#224)", () => {
 
     it("starts a new type with no value over a reference just picked", () => {
       show(FRESH, all as never)
-      fireEvent.click(screen.getByRole("button", { name: "Link to token" }))
-      fireEvent.keyDown(
-        screen.getByPlaceholderText("Search tokens to reference…"),
-        { key: "Enter" },
-      )
+      linkFirst()
       expect(posts("setValue").at(-1)!.value).toMatch(/^\{.+\}$/)
       choose("dimension")
       expect(posts("setType").at(-1)!.starterValue).toBeUndefined()
