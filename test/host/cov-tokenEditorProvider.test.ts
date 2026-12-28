@@ -10,6 +10,7 @@ vi.mock("vscode", () => import("./vscode-stub"))
 
 import * as stub from "./vscode-stub"
 import { indexTokens } from "../../src/core/resolve"
+import { registerActiveSet } from "../../src/host/activeSet"
 import { setDeletePrompt } from "../../src/host/deprecate"
 import { TokenEditorProvider } from "../../src/host/tokenEditorProvider"
 import {
@@ -1149,6 +1150,31 @@ describe("modes", () => {
       })
       expect(stub.shown).toEqual(["Error: Unable to write into user settings."])
     })
+  })
+
+  it("setMode shows the mode it had after a choice that could not be saved (#239)", async () => {
+    const subscriptions: Array<{ dispose(): void }> = []
+    registerActiveSet({
+      subscriptions,
+      workspaceState: {
+        get: () => undefined,
+        update: async () => {
+          throw new Error("Unable to save.")
+        },
+      },
+    } as never)
+    try {
+      const { send, posted } = await openLight()
+      await send({ type: "ready" })
+      await send({ type: "setMode", context: "dark" })
+      expect(posted.at(-1)).toMatchObject({
+        type: "update",
+        modes: { active: "light" },
+      })
+      expect(stub.shown).toEqual(["Error: Unable to save."])
+    } finally {
+      for (const s of subscriptions) s.dispose()
+    }
   })
 
   it("setModeView writes where a workspace value already is, else the user's", async () => {
