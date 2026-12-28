@@ -42,10 +42,17 @@ export function ColorEditor({ value, onChange }: EditorProps) {
     if (c) onChange(buildFromColor(c, space, color.alpha))
   }
 
+  // Alpha digits typed, #rrggbbaa, set the alpha. Without them, or with those
+  // shown, it stays exact: the hex rounds it.
   const changeHex = (h: string) => {
-    const built = buildFromHex(h, color.colorSpace)
+    const text = h.trim().toLowerCase()
+    const built = buildFromHex(text, color.colorSpace)
     if (!built) return false
-    const next = { ...built, alpha: color.alpha }
+    const digits = /^#[0-9a-f]{8}$/.test(text) ? text.slice(7) : ""
+    const next =
+      digits && digits !== hex.slice(7)
+        ? built
+        : { ...built, alpha: color.alpha }
     onChange(next)
     return hexText(next) !== hex
   }
