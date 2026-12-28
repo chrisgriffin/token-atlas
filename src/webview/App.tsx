@@ -346,13 +346,14 @@ export function App() {
   }
 
   // Below the early returns, so these act on a loaded model.
-  /** The type the groups above `path` give, new ones on their way included. */
-  const givenType = (path: string[]): TokenType | undefined => {
+  /** The type the groups above `path` give, new ones and removals on their
+   *  way included unless `asRead`, which is the file's own. */
+  const givenType = (path: string[], asRead = false): TokenType | undefined => {
     if (!path.length) return undefined
     const above = path.slice(0, -1)
-    const sent = waitingFor(above.join(".")).type.at(-1)
+    const sent = asRead ? undefined : waitingFor(above.join(".")).type.at(-1)
     const own = sent ? sent.to : findGroup(model.root, above)?.type
-    return own ?? givenType(above)
+    return own ?? givenType(above, asRead)
   }
   /** `token` once the type and value on their way land, a reference just
    *  picked included: what an edit made meanwhile builds on. */
@@ -365,8 +366,11 @@ export function App() {
       : token.typeIsInherited
         ? undefined
         : token.type
+    // The model's type stands only where no group gave it ($extends filled
+    // it in): one a group gave goes with a removal on its way.
+    const fromExtends = !newType && !givenType(token.path, true)
     const type =
-      own ?? givenType(token.path) ?? (newType ? undefined : token.type)
+      own ?? givenType(token.path) ?? (fromExtends ? token.type : undefined)
     return {
       ...token,
       type,

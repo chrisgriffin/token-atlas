@@ -1121,6 +1121,42 @@ describe("an edit still on its way to the file (#224)", () => {
         },
       )
 
+      const opacity = { opacity: { $type: "number", none: { $value: 0 } } }
+      const NONE_AT = ["opacity", "none"]
+
+      it("a group type taken off leaves its tokens untyped for the bar", () => {
+        show(["opacity"], opacity as never)
+        choose("")
+        pickRow("opacity.none")
+        expect(bulkType("dimension")).toEqual([
+          { path: NONE_AT, tokenType: "dimension", starterValue: px(16) },
+        ])
+      })
+
+      it("a group type taken off leaves its tokens untyped for a cell", () => {
+        show(["opacity"], opacity as never)
+        choose("")
+        editCell(cell("opacity.none", 1), "8px")
+        expect(written()).toBe("8px")
+      })
+
+      it("a cell still reads a token's own type taken off as before", () => {
+        show(NONE_AT, {
+          opacity: { none: { $type: "number", $value: 0 } },
+        } as never)
+        choose("")
+        editCell(cell("opacity.none", 1), "0.5")
+        expect(written()).toBe(0.5)
+      })
+
+      it("a group type taken off leaves its tokens untyped for the panel", () => {
+        show(["opacity"], opacity as never)
+        choose("")
+        open(NONE_AT)
+        choose("dimension")
+        expect(posts("setType").at(-1)!.starterValue).toEqual(px(16))
+      })
+
       it("a value typed in a cell is read as its group's new type", () => {
         show(["size"], {
           size: { $type: "number", in: { sm: { $value: 8 } } },

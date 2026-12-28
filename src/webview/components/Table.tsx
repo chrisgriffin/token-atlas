@@ -1053,8 +1053,10 @@ function ValueCell({
           tabbable={tabbable}
           title={title ?? "Click to edit"}
           commit={t => {
-            // With its type just taken off and no other, it reads as before.
-            const parsed = parseInline(t, latest.type ?? token.type, base)
+            // With its own type just taken off and no other, it reads as
+            // before; one a group gave goes with the group's.
+            const was = token.typeIsInherited ? undefined : token.type
+            const parsed = parseInline(t, latest.type ?? was, base)
             if (parsed === undefined) return false
             setValue(parsed)
             return true
