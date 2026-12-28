@@ -503,14 +503,11 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
         case "setMode": {
           const found = await modesFor(document)
           if (!found) break
-          const active = activeResolution()
-          const input =
-            active?.resolver === found.resolver ? { ...active.input } : {}
-          input[found.modes.modifier] = msg.context
           await orRefused(() =>
             vscode.commands.executeCommand("tokenAtlas.chooseActiveSet", {
               resolver: found.resolver,
-              input,
+              input: { [found.modes.modifier]: msg.context },
+              keepOthers: true,
             }),
           )
           break
