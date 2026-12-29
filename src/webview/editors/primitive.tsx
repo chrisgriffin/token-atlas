@@ -8,14 +8,13 @@ import {
   DimensionField,
   DurationField,
   NumberInput,
-  isRef,
   Row,
   Select,
   TextInput,
   type Dimension,
   type Duration,
 } from "./fields"
-import { obj, WEIGHT_VALUES, weightCss, weightKeyword } from "../lib/css"
+import { WEIGHT_VALUES, weightCss, weightKeyword } from "../lib/css"
 import { starterColor } from "../lib/defaults"
 import {
   COLOR_SPACES,
@@ -26,19 +25,18 @@ import {
   fromHexBox,
   toColor,
   hexText,
+  withReadAlpha,
   type DtcgColor,
 } from "./color"
 
 export function ColorEditor({ value, onChange, resolved }: EditorProps) {
   const written: DtcgColor = colorOf(value) ?? starterColor("#000000")
 
-  const hex = hexText(value) // not `written`, whose components are rounded
-  // A reference counts as the number it resolves to. Any other alpha that is
-  // no number shows as an empty box, and an edit drops it.
-  const stored = isRef(written.alpha) ? obj(resolved).alpha : written.alpha
-  const alpha = typeof stored === "number" ? stored : undefined
-  const color = { ...written, alpha }
-  const shownAlpha = alpha ?? (written.alpha === undefined ? 1 : NaN)
+  // An alpha that is no number shows as an empty box, and an edit drops it.
+  const color = withReadAlpha(written, resolved)
+  // From `value`, not `written`, whose components are rounded.
+  const hex = hexText(withReadAlpha(value, resolved))
+  const shownAlpha = color.alpha ?? (written.alpha === undefined ? 1 : NaN)
   const labels = CHANNEL_LABELS[color.colorSpace] ?? ["1", "2", "3"]
   // Color text's edits build from the text, exact: `written` rounds it.
   const text = typeof value === "string" ? toColor(value) : null
