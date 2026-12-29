@@ -158,6 +158,20 @@ describe("a color value with the wrong components", () => {
     expect(toRgba01(value)).toBeNull()
   })
 
+  it.each(
+    ["srgb", "hsl", "lab", "oklch"].flatMap(space =>
+      [[1, 0], [1], [], [0, 0, 0, 0]].map((parts): [string, number[]] => [
+        space,
+        parts,
+      ]),
+    ),
+  )(
+    "builds nothing for a color without three channels (#276): %s %j",
+    (space, components) => {
+      expect(buildFromComponents(space, components)).toBeNull()
+    },
+  )
+
   it("reads a `none` component, and rejects an alpha that is not a number", () => {
     expect(toHex({ colorSpace: "hsl", components: ["none", 0, 100] })).toBe(
       "#ffffff",

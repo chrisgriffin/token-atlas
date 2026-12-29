@@ -300,12 +300,14 @@ export function buildFromHex(
 }
 
 /** Build a DTCG color from explicit components in a space, one that is no
- *  finite number read as 0: colorjs would make the hex of it `#NaNNaNNaN`. */
+ *  finite number read as 0: colorjs would make the hex of it `#NaNNaNNaN`.
+ *  Null without exactly three, which is no color (`toColor`). */
 export function buildFromComponents(
   colorSpace: string,
   components: number[],
   alpha?: number,
 ): DtcgColor | null {
+  if (components.length !== 3) return null
   try {
     const c = new Color(
       colorjsId(colorSpace),
