@@ -109,6 +109,16 @@ const choose = async (arg?: unknown) => {
   await flush()
 }
 
+/** Holds every save until it is called. */
+const hold = () => {
+  let release = () => {}
+  saving = new Promise<void>(r => (release = r))
+  return release
+}
+/** Starts a choice without waiting for it to be saved. */
+const start = (arg: unknown) =>
+  stub.commands.executeCommand("tokenAtlas.chooseActiveSet", arg)
+
 type Item = {
   label: string
   description?: string
@@ -253,14 +263,6 @@ describe("a choice that could not be saved (#239)", () => {
 })
 
 describe("a choice still being saved (#239)", () => {
-  /** Holds every save until it is called. */
-  const hold = () => {
-    let release = () => {}
-    saving = new Promise(r => (release = r))
-    return release
-  }
-  const start = (arg: unknown) =>
-    stub.commands.executeCommand("tokenAtlas.chooseActiveSet", arg)
   const C = "/ws/brand-c.tokens.json"
 
   beforeEach(() => {
@@ -712,14 +714,6 @@ describe("a file renamed while the active set is being saved (#280)", () => {
   const NEW = "/ws/new.tokens.json"
   const R = "/ws/app.resolver.json"
   const theme = { contexts: ["light", "dark"], default: "light" }
-  /** Holds every save until it is called. */
-  const hold = () => {
-    let release = () => {}
-    saving = new Promise(r => (release = r))
-    return release
-  }
-  const start = (arg: unknown) =>
-    stub.commands.executeCommand("tokenAtlas.chooseActiveSet", arg)
   /** Renames a file or folder as VS Code does, which tells of it before the
    *  file watcher tells of the files gone and new. */
   const move = async (from: string, to: string) => {
