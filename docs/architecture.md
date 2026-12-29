@@ -67,7 +67,7 @@ _Reopen Editor With… → Token Editor_ hands the file to `host/tokenEditorProv
 ```bash
 npm install
 npm run watch             # rebuild on change
-npm run format:check      # prettier, with the shared @chrisgriffin/config style
+npm run format:check      # prettier, with the shared @chrisgriffinio/config style
 npm run lint              # eslint, from eslint.config.mjs on the shared base
 npm run typecheck         # tsc --noEmit
 npm test                  # vitest: core, webview and repo-shape tests
