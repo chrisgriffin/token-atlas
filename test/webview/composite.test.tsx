@@ -594,3 +594,58 @@ describe("Composite colour sub-fields", () => {
     })
   })
 })
+
+describe("black typed over a color no hex can show (#279)", () => {
+  const bad = { colorSpace: "srgb", components: ["x", 0, 0] }
+  const black = { colorSpace: "srgb", components: [0, 0, 0], hex: "#000000" }
+  /** Types "#000000" as a person does, over what the box shows. */
+  const typeBlack = () => {
+    const input = hexField("#000000")
+    fireEvent.focus(input)
+    fireEvent.change(input, { target: { value: "#00000" } })
+    fireEvent.change(input, { target: { value: "#000000" } })
+    fireEvent.blur(input)
+  }
+  const width = { value: 1, unit: "px" }
+  const editors: Array<
+    [string, typeof ColorEditor, (color: unknown) => unknown]
+  > = [
+    ["a color token", ColorEditor, color => color],
+    ["a shadow", ShadowEditor, color => ({ color })],
+    ["a border", BorderEditor, color => ({ color, width, style: "solid" })],
+    ["a gradient", GradientEditor, color => [{ color, position: 0 }]],
+  ]
+
+  it.each(editors)("is written in %s", (_, Editor, holding) => {
+    const onChange = vi.fn()
+    render(<Editor value={holding(bad)} onChange={onChange} />)
+    fireEvent.focus(hexField("#000000"))
+    fireEvent.blur(hexField("#000000"))
+    expect(onChange).not.toHaveBeenCalled()
+    typeBlack()
+    expect(onChange.mock.calls).toEqual([[holding(black)]])
+    expect(hexField("#000000")).toBeTruthy()
+  })
+
+  it.each(editors)(
+    "writes nothing over a channel that is a reference: %s",
+    (_, Editor, holding) => {
+      const onChange = vi.fn()
+      const components = [0.8, { $ref: "#/blue/$value/components/0" }, 0.2]
+      const color = { colorSpace: "srgb", components }
+      render(<Editor value={holding(color)} onChange={onChange} />)
+      typeBlack()
+      expect(onChange).not.toHaveBeenCalled()
+    },
+  )
+
+  it.each(editors)(
+    "writes nothing where it is black: %s",
+    (_, Editor, holding) => {
+      const onChange = vi.fn()
+      render(<Editor value={holding(black)} onChange={onChange} />)
+      typeBlack()
+      expect(onChange).not.toHaveBeenCalled()
+    },
+  )
+})
