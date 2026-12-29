@@ -188,6 +188,15 @@ describe("opening", () => {
     })
   })
 
+  it("posts srgb for a defaultColorSpace the format does not have (#263)", async () => {
+    stub.settings.global = { defaultColorSpace: "p3" }
+    const { send, posted } = await openEditor()
+    await send({ type: "ready" })
+    expect(posted.find(m => m.type === "init")).toMatchObject({
+      settings: { defaultColorSpace: "srgb" },
+    })
+  })
+
   it("re-sends the model when a tokenAtlas setting changes, and not for another", async () => {
     const { posted } = await openEditor()
     stub.emit("onDidChangeConfiguration", {
@@ -1121,8 +1130,9 @@ describe("modes", () => {
     })
   })
 
-  it("setModeValue into a file that will not open posts the error", async () => {
+  it("a mode's file that will not open: setModeValue says why and keeps the editor (#264)", async () => {
     const { send, posted } = await openLight()
+    await send({ type: "ready" })
     stub.disk.delete("/ws/dark.tokens.json")
     await send({
       type: "setModeValue",
@@ -1130,10 +1140,28 @@ describe("modes", () => {
       path: ["color", "bg"],
       value: "#111111",
     })
-    expect(posted).toContainEqual({
-      type: "error",
-      message: "Error: ENOENT /ws/dark.tokens.json",
+    expect(posted.map(m => m.type)).toEqual(["init", "update"])
+    expect(posted.at(-1)).toMatchObject({ edited: 1 })
+    expect(stub.shown).toEqual(["Error: ENOENT /ws/dark.tokens.json"])
+  })
+
+  it("a mode's file that cannot take the value: setModeValue says why and keeps the editor (#264)", async () => {
+    const { send, posted } = await openLight()
+    // `color` is a group in the light file.
+    stub.disk.set("/ws/dark.tokens.json", '{ "color": "#000000" }')
+    invalidateWorkspaceIndex()
+    await send({ type: "ready" })
+    await send({
+      type: "setModeValue",
+      context: "dark",
+      path: ["color", "bg"],
+      value: "#111111",
     })
+    expect(posted.map(m => m.type)).not.toContain("error")
+    expect(posted.at(-1)).toMatchObject({ type: "update", edited: 1 })
+    expect(stub.shown).toEqual([
+      "Error: Can not add index to parent of type string",
+    ])
   })
 
   describe("an intent VS Code does not carry out (#228)", () => {
@@ -1162,6 +1190,18 @@ describe("modes", () => {
               }),
           )
         },
+      ],
+      [
+        "setColumnWidths (#264)",
+        { type: "setColumnWidths", widths: {} },
+        () => {
+          vi.spyOn(context.globalState, "update").mockImplementation(failing)
+        },
+      ],
+      [
+        "openAsText (#264)",
+        { type: "openAsText" },
+        () => stub.commands.registerCommand("vscode.openWith", failing),
       ],
     ])("%s says why and keeps the editor", async (_, msg, fail) => {
       fail()

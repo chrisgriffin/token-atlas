@@ -4,20 +4,19 @@
  * file re-exports the webview-facing surface and adds what a hex box shows.
  */
 import {
-  buildFromColor,
   buildFromHex,
+  fromCssColor,
   isDtcgColor,
-  toColor,
   toHex,
   type DtcgColor,
 } from "../../core/color"
 import { obj } from "../lib/css"
+import { settings } from "../lib/settings"
 import { isRef } from "./fields"
 
 export {
   COLOR_SPACES,
   CHANNEL_LABELS,
-  isDtcgColor,
   toColor,
   buildFromColor,
   buildFromComponents,
@@ -35,16 +34,22 @@ export function withReadAlpha<T>(value: T, resolved: unknown): T {
   return { ...value, alpha: typeof alpha === "number" ? alpha : undefined }
 }
 
-/** What an edit keeps of `value`: a color's own space and alpha, or for color
- *  text, such as a legacy hex, its alpha in `textSpace`. */
-export function keptOf(
+/** `value` as a color object: color text, such as a legacy hex, in its own
+ *  space. Null for a value that is no color. */
+export const colorOf = (value: unknown): DtcgColor | null =>
+  isDtcgColor(value)
+    ? value
+    : typeof value === "string"
+      ? fromCssColor(value)
+      : null
+
+/** What an edit keeps of `value`: a color's own space and alpha. A value that
+ *  is no color has neither, so the edit makes a new one, in `newSpace`. */
+export const keptOf = (
   value: unknown,
-  textSpace: string,
-): Pick<DtcgColor, "colorSpace" | "alpha"> {
-  if (isDtcgColor(value)) return value
-  const parsed = toColor(value)
-  return parsed ? buildFromColor(parsed, textSpace) : { colorSpace: textSpace }
-}
+  newSpace = settings().defaultColorSpace,
+): Pick<DtcgColor, "colorSpace" | "alpha"> =>
+  colorOf(value) ?? { colorSpace: newSpace }
 
 /** Whether color text that is not a hex, such as `rgb(0 0 0 / 0.5)`, has a
  *  part after its three channels: its alpha. */

@@ -39,6 +39,7 @@ How it is built:
 - **The alias picker shows a swatch and the token's path in monospace.** A token that is not a color gets its type's icon.
 - **No Value and Alias tabs.** The detail panel has one Value section, which shows whichever the token holds.
 - **A color typed without alpha keeps the alpha it had**, in the panel's hex boxes and in a table cell, and so does one picked with a swatch. Eight digits set it, `ff` for opaque, and so does alpha in `rgb()` or other color text. A short hex sets it only in a cell, which writes once the edit is done: in the panel `#ff00` is also a pause on the way to `#ff0000`.
+- **An edit over color text is written in the text's own space**, from every control: sRGB for a hex, HSL for `hsl()`, and sRGB for a space the format does not have. `tokenAtlas.defaultColorSpace` is only for a color with nothing to keep: a new one, or one in place of a value that is no color.
 - **An alpha that is not a number shows as an empty box in the panel**, and any edit to the color there drops or replaces it. A reference shows the number it resolves to, and an edit writes that number. The hex box and swatch there go by the same alpha.
 - **Color channels show the numbers the file holds.** sRGB red, green and blue stay 0 to 1, not 0 to 255.
 
@@ -67,6 +68,7 @@ The header is still open to a better design. Until it gets one:
 - **Tokens Studio `$themes` get no mode columns.** They are sets inside one file, not a file per mode.
 - **A file whose own tokens hold `$extensions.mode` values gets the switch and the columns too.** An edit writes that mode's entry in the same file. When a resolver also lists the file as a mode, the resolver's modes show instead.
 - **A resolver's modes also switch from the status bar**, or with **Token Atlas: Choose Active Token Files** (`src/host/activeSet.ts`). Modes inside the tokens switch only in the editor.
+- **A mode's file that will not open leaves the editor open**, as anything else that fails does. A message says why, and the cell goes back to what the file has.
 
 ## Resizing
 

@@ -15,13 +15,14 @@ import {
   type Duration,
 } from "./fields"
 import { WEIGHT_VALUES, weightCss, weightKeyword } from "../lib/css"
+import { starterColor } from "../lib/defaults"
 import {
   COLOR_SPACES,
   CHANNEL_LABELS,
   buildFromColor,
   buildFromComponents,
+  colorOf,
   fromHexBox,
-  isDtcgColor,
   toColor,
   hexText,
   withReadAlpha,
@@ -29,20 +30,20 @@ import {
 } from "./color"
 
 export function ColorEditor({ value, onChange, resolved }: EditorProps) {
-  const written: DtcgColor = isDtcgColor(value)
-    ? value
-    : toColor(value)
-      ? buildFromColor(toColor(value)!, "srgb")
-      : { colorSpace: "srgb", components: [0, 0, 0] }
+  const written: DtcgColor = colorOf(value) ?? starterColor("#000000")
 
   // An alpha that is no number shows as an empty box, and an edit drops it.
   const color = withReadAlpha(written, resolved)
-  const hex = hexText(color)
+  // From `value`, not `written`, whose components are rounded.
+  const hex = hexText(withReadAlpha(value, resolved))
   const shownAlpha = color.alpha ?? (written.alpha === undefined ? 1 : NaN)
   const labels = CHANNEL_LABELS[color.colorSpace] ?? ["1", "2", "3"]
+  // Color text's edits build from the text, exact: `written` rounds it.
+  const text = typeof value === "string" ? toColor(value) : null
+  const source = () => text ?? toColor(color)
 
   const changeSpace = (space: string) => {
-    const c = toColor(color)
+    const c = source()
     if (c) onChange(buildFromColor(c, space, color.alpha))
   }
 
@@ -54,7 +55,10 @@ export function ColorEditor({ value, onChange, resolved }: EditorProps) {
   }
 
   const changeComponent = (i: number, n: number) => {
-    const comps = [...color.components]
+    const own = text && toColor(written)
+    const comps = own
+      ? text.to(own.space.id).coords.map(Number)
+      : [...color.components]
     comps[i] = n
     const next = buildFromComponents(color.colorSpace, comps, color.alpha)
     if (!next) return false
@@ -63,7 +67,7 @@ export function ColorEditor({ value, onChange, resolved }: EditorProps) {
   }
 
   const changeAlpha = (a: number) => {
-    const c = toColor(color)
+    const c = source()
     if (!c) return false
     const next = buildFromColor(
       c,
