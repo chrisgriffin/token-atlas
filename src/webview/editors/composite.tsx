@@ -25,7 +25,6 @@ import {
 import { CubicBezierEditor, FontWeightEditor, writeFamily } from "./primitive"
 import { fromHexBox, hexText, keptOf } from "./color"
 import { STROKE_KEYWORDS } from "../lib/css"
-import { settings } from "../lib/settings"
 import { starterColor } from "../lib/defaults"
 
 const obj = (v: unknown): Record<string, unknown> =>
@@ -79,8 +78,8 @@ const fieldsOf =
   )
 
 /** A compact color sub-field: swatch picker and hex text, writing a 2025.10
- *  colour object in the colour's own space (the configured one for a legacy
- *  string). Text that is not a colour writes nothing. */
+ *  colour object in the space `keptOf` gives. Text that is not a colour writes
+ *  nothing. */
 function ColorSubField({
   value,
   onChange,
@@ -89,7 +88,7 @@ function ColorSubField({
   onChange: (c: unknown) => void
 }) {
   const hex = hexText(value)
-  const color = keptOf(value, settings().defaultColorSpace)
+  const color = keptOf(value)
   const write = (input: string) => {
     const next = fromHexBox(input, hex, color.colorSpace, color.alpha)
     if (!next) return false

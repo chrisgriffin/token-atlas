@@ -776,11 +776,24 @@ export function registerIndexInvalidation(
   // tokenAtlas.exclude — after which it is a candidate like any other.
   let watchers: vscode.FileSystemWatcher[] = []
   const created = new Set<string>()
+  // The files and folders renamed in VS Code, by both names. A scan running
+  // since has the new ones, so the watchers' word of either name waits for it
+  // to end rather than starting another. None is dropped: the word can come
+  // late, and a wait too many only puts off what it changes to the scan's end.
+  const renamed = new Set<string>()
+  const isRenamed = (uri: vscode.Uri) =>
+    [...renamed].some(name => `${uri.toString()}/`.startsWith(`${name}/`))
+  const scanEnded = async () => {
+    while (!candidates && scanning) await scanning
+  }
   const written = async (uri: vscode.Uri, isNew = false) => {
     if (isOwnStorage(uri)) return // never scanned, so never a reason to rescan
+    if (isRenamed(uri)) await scanEnded()
     if (candidates?.has(uri.toString())) {
-      if (openText(uri) !== undefined) return // the open buffer speaks for it
-      if (updateFile(uri, await readCapped(uri))) indexChanged(false)
+      // An open buffer speaks for its file, one opened since the scan too.
+      const disk =
+        openText(uri) === undefined ? await readCapped(uri) : undefined
+      if (updateFile(uri, openText(uri) ?? disk)) indexChanged(false)
       return
     }
     const text = hasTokenExtension(uri.path)
@@ -797,7 +810,8 @@ export function registerIndexInvalidation(
       created.add(uri.toString())
     }
   }
-  const deleted = (uri: vscode.Uri) => {
+  const deleted = async (uri: vscode.Uri) => {
+    if (isRenamed(uri)) await scanEnded()
     const key = uri.toString()
     created.delete(key)
     if (candidates?.has(key)) {
@@ -838,6 +852,8 @@ export function registerIndexInvalidation(
     // index would hand out the old name of a file it holds, is scanning, or
     // listed and could not read; a candidate read as tokenless stays put.
     vscode.workspace.onDidRenameFiles(({ files }) => {
+      for (const { oldUri, newUri } of files)
+        renamed.add(oldUri.toString()).add(newUri.toString())
       const held = fileCache &&
         resolverCache &&
         unread && [
