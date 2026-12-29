@@ -121,6 +121,27 @@ describe("the hex fallback written into a token file", () => {
   })
 })
 
+describe("the hex of a color with a none component (#259)", () => {
+  it.each([
+    ["hsl", ["none", 50, 50]],
+    ["hsl", [120, "none", 50]],
+    ["hsl", [120, 50, "none"]],
+    ["hwb", ["none", 10, 10]],
+    ["hsl", [120, "50%", 50]],
+    ["lch", [50, 20, "none"]],
+    ["srgb", ["none", 0.5, 0.5]],
+    ["hsl", [Infinity, 50, 50]],
+    ["hsl", [120, -Infinity, 50]],
+    ["hsl", [120, 50, JSON.parse("1e999")]],
+    ["lch", [50, 20, Infinity]],
+    ["srgb", [NaN, 0.5, 0.5]],
+  ])("is the hex of the color it writes: %s %j", (space, components) => {
+    const built = buildFromComponents(space, components as number[])!
+    expect(built.hex).toMatch(/^#[0-9a-f]{6}$/)
+    expect(built.hex).toBe(toHex({ ...built, hex: undefined }))
+  })
+})
+
 describe("a color value with the wrong components", () => {
   it.each([
     [[1, 0]],
