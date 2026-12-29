@@ -103,12 +103,12 @@ function clamp01(n: number): number {
   return Math.max(0, Math.min(1, n))
 }
 
-/** Color text as a colorjs Color, a channel it lacks (`none`) read as 0:
- *  colorjs makes it NaN, and `hsl(none 50% 50%)` the hex `#NaNNaNNaN`. A
- *  missing alpha stays NaN. Throws when the text is no color. */
+/** Color text as a colorjs Color, a channel written `none` read as 0: colorjs
+ *  makes it NaN, and `hsl(none 50% 50%)` the hex `#NaNNaNNaN`. Any other NaN
+ *  is a typo, and not guessed at. Throws when the text is no color. */
 function fromText(text: string): Color {
   const { space, coords, alpha } = new Color(text)
-  const read = coords.map(c => (Number.isNaN(Number(c)) ? 0 : Number(c)))
+  const read = coords.map(c => ((c as { none?: boolean }).none ? 0 : c))
   return new Color(space, read as [number, number, number], alpha)
 }
 

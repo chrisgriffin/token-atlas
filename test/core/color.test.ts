@@ -135,6 +135,11 @@ describe("color text with a missing part (#275)", () => {
         buildFromColor(toColor(value)!, space),
       )
   })
+
+  it("is not what a mistyped channel is", () => {
+    for (const text of ["rgb(1O0% 0% 0%)", "hsl(xdeg 50% 50%)"])
+      expect(toHex(text)).toContain("NaN")
+  })
 })
 
 describe("the hex fallback written into a token file", () => {
