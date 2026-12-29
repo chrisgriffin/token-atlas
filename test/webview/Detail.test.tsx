@@ -494,6 +494,33 @@ describe("a field follows its value after two pauses that changed nothing (#222)
   })
 })
 
+describe("a field shows its value again when left with text it does not use (#230)", () => {
+  const red = { colorSpace: "srgb", components: [1, 0, 0], hex: "#ff0000" }
+  const border = { color: red, width: { value: 1, unit: "px" }, style: "solid" }
+  it.each<
+    [string, string, unknown, "textbox" | "spinbutton", number, string, string]
+  >([
+    ["hex", "color", red, "textbox", 0, "nope", "#ff0000"],
+    ["hex, same color", "color", red, "textbox", 0, "#F00", "#ff0000"],
+    ["border hex", "border", border, "textbox", 0, "nope", "#ff0000"],
+    ["alpha", "color", red, "spinbutton", 3, "1.5", "1"],
+    ["curve x1", "cubicBezier", [1, 0, 1, 1], "spinbutton", 0, "1.5", "1"],
+    ["font family", "fontFamily", "Inter", "textbox", 0, "Inter,", "Inter"],
+  ])("%s", (_, type, value, role, nth, typed, shown) => {
+    renderDetail(token(["t"], value, { type: type as TokenType }))
+    const box = () => screen.getAllByRole<HTMLInputElement>(role)[nth]
+    for (const leave of [
+      () => fireEvent.blur(box()),
+      () => fireEvent.keyDown(box(), { key: "Enter" }),
+    ]) {
+      fireEvent.change(box(), { target: { value: typed } })
+      expect(box().value).toBe(typed)
+      leave()
+      expect(box().value).toBe(shown)
+    }
+  })
+})
+
 describe("Detail inherited row panel", () => {
   it("inherited row panel: an inherited token offers no rename, move or delete; an owned one keeps all three", () => {
     renderDetail({

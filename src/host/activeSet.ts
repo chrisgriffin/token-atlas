@@ -68,6 +68,18 @@ interface FileTheme extends TokenTheme {
 
 type TokenFile = { uri: vscode.Uri; text: string }
 
+/** The files a set names: its entries, and the resolver of a resolution. */
+interface Files {
+  entries: string[]
+  chosen?: ResolutionArg
+}
+
+/** What to make active: the files, and for a resolution the rest. */
+interface Choice extends Files {
+  inOrder?: boolean
+  label?: string
+}
+
 export function registerActiveSet(context: vscode.ExtensionContext): void {
   setActiveSet(
     context.workspaceState.get<string[]>(STORAGE_KEY) ?? [],
@@ -82,45 +94,121 @@ export function registerActiveSet(context: vscode.ExtensionContext): void {
   statusBar.command = "tokenAtlas.chooseActiveSet"
   statusBar.name = "Token Atlas token set"
 
-  const store = async (
+  /** The active resolution's label. Not read back from workspace state, which
+   *  has a new one before it is saved. */
+  let activeLabel = context.workspaceState.get<string>(LABEL_KEY)
+
+  /** What workspace state holds for a set, by key. */
+  const entriesOf = (
     entries: string[],
-    inOrder = false,
+    inOrder: boolean,
     label?: string,
     chosen?: ResolutionArg,
-  ) => {
-    setActiveSet(entries, inOrder, chosen)
-    await context.workspaceState.update(
-      STORAGE_KEY,
-      entries.length ? entries : undefined,
-    )
-    await context.workspaceState.update(ORDERED_KEY, inOrder || undefined)
-    await context.workspaceState.update(
-      LABEL_KEY,
-      (inOrder && label) || undefined,
-    )
-    await context.workspaceState.update(RESOLUTION_KEY, chosen)
-    await refresh()
+  ): Array<[string, unknown]> => [
+    [STORAGE_KEY, entries.length ? entries : undefined],
+    [ORDERED_KEY, inOrder || undefined],
+    [LABEL_KEY, (inOrder && label) || undefined],
+    [RESOLUTION_KEY, chosen],
+  ]
+  const write = async ([key, value]: [string, unknown]) =>
+    context.workspaceState.update(key, value)
+
+  /** Saves the set one change at a time: a save takes a moment, and what
+   *  comes next, such as a rename, must find what it leaves stored. */
+  let last: Promise<unknown> = Promise.resolve()
+  const inTurn = (change: () => Promise<void>): Promise<void> => {
+    const done = last.then(change)
+    last = done.catch(() => {})
+    return done
   }
 
-  /** Make one resolution of `doc` active. */
-  const storeResolution = (doc: ResolverDoc, input: Record<string, string>) => {
+  /** Each rename so far, as what it makes of an entry. */
+  const renames: Array<(entry: string) => string> = []
+  /** `entry`, as named after the first `known` renames, by its name now, or
+   *  after the first `upTo`. */
+  const nameNow = (entry: string, known: number, upTo?: number) =>
+    renames.slice(known, upTo).reduce((name, move) => move(name), entry)
+  /** `set` with its files as named after the first `known` renames, by their
+   *  names now; itself when they have those. A resolution's sources are what
+   *  its $refs name, so a rename moves them only with their resolver. */
+  const follow = (set: Files, known: number): Files => {
+    const at = (entry: string) => nameNow(entry, known)
+    const { entries, chosen } = set
+    if ((chosen ? [chosen.resolver] : entries).every(e => at(e) === e))
+      return set
+    return {
+      entries: entries.map(at),
+      chosen: chosen && { ...chosen, resolver: at(chosen.resolver) },
+    }
+  }
+  /** How many of them what is stored has followed. The active set itself
+   *  follows each one at once. */
+  let stored = 0
+
+  /** The token and resolver files, with how many renames their names hold:
+   *  scanned again while a rename lands during the scan, since the scan may
+   *  or may not carry it, and naming it twice moves an entry too far. */
+  const scan = async () => {
+    for (;;) {
+      const known = renames.length
+      const files = await findTokenFiles()
+      const found = await findResolverFiles()
+      if (renames.length === known) return { known, files, found }
+    }
+  }
+
+  /** Makes a choice the active set once it is saved. One that cannot be puts
+   *  back what was stored, as VS Code holds the new values even then. The
+   *  choice is worked out in its turn, from the set it finds, and follows the
+   *  files renamed since it was begun, when `known` renames had been made. */
+  const store = (known: number, choose: () => Choice) =>
+    inTurn(async () => {
+      const choice = choose()
+      const { inOrder = false, label } = choice
+      const { entries, chosen } = follow(choice, known)
+      const upTo = renames.length
+      const next = entriesOf(entries, inOrder, label, chosen)
+      const was = next.map(([key]): [string, unknown] => [
+        key,
+        context.workspaceState.get(key),
+      ])
+      try {
+        await Promise.all(next.map(write))
+      } catch (err) {
+        await Promise.allSettled(was.map(write))
+        throw err
+      }
+      activeLabel = label
+      stored = upTo
+      // By the names a rename during the save has given them.
+      const now = follow({ entries, chosen }, upTo)
+      setActiveSet(now.entries, inOrder, now.chosen)
+      await refresh()
+    })
+
+  /** One resolution of `doc`. */
+  const resolutionOf = (
+    doc: ResolverDoc,
+    input: Record<string, string>,
+  ): Choice => {
     // Named in full, defaults included, as the picker lists it.
     const label = doc.resolver.modifiers
       .map(m => `${m.name}: ${input[m.name] ?? m.default}`)
       .join(" · ")
-    return store(
-      entriesFor(doc.uri, doc.resolver, input),
-      true,
-      label ? `${doc.name} — ${label}` : doc.name,
-      { resolver: doc.uri.toString(), input },
-    )
+    return {
+      entries: entriesFor(doc.uri, doc.resolver, input),
+      inOrder: true,
+      label: label ? `${doc.name} — ${label}` : doc.name,
+      chosen: { resolver: doc.uri.toString(), input },
+    }
   }
 
   /** Show the set only where there is a choice to make. */
   const refresh = async () => {
+    const resolvers = resolversIn(await findResolverFiles())
+    // Read last: a scan that a rename overtook has the old names, once.
     const files = await findTokenFiles()
     const themes = themesIn(files)
-    const resolvers = await resolversIn()
     if (files.length < 2 && themes.length === 0 && resolvers.length === 0) {
       statusBar.hide()
       return
@@ -128,7 +216,7 @@ export function registerActiveSet(context: vscode.ExtensionContext): void {
     const chosen = files.filter(f => isActive(f.uri))
     // A resolution or theme the set matches exactly is what the author would call it.
     const themeName = activeSetOrdered()
-      ? context.workspaceState.get<string>(LABEL_KEY)
+      ? activeLabel
       : themes.find(t => sameSet(t.entries, activeSet()))?.name
     const parts = chosen.flatMap(
       f => activeGroupsFor(f.uri) ?? [shortName(f.uri)],
@@ -157,33 +245,38 @@ export function registerActiveSet(context: vscode.ExtensionContext): void {
     statusBar,
     // `uris` skips the picker — for tests, tasks and keybindings that want a
     // named set. Undefined opens the picker. A `{ resolver, input }` that names
-    // no resolution rejects with the reason.
+    // no resolution rejects with the reason. With `keepOthers`, for the visual
+    // editor's own mode switch, a modifier the input leaves out stays as the
+    // active resolution of that resolver has it.
     vscode.commands.registerCommand(
       "tokenAtlas.chooseActiveSet",
-      async (uris?: string[] | ResolutionArg) => {
-        const files = await findTokenFiles()
+      async (uris?: string[] | (ResolutionArg & { keepOthers?: boolean })) => {
+        const asked = renames.length
+        const { known, files, found } = await scan()
+        const resolvers = resolversIn(found)
         if (uris && !Array.isArray(uris)) {
           // Written by hand in a task or keybinding, so checked: a bad one
           // stores nothing rather than a partial set (§6.1).
-          const found = (await findResolverFiles()).find(
-            r => r.uri.toString() === uris.resolver,
-          )
-          if (!found)
-            throw new Error(`No resolver document at ${uris.resolver}.`)
-          const doc = (await resolversIn()).find(
-            r => r.uri.toString() === uris.resolver,
-          )
+          // Named when it was called, so it follows a rename since.
+          const named = nameNow(uris.resolver, asked, known)
+          if (!found.some(r => r.uri.toString() === named))
+            throw new Error(`No resolver document at ${named}.`)
+          const doc = resolvers.find(r => r.uri.toString() === named)
           if (!doc)
-            throw new Error(
-              `${uris.resolver} is not a readable resolver document.`,
-            )
-          const input = uris.input ?? {}
-          const issues = inputIssues(doc.resolver, input)
-          if (issues.length)
-            throw new Error(
-              `Not a resolution of ${uris.resolver}: ${issues.join(" ")}`,
-            )
-          await storeResolution(doc, input)
+            throw new Error(`${named} is not a readable resolver document.`)
+          await store(known, () => {
+            const active = activeResolution()
+            const input =
+              uris.keepOthers && active?.resolver === nameNow(named, known)
+                ? { ...active.input, ...uris.input }
+                : (uris.input ?? {})
+            const issues = inputIssues(doc.resolver, input)
+            if (issues.length)
+              throw new Error(
+                `Not a resolution of ${named}: ${issues.join(" ")}`,
+              )
+            return resolutionOf(doc, input)
+          })
           return
         }
         if (uris) {
@@ -191,7 +284,7 @@ export function registerActiveSet(context: vscode.ExtensionContext): void {
           // scoped choice however many there are.
           const everything =
             uris.every(u => !u.includes("#")) && uris.length === files.length
-          await store(everything ? [] : uris)
+          await store(asked, () => ({ entries: everything ? [] : uris }))
           return
         }
         if (files.length === 0) {
@@ -205,11 +298,10 @@ export function registerActiveSet(context: vscode.ExtensionContext): void {
         // themes; offer those first, since they are the choice its author
         // already made. A resolver is the DTCG spec's way, so it leads.
         const themes = themesIn(files)
-        const resolvers = await resolversIn()
         if (themes.length || resolvers.length) {
           const BY_FILE = "$(files) Choose files…"
           type Item = vscode.QuickPickItem & {
-            run?: () => Promise<void>
+            run?: () => Promise<Choice | undefined>
           }
           const choice = await vscode.window.showQuickPick<Item>(
             [
@@ -222,23 +314,26 @@ export function registerActiveSet(context: vscode.ExtensionContext): void {
                       description,
                       run: async () => {
                         const input = await pickContexts(doc)
-                        if (input) await storeResolution(doc, input)
+                        return input && resolutionOf(doc, input)
                       },
                     },
                   ]
                 return resolutions(doc.resolver).map(r => ({
                   label: `$(symbol-color) ${r.label ? `${doc.name} — ${r.label}` : doc.name}`,
                   description,
-                  run: () => storeResolution(doc, r.input),
+                  run: async () => resolutionOf(doc, r.input),
                 }))
               }),
               ...themes.map(theme => ({
                 label: `$(symbol-color) ${theme.name}`,
                 description: vscode.workspace.asRelativePath(theme.uri),
                 detail: theme.sets.join(", "),
-                run: () => store(theme.entries),
+                run: async () => ({ entries: theme.entries }),
               })),
-              { label: "$(list-selection) All tokens", run: () => store([]) },
+              {
+                label: "$(list-selection) All tokens",
+                run: async () => ({ entries: [] }),
+              },
               { label: BY_FILE },
             ],
             {
@@ -248,7 +343,8 @@ export function registerActiveSet(context: vscode.ExtensionContext): void {
           )
           if (!choice) return // cancelled
           if (choice.run) {
-            await choice.run()
+            const made = await choice.run()
+            if (made) await store(known, () => made)
             return
           }
         }
@@ -257,7 +353,8 @@ export function registerActiveSet(context: vscode.ExtensionContext): void {
           files.map(f => ({
             label: vscode.workspace.asRelativePath(f.uri),
             uri: f.uri.toString(),
-            picked: isActive(f.uri),
+            // The set has each file by its name now, the scan by its name then.
+            picked: isActive(nameNow(f.uri.toString(), known)),
           })),
           {
             canPickMany: true,
@@ -268,16 +365,16 @@ export function registerActiveSet(context: vscode.ExtensionContext): void {
         if (!picked) return // cancelled
         // Picking everything is the same as making no choice, and keeps meaning
         // "all" as files come and go.
-        await store(
-          picked.length === files.length ? [] : picked.map(p => p.uri),
-        )
+        await store(known, () => ({
+          entries: picked.length === files.length ? [] : picked.map(p => p.uri),
+        }))
       },
     ),
     // Files appearing, vanishing or being excluded changes what "all" covers.
     onDidInvalidateWorkspaceIndex(() => void refresh()),
     // A file renamed or moved keeps its place in the set, under its new name.
-    vscode.workspace.onDidRenameFiles(async ({ files }) => {
-      const move = (entry: string) => {
+    vscode.workspace.onDidRenameFiles(({ files }) => {
+      renames.push(entry => {
         for (const { oldUri, newUri } of files) {
           const from = oldUri.toString()
           if (
@@ -289,30 +386,44 @@ export function registerActiveSet(context: vscode.ExtensionContext): void {
           }
         }
         return entry
-      }
-      const entries = activeSet().map(move)
-      const chosen = activeResolution()
-      const resolver = chosen && move(chosen.resolver)
-      if (
-        entries.every((e, i) => e === activeSet()[i]) &&
-        resolver === chosen?.resolver
-      )
-        return
-      await store(
-        entries,
-        activeSetOrdered(),
-        context.workspaceState.get<string>(LABEL_KEY),
-        chosen && { ...chosen, resolver: resolver! },
-      )
+      })
+      // At once: the files have their new names, whatever is still being saved.
+      const was = { entries: [...activeSet()], chosen: activeResolution() }
+      const now = follow(was, renames.length - 1)
+      if (now !== was) setActiveSet(now.entries, activeSetOrdered(), now.chosen)
+      return inTurn(async () => {
+        const known = stored
+        stored = renames.length
+        const saved = {
+          entries: context.workspaceState.get<string[]>(STORAGE_KEY) ?? [],
+          chosen: context.workspaceState.get<ResolutionArg>(RESOLUTION_KEY),
+        }
+        if (follow(saved, known) === saved) return
+        try {
+          await Promise.all(
+            entriesOf(
+              [...activeSet()],
+              activeSetOrdered(),
+              activeLabel,
+              activeResolution(),
+            ).map(write),
+          )
+        } catch (err) {
+          // Nobody asked for this save, so nobody else would say it failed.
+          void vscode.window.showErrorMessage(
+            `Could not save the active token set after the rename: ${err instanceof Error ? err.message : String(err)}`,
+          )
+        }
+      })
     }),
   )
 
   void refresh()
 }
 
-/** Every readable resolver document, in workspace order. */
-async function resolversIn(): Promise<ResolverDoc[]> {
-  return (await findResolverFiles()).flatMap(({ uri, text }) => {
+/** Every readable resolver document of `found`, in workspace order. */
+function resolversIn(found: ReadonlyArray<TokenFile>): ResolverDoc[] {
+  return found.flatMap(({ uri, text }) => {
     const { resolver } = parseResolver(text)
     return resolver
       ? [{ uri, resolver, name: resolver.name ?? shortName(uri) }]

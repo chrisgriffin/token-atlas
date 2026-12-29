@@ -15,43 +15,52 @@ import {
   type Duration,
 } from "./fields"
 import { WEIGHT_VALUES, weightCss, weightKeyword } from "../lib/css"
+import { starterColor } from "../lib/defaults"
 import {
   COLOR_SPACES,
   CHANNEL_LABELS,
   buildFromColor,
   buildFromComponents,
-  buildFromHex,
-  isDtcgColor,
+  colorOf,
+  fromHexBox,
   toColor,
+  hexStandsIn,
   hexText,
+  withReadAlpha,
   type DtcgColor,
 } from "./color"
 
-export function ColorEditor({ value, onChange }: EditorProps) {
-  const color: DtcgColor = isDtcgColor(value)
-    ? value
-    : toColor(value)
-      ? buildFromColor(toColor(value)!, "srgb")
-      : { colorSpace: "srgb", components: [0, 0, 0] }
+export function ColorEditor({ value, onChange, resolved }: EditorProps) {
+  const written: DtcgColor = colorOf(value) ?? starterColor("#000000")
 
-  const hex = hexText(color)
+  // An alpha that is no number shows as an empty box, and an edit drops it.
+  const color = withReadAlpha(written, resolved)
+  // From `value`, not `written`, whose components are rounded.
+  const read = withReadAlpha(value, resolved)
+  const hex = hexText(read)
+  const shownAlpha = color.alpha ?? (written.alpha === undefined ? 1 : NaN)
   const labels = CHANNEL_LABELS[color.colorSpace] ?? ["1", "2", "3"]
+  // Color text's edits build from the text, exact: `written` rounds it.
+  const text = typeof value === "string" ? toColor(value) : null
+  const source = () => text ?? toColor(color)
 
   const changeSpace = (space: string) => {
-    const c = toColor(color)
+    const c = source()
     if (c) onChange(buildFromColor(c, space, color.alpha))
   }
 
   const changeHex = (h: string) => {
-    const built = buildFromHex(h, color.colorSpace)
-    if (!built) return false
-    const next = { ...built, alpha: color.alpha }
+    const next = fromHexBox(h, hex, color.colorSpace, color.alpha)
+    if (!next) return false
     onChange(next)
     return hexText(next) !== hex
   }
 
   const changeComponent = (i: number, n: number) => {
-    const comps = [...color.components]
+    const own = text && toColor(written)
+    const comps = own
+      ? text.to(own.space.id).coords.map(Number)
+      : [...color.components]
     comps[i] = n
     const next = buildFromComponents(color.colorSpace, comps, color.alpha)
     if (!next) return false
@@ -60,7 +69,7 @@ export function ColorEditor({ value, onChange }: EditorProps) {
   }
 
   const changeAlpha = (a: number) => {
-    const c = toColor(color)
+    const c = source()
     if (!c) return false
     const next = buildFromColor(
       c,
@@ -68,7 +77,7 @@ export function ColorEditor({ value, onChange }: EditorProps) {
       Math.max(0, Math.min(1, a)),
     )
     onChange(next)
-    return (next.alpha ?? 1) !== (color.alpha ?? 1)
+    return (next.alpha ?? 1) !== shownAlpha
   }
 
   return (
@@ -77,7 +86,12 @@ export function ColorEditor({ value, onChange }: EditorProps) {
         <ColorSwatchInput hex={hex} size={30} onPick={changeHex} />
         <label style={{ width: 120 }}>
           <span className="field-label">Hex</span>
-          <TextInput mono value={hex} onCommit={changeHex} />
+          <TextInput
+            mono
+            value={hex}
+            standIn={hexStandsIn(read)}
+            onCommit={changeHex}
+          />
         </label>
         <label>
           <span className="field-label">Color space</span>
@@ -103,7 +117,7 @@ export function ColorEditor({ value, onChange }: EditorProps) {
         <label>
           <span className="field-label">Alpha</span>
           <NumberInput
-            value={color.alpha ?? 1}
+            value={shownAlpha}
             step={0.05}
             min={0}
             max={1}

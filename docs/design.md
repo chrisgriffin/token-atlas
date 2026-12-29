@@ -263,20 +263,20 @@ right.
 - `setValue { path, value }`
 - `setType { path, tokenType, starterValue? }` · `setDescription { path, description }` · `setDeprecated { path, deprecated, replacement?, write? }`
 - `addToken { parentPath, name }` · `addGroup { parentPath, name }`
-- `deleteNode { path }` · `renameNode { path, newName }`
+- `deleteNode { path }` · `renameNode { path, newName }` — a rename VS Code refuses gets an `update` of its own
 - `setTypes { changes[] }` · `deprecateNodes { paths[] }` · `deleteNodes { paths[] }` — a change to several rows at once, each one undo step; each of `changes` is what `setType` carries
 - `moveNode { path, direction }` — the detail panel's move up/down · `reorderNodes { parentPath, order[] }` — the full new order under `parentPath`, from a drag-and-drop
 - `openAsText` — hand the file back to the text editor
 - `openReference { reference }` — open a Referenced by entry in another file: a token file in the Token Editor on that token, a code file as text at the use
 - `setScope { path }` — the table's group scope changed in the webview
 - `setColumnWidths { widths }` — a table column was resized; the host saves the widths for every token file
-- `setMode { context }` — make this context of the file's resolver modifier the active resolution
+- `setMode { context }` — make this context of the file's resolver modifier the active resolution, once it is saved, with the resolver's other modifiers as they are by then; a failure says why, changes nothing and gets an `update`
 - `setModeValue { context, path, value }` — write the value `path` has in `context`: `$value` in the context's own file, or the token's own entry under `$extensions.mode` when the modes are inside the tokens
-- `setModeView { view }` — the toolbar's one-mode / side-by-side toggle (`single` or `sideBySide`); saved as `tokenAtlas.modeView`
+- `setModeView { view }` — the toolbar's one-mode / side-by-side toggle (`single` or `sideBySide`); saved as `tokenAtlas.modeView`, and a failure to save says why and gets an `update`
 
 **Host → webview** — the host sends state.
 
-- `init` and `update`, both carrying the same payload: `{ uri, model, validation, externalTokens, wrote, edited, settings, scope, selected?, columnWidths, modes? }`. `wrote` is the last `setDeprecated` `write` the host was done with, landed or not, when it read the file: it tells the panel's reason box a write that was undone from one still on its way. `edited` is how many `setValue` and `setDescription` intents the host was done with then, counted from `ready`: the panel shows the later ones until the file has them. A `setValue`, `setDescription` or `setDeprecated` that VS Code refuses, or that has nothing to change, gets an `update` of its own. So does an edit that fails or a name that is refused, after a message that says why. `uri` is the document the right-click menu's commands act on. `modes` is set only when the file is a mode of a resolver modifier, or its tokens write modes (`inline`): its contexts, the one it owns, the active one, and each context's values. `init` is the first push; `update` is every later one, including a change typed into the raw JSON in a split pane — so reconciling an external edit is the same message as any other, not a separate one.
+- `init` and `update`, both carrying the same payload: `{ uri, model, validation, externalTokens, wrote, edited, settings, scope, selected?, columnWidths, modes? }`. `wrote` is the last `setDeprecated` `write` the host was done with, landed or not, when it read the file: it tells the panel's reason box a write that was undone from one still on its way. `edited` is how many `setValue`, `setModeValue`, `setDescription`, `setType` and `setTypes` intents the host was done with then, counted from `ready`: the panel shows the later ones until the file has them, and an edit made in the table, in any mode's column, or in the bar under it builds on them. A `setValue`, `setModeValue`, `setDescription`, `setType`, `setTypes` or `setDeprecated` that VS Code refuses, or that has nothing to change, gets an `update` of its own. So does an edit that fails or a name that is refused, after a message that says why. `uri` is the document the right-click menu's commands act on. `modes` is set only when the file is a mode of a resolver modifier, or its tokens write modes (`inline`): its contexts, the one it owns, the active one, and each context's values. `init` is the first push; `update` is every later one, including a change typed into the raw JSON in a split pane — so reconciling an external edit is the same message as any other, not a separate one.
 - `error { message }`
 - `scope { path, select? }` — the Tokens panel picked a group (or a token, via `select`)
 - `renamed { path, newName }` — a rename landed (a `renameNode` intent, or the Rename Without Alias command, from the text editor or a row's menu); a detail panel open on `path` (or inside it) follows the node to its new name

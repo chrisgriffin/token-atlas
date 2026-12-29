@@ -684,6 +684,14 @@ export const customEditorProviders: Array<{
 }> = []
 
 export const disk = new Map<string, string>()
+/** Moves a file, or a folder and every file under it, on `disk`. */
+export function moveOnDisk(from: string, to: string): void {
+  for (const [path, text] of [...disk])
+    if (path === from || path.startsWith(`${from}/`)) {
+      disk.delete(path)
+      disk.set(to + path.slice(from.length), text)
+    }
+}
 /** Every `workspace.openTextDocument`, by path, newest last. */
 export const opened: string[] = []
 export const stats = {

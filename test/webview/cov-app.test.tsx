@@ -14,7 +14,12 @@ import { post, setPanelWidthState } from "../../src/webview/vscodeApi"
 import { App } from "../../src/webview/App"
 import { COMMIT_DELAY_MS } from "../../src/webview/editors/fields"
 import { parseTokens } from "../../src/core/parse"
-import { resolveAliases, validate } from "../../src/core"
+import {
+  contextValues,
+  parseResolver,
+  resolveAliases,
+  validate,
+} from "../../src/core"
 import type { Modes } from "../../src/shared/protocol"
 
 /**
@@ -567,6 +572,29 @@ describe("App, an edit VS Code refuses", () => {
     init(doc, { type: "update" })
     expect(field.value).toBe("")
   })
+
+  it("shows it again after a pause that wrote nothing, answered once the field is left (#230)", () => {
+    vi.useFakeTimers()
+    render(<App />)
+    const file = {
+      a: { $type: "number", $value: 8, $description: "Old" },
+    }
+    init(file, { selected: ["a"], edited: 0 })
+    const field = screen.getByPlaceholderText<HTMLInputElement>(
+      "Optional $description",
+    )
+    act(() => field.focus())
+    fireEvent.change(field, { target: { value: "Older" } })
+    fireEvent.change(field, { target: { value: "Old" } })
+    act(() => vi.advanceTimersByTime(COMMIT_DELAY_MS))
+    expect(posts("setDescription")).toEqual([])
+    fireEvent.change(field, { target: { value: "Refused" } })
+    act(() => field.blur())
+    expect(posts("setDescription")).toHaveLength(1)
+    expect(field.value).toBe("Refused")
+    init(file, { type: "update", edited: 1 })
+    expect(field.value).toBe("Old")
+  })
 })
 
 describe("App table edits", () => {
@@ -630,6 +658,360 @@ const deleteFromPanel = () => {
   fireEvent.click(screen.getByRole("button", { name: "Delete" }))
   fireEvent.click(screen.getByRole("button", { name: "Delete" }))
 }
+
+describe("the space an edit keeps, with new colors set to oklch (#263)", () => {
+  const oklch = { ...settings, defaultColorSpace: "oklch" }
+  const pick = (input: Element) =>
+    fireEvent.change(input, { target: { value: "#00ff00" } })
+  const inPanel = (selector: string) =>
+    document.querySelector(`aside.panel ${selector}`)!
+  const show = ($type: string, $value: unknown) => {
+    render(<App />)
+    init({ ink: { $type, $value } }, { selected: ["ink"], settings: oklch })
+  }
+  const written = () => posts("setValue").at(-1)!.value
+  const panelControls: [string, () => void][] = [
+    ["the panel's swatch", () => pick(inPanel("input[type=color]"))],
+    ["the panel's hex box", () => type(inPanel("input.mono"), "#00ff00")],
+  ]
+  const controls: [string, () => void][] = [
+    [
+      "a table cell",
+      () =>
+        editCell(
+          rows()[0].querySelectorAll<HTMLElement>(".cell[tabindex]")[1],
+          "#00ff00",
+        ),
+    ],
+    ["a row's swatch", () => pick(rows()[0].querySelector("[type=color]")!)],
+    ...panelControls,
+  ]
+
+  describe.each([
+    ["#000000", "srgb"],
+    ["#00000080", "srgb"],
+    ["rgb(0 0 0)", "srgb"],
+    ["black", "srgb"],
+    ["hsl(0 0% 0%)", "hsl"],
+    ["oklch(0 0 0)", "oklch"],
+    ["color(display-p3 0 0 0)", "display-p3"],
+    ["color(rec2100-pq 0 0 0)", "srgb"], // not a space the format has
+  ])("over the text %s", (text, colorSpace) => {
+    it.each(controls)("from %s", (_, edit) => {
+      show("color", text)
+      edit()
+      expect(written()).toMatchObject({ colorSpace, hex: "#00ff00" })
+    })
+
+    it.each(panelControls)("in a shadow, from %s", (_, edit) => {
+      show("shadow", { color: text })
+      edit()
+      expect(written()).toMatchObject({ color: { colorSpace } })
+    })
+
+    it.each(panelControls)("in a border, from %s", (_, edit) => {
+      show("border", { color: text })
+      edit()
+      expect(written()).toMatchObject({ color: { colorSpace } })
+    })
+
+    it.each(panelControls)("in a gradient, from %s", (_, edit) => {
+      show("gradient", [{ color: text, position: 0 }])
+      edit()
+      expect(written()).toMatchObject([{ color: { colorSpace } }])
+    })
+  })
+
+  it("over text whose space the panel shows, from a channel box", () => {
+    show("color", "hsl(120 100% 50%)")
+    expect(screen.getByDisplayValue("hsl")).toBeTruthy()
+    type(screen.getAllByRole("spinbutton")[0], "0")
+    expect(written()).toEqual({
+      colorSpace: "hsl",
+      components: [0, 100, 50],
+      hex: "#ff0000",
+    })
+  })
+
+  // Its components, rounded, would read as #0f4050.
+  it("over text shows the same hex in the panel as in the table", () => {
+    show("color", "color(xyz-d65 0.034948 0.043559 0.082463)")
+    expect((inPanel("input.mono") as HTMLInputElement).value).toBe("#104050")
+    expect(
+      rows()[0].querySelector<HTMLInputElement>("[type=color]")!.value,
+    ).toBe("#104050")
+  })
+
+  // Rebuilt from its rounded components, each edit would write #0f4050.
+  it.each<[string, () => void]>([
+    ["the alpha box", () => type(screen.getAllByRole("spinbutton")[3], "0.5")],
+    [
+      "the space",
+      () =>
+        fireEvent.change(screen.getByDisplayValue("xyz-d65"), {
+          target: { value: "srgb" },
+        }),
+    ],
+    [
+      "a channel box",
+      () => type(screen.getAllByRole("spinbutton")[2], "0.082463"),
+    ],
+  ])("over text keeps its exact color, from %s", (_, edit) => {
+    show("color", "color(xyz-d65 0.034948 0.043559 0.082463)")
+    edit()
+    expect(written()).toMatchObject({ hex: "#104050" })
+  })
+
+  it("over text in another mode's cell", () => {
+    render(<App />)
+    init(
+      { ink: { $type: "color", $value: "#000000" } },
+      {
+        modes: {
+          modifier: "theme",
+          contexts: ["light", "dark"],
+          own: "light",
+          active: "light",
+          values: {
+            dark: { ink: { value: "#111111", file: "dark.tokens.json" } },
+          },
+        } satisfies Modes,
+        settings: { ...oklch, modeView: "sideBySide" },
+      },
+    )
+    editCell(
+      rows()[0].querySelectorAll<HTMLElement>(".cell[tabindex]")[2],
+      "#00ff00",
+    )
+    expect(posts("setModeValue").at(-1)!.value).toMatchObject({
+      colorSpace: "srgb",
+    })
+  })
+
+  it.each([controls[0], ...panelControls])(
+    "a value that is no color takes the setting, from %s",
+    (_, edit) => {
+      show("color", "nope")
+      edit()
+      expect(written()).toMatchObject({ colorSpace: "oklch" })
+    },
+  )
+})
+
+describe("the alpha an edit keeps (#244)", () => {
+  const half = { ...black, alpha: 0.503 }
+  const ink = ($value: unknown) => ({ ink: { $type: "color", $value } })
+  const cell = (nth: number) =>
+    rows()[0].querySelectorAll<HTMLElement>(".cell[tabindex]")[nth]
+  const box = () =>
+    document.querySelector<HTMLInputElement>("aside.panel input.mono")!
+  const show = ($value: unknown) => {
+    render(<App />)
+    init(ink($value), { selected: ["ink"] })
+  }
+  const written = () =>
+    posts("setValue").at(-1)!.value as { components: unknown; alpha?: unknown }
+
+  it.each<[string, unknown, string, number | undefined]>([
+    ["six digits keep it exact", half, "#00ff00", 0.503],
+    ["six digits keep a legacy string's", "#00000080", "#00ff00", 0.502],
+    ["the digits shown keep it exact", half, "#00ff0080", 0.503],
+    ["other digits are written", half, "#00ff0040", 0.251],
+    ["a short hex's digit is written", half, "#0f04", 0.2667],
+    ["a short hex without one keeps it", half, "#0f0", 0.503],
+    ["a function's is written", half, "rgb(0 255 0 / 0.25)", 0.25],
+    ["ff makes it opaque", half, "#00ff00ff", undefined],
+    ["an opaque color stays opaque", black, "#00ff00", undefined],
+    [
+      "one that is no number is dropped",
+      { ...black, alpha: "50%" },
+      "#00ff00",
+      undefined,
+    ],
+  ])("typed in a table cell: %s", (_, was, typed, alpha) => {
+    show(was)
+    editCell(cell(1), typed)
+    expect(written().components).toEqual([0, 1, 0])
+    expect(written().alpha).toBe(alpha)
+  })
+
+  it("typed in another mode's cell: six digits keep it", () => {
+    render(<App />)
+    init(ink(black), {
+      modes: {
+        modifier: "theme",
+        contexts: ["light", "dark"],
+        own: "light",
+        active: "light",
+        values: { dark: { ink: { value: half, file: "dark.tokens.json" } } },
+      } satisfies Modes,
+      settings: { ...settings, modeView: "sideBySide" },
+    })
+    editCell(cell(2), "#00ff00")
+    expect(posts("setModeValue").at(-1)!.value).toMatchObject({ alpha: 0.503 })
+  })
+
+  it.each([
+    ["a color object", half, 0.503],
+    ["color text", "#00000080", 0.502],
+    ["opaque color text", "#000000", undefined],
+  ])("a row's swatch over %s", (_, was, alpha) => {
+    show(was)
+    fireEvent.change(rows()[0].querySelector("input[type=color]")!, {
+      target: { value: "#00ff00" },
+    })
+    expect(written().components).toEqual([0, 1, 0])
+    expect(written().alpha).toBe(alpha)
+    // As every other control writes them, for a clean diff.
+    expect(Object.keys(written())).toEqual(
+      ["colorSpace", "components", "alpha", "hex"].filter(
+        k => k !== "alpha" || alpha !== undefined,
+      ),
+    )
+  })
+
+  it.each([
+    ["in the panel", (typed: string) => type(box(), typed)],
+    ["in a table cell", (typed: string) => editCell(cell(1), typed)],
+  ])("ff typed over one that shows as ff makes it opaque, %s", (_, edit) => {
+    show({ ...black, alpha: 0.999 })
+    expect(box().value).toBe("#000000ff")
+    edit("#00ff00ff")
+    expect(written().alpha).toBeUndefined()
+  })
+
+  it.each(["50%", null, "{half}"])(
+    "a new hex in the panel repairs one that is %j",
+    alpha => {
+      show({ ...black, alpha })
+      type(box(), "#00ff00")
+      expect(written()).toEqual({
+        colorSpace: "srgb",
+        components: [0, 1, 0],
+        hex: "#00ff00",
+      })
+      expect(box().value).toBe("#00ff00")
+    },
+  )
+})
+
+describe("an alpha that is no number, in the panel (#252)", () => {
+  const red = { colorSpace: "srgb", components: [1, 0, 0], hex: "#ff0000" }
+  const number = (nth: number) =>
+    screen.getAllByRole<HTMLInputElement>("spinbutton")[nth]
+  const written = () => posts("setValue").at(-1)?.value
+  const choose = (space: string) =>
+    fireEvent.change(screen.getByDisplayValue("srgb"), {
+      target: { value: space },
+    })
+
+  it.each([
+    ["the color space", () => choose("hsl"), { colorSpace: "hsl", alpha: 0.5 }],
+    ["a channel", () => type(number(1), "1"), { alpha: 0.5, hex: "#ffff00" }],
+    ["the alpha itself", () => type(number(3), "0.25"), { alpha: 0.25 }],
+  ])("a reference counts as the number it has, editing %s", (_, edit, has) => {
+    render(<App />)
+    const alpha = "{half}"
+    init(
+      {
+        ink: { $type: "color", $value: { ...red, alpha } },
+        half: { $type: "number", $value: 0.5 },
+      },
+      { selected: ["ink"] },
+    )
+    expect(number(3).value).toBe("0.5")
+    edit()
+    expect(written()).toMatchObject(has)
+  })
+
+  describe.each(["50%", null, "{half}"])("%j", alpha => {
+    beforeEach(() => {
+      render(<App />)
+      const $value = { ...red, alpha }
+      init({ ink: { $type: "color", $value } }, { selected: ["ink"] })
+    })
+
+    it("shows as an empty box, which left empty writes nothing", () => {
+      expect(number(3).value).toBe("")
+      type(number(3), "")
+      expect(written()).toBeUndefined()
+      expect(number(3).value).toBe("")
+    })
+
+    it.each([
+      ["0.5", { alpha: 0.5 }],
+      ["0", { alpha: 0 }],
+      ["1", {}],
+    ])("takes %s typed in the Alpha box", (typed, kept) => {
+      type(number(3), typed)
+      expect(written()).toEqual({ ...red, ...kept })
+      expect(number(3).value).toBe(typed)
+    })
+
+    it("goes with a number typed in a channel box", () => {
+      type(number(1), "1")
+      expect(written()).toEqual({
+        colorSpace: "srgb",
+        components: [1, 1, 0],
+        hex: "#ffff00",
+      })
+    })
+
+    it("goes with a new color space", () => {
+      choose("hsl")
+      expect(written()).toEqual({
+        colorSpace: "hsl",
+        components: [0, 100, 50],
+        hex: "#ff0000",
+      })
+    })
+  })
+})
+
+describe("the hex of a color whose alpha is no number, in the panel (#260)", () => {
+  const red = { colorSpace: "srgb", components: [1, 0, 0], hex: "#ff0000" }
+  const zero = { value: 0, unit: "px" }
+  const lengths = { offsetX: zero, offsetY: zero, blur: zero, spread: zero }
+  const hexBox = () =>
+    document.querySelector<HTMLInputElement>("aside.panel input.mono")!
+  const swatch = () => screen.getByLabelText<HTMLInputElement>("Pick color")
+
+  describe.each<[string, (color: unknown) => unknown]>([
+    ["color", color => color],
+    ["border", color => ({ color, width: zero, style: "solid" })],
+    ["shadow", color => ({ color, ...lengths })],
+    ["gradient", color => [{ color, position: 0 }]],
+  ])("in a %s", ($type, holding) => {
+    const open = (alpha: unknown) => {
+      render(<App />)
+      const ink = { $type, $value: holding({ ...red, alpha }) }
+      const half = { $type: "number", $value: 0.5 }
+      init({ ink, half }, { selected: ["ink"] })
+    }
+    const written = () => posts("setValue").at(-1)?.value
+
+    it.each(["50%", null, "{gone}"])("is the color's, for %j", alpha => {
+      open(alpha)
+      expect(hexBox().value).toBe("#ff0000")
+      expect(swatch().value).toBe("#ff0000")
+    })
+
+    it("has the alpha a reference resolves to", () => {
+      open("{half}")
+      expect(hexBox().value).toBe("#ff000080")
+      expect(swatch().value).toBe("#ff0000")
+    })
+
+    it.each([
+      ["drops an alpha that is no number", "50%", {}],
+      ["writes the number a reference has", "{half}", { alpha: 0.5 }],
+    ])("takes black, and %s", (_, alpha, kept) => {
+      open(alpha)
+      type(hexBox(), "#000000")
+      expect(written()).toEqual(holding({ ...black, ...kept }))
+    })
+  })
+})
 
 describe("App group panel", () => {
   it("posts each of the group panel's edits for the group", () => {
@@ -772,6 +1154,14 @@ describe("an edit still on its way to the file (#224)", () => {
     expect(panelName()).toBe("md")
     open(path)
   }
+  /** Links the token to the first one the reference search offers. */
+  const linkFirst = () => {
+    fireEvent.click(screen.getByRole("button", { name: "Link to token" }))
+    fireEvent.keyDown(
+      screen.getByPlaceholderText("Search tokens to reference…"),
+      { key: "Enter" },
+    )
+  }
 
   it.each([
     ["token", SM],
@@ -823,11 +1213,7 @@ describe("an edit still on its way to the file (#224)", () => {
 
   it("a reference picked, or unlinked, shows on coming back", () => {
     show(SM)
-    fireEvent.click(screen.getByRole("button", { name: "Link to token" }))
-    fireEvent.keyDown(
-      screen.getByPlaceholderText("Search tokens to reference…"),
-      { key: "Enter" },
-    )
+    linkFirst()
     expect(posts("setValue").at(-1)!.value).toBe("{size.md}")
     leaveAndReturn(SM)
     expect(screen.getByTitle("Pick a different token").textContent).toBe(
@@ -899,6 +1285,714 @@ describe("an edit still on its way to the file (#224)", () => {
     expect(box().value).toBe(typed)
     act(() => box().blur())
     expect(box().value).toBe(was)
+  })
+
+  describe("a table edit or a new type still on its way (#231)", () => {
+    const INK = ["ink"]
+    const FRESH = ["fresh"]
+    const all = {
+      ...file(),
+      ink: { $type: "color", $value: black },
+      // As + Token adds one: no type, and the bare 0.
+      fresh: { $value: 0 },
+    }
+    /** The row's cells that edit in place: name, value, description. */
+    const cell = (key: string, nth: number) =>
+      document.querySelectorAll<HTMLElement>(
+        `tr[data-key="${key}"] .cell[tabindex]`,
+      )[nth]
+    const hex = () =>
+      document.querySelector<HTMLInputElement>("aside.panel input.mono")!
+    const chosen = () => screen.getByLabelText<HTMLSelectElement>("Token type")
+    const choose = (value: string) =>
+      fireEvent.change(chosen(), { target: { value } })
+    const written = () => posts("setValue").at(-1)!.value
+
+    it("shows a value edited in the table, and the next edit builds on it", () => {
+      show(INK, all as never)
+      editCell(cell("ink", 1), "#ff0000")
+      expect(hex().value).toBe("#ff0000")
+      text(number(3), "0.5")
+      expect(posts("setValue").at(-1)!.value).toMatchObject({
+        components: [1, 0, 0],
+        alpha: 0.5,
+      })
+      // And the panel's own edit is the newer of the two.
+      expect(number(3).value).toBe("0.5")
+    })
+
+    it("shows a value edited in the table over an older one of the panel's", () => {
+      show(INK, all as never)
+      text(number(0), "0.5")
+      act(() => number(0).blur())
+      editCell(cell("ink", 1), "#0000ff")
+      expect(number(0).value).toBe("0")
+      expect(hex().value).toBe("#0000ff")
+    })
+
+    it("shows a description edited in the table, until VS Code refuses it", () => {
+      show(SM)
+      editCell(cell("size.sm", 2), "New")
+      expect(description().value).toBe("New")
+      init(file(), { edited: 1 })
+      expect(description().value).toBe("Old")
+    })
+
+    it("waits for the file to show a reference typed in the table", () => {
+      show(SM)
+      editCell(cell("size.sm", 1), "{size.md}")
+      expect(posts("setValue").at(-1)!.value).toBe("{size.md}")
+      expect(number().value).toBe("8")
+    })
+
+    it.each([
+      ["token", SM, "number"],
+      ["group", ["size"], ""],
+    ])("shows a %s's new type, until VS Code refuses it", (_, path, was) => {
+      show(path)
+      choose("duration")
+      expect(chosen().value).toBe("duration")
+      leaveAndReturn(path)
+      expect(chosen().value).toBe("duration")
+      init(file(), { edited: 1 })
+      expect(chosen().value).toBe(was)
+    })
+
+    it("shows a type taken off, keeping the value's editor", () => {
+      show(SM)
+      choose("")
+      expect(chosen().value).toBe("")
+      expect(number().value).toBe("8")
+    })
+
+    it("shows a new type's starting value, and the next edit builds on it", () => {
+      show(FRESH, all as never)
+      choose("dimension")
+      expect(posts("setType").at(-1)!.starterValue).toEqual(px(16))
+      text(number(), "4")
+      expect(posts("setValue").at(-1)!.value).toEqual(px(4))
+      // Another type then starts from that value, as it would from the file's.
+      choose("number")
+      expect(posts("setType").at(-1)!.starterValue).toBeUndefined()
+    })
+
+    it("starts a new type with no value over a reference just picked", () => {
+      show(FRESH, all as never)
+      linkFirst()
+      expect(posts("setValue").at(-1)!.value).toMatch(/^\{.+\}$/)
+      choose("dimension")
+      expect(posts("setType").at(-1)!.starterValue).toBeUndefined()
+    })
+
+    it("starts a new type with a value once the old type is taken off", () => {
+      show(FRESH, { fresh: { $type: "number", $value: 0 } } as never)
+      choose("")
+      choose("dimension")
+      expect(posts("setType").at(-1)!.starterValue).toEqual(px(16))
+    })
+
+    it("shows a type picked for several rows", () => {
+      show(FRESH, all as never)
+      for (const key of ["ink", "fresh"])
+        fireEvent.click(
+          document.querySelector(`tr[data-key="${key}"] [role=checkbox]`)!,
+        )
+      fireEvent.click(screen.getByRole("button", { name: /type/i }))
+      fireEvent.click(screen.getByRole("menuitem", { name: "dimension" }))
+      expect(posts("setTypes")).toHaveLength(1)
+      expect(chosen().value).toBe("dimension")
+      expect(number().value).toBe("16")
+      init(all, { edited: 1 })
+      expect(chosen().value).toBe("")
+    })
+
+    describe("the table and the bar build on an edit still on its way (#237)", () => {
+      const swatch = (key: string) =>
+        document.querySelector<HTMLInputElement>(
+          `tr[data-key="${key}"] input[type=color]`,
+        )!
+      const pickRow = (key: string) =>
+        fireEvent.click(
+          document.querySelector(`tr[data-key="${key}"] [role=checkbox]`)!,
+        )
+      const bulkType = (name: string) => {
+        fireEvent.click(screen.getByRole("button", { name: /type/i }))
+        fireEvent.click(screen.getByRole("menuitem", { name }))
+        return posts("setTypes").at(-1)!.changes
+      }
+
+      it("a swatch keeps the alpha changed in the panel", () => {
+        show(INK, all as never)
+        text(number(3), "0.5")
+        fireEvent.change(swatch("ink"), { target: { value: "#ff0000" } })
+        expect(written()).toMatchObject({ components: [1, 0, 0], alpha: 0.5 })
+      })
+
+      it("a swatch keeps the file's alpha once VS Code refused the panel's", () => {
+        show(INK, all as never)
+        text(number(3), "0.5")
+        init(all, { edited: 1 })
+        fireEvent.change(swatch("ink"), { target: { value: "#ff0000" } })
+        expect(written()).not.toHaveProperty("alpha")
+      })
+
+      it("a color typed in a cell keeps the color space changed in the panel", () => {
+        show(INK, all as never)
+        fireEvent.change(screen.getByDisplayValue("srgb"), {
+          target: { value: "display-p3" },
+        })
+        editCell(cell("ink", 1), "#ff0000")
+        expect(written()).toMatchObject({ colorSpace: "display-p3" })
+      })
+
+      it("a swatch reads the file's color under a reference just picked", () => {
+        const half = { ...black, alpha: 0.5 }
+        show(INK, { ...all, ink: { $type: "color", $value: half } } as never)
+        linkFirst()
+        expect(written()).toMatch(/^\{.+\}$/)
+        fireEvent.change(swatch("ink"), { target: { value: "#ff0000" } })
+        expect(written()).toMatchObject({ components: [1, 0, 0], alpha: 0.5 })
+      })
+
+      it("a value typed in a cell is read as the row's new type", () => {
+        show(FRESH, all as never)
+        choose("dimension")
+        editCell(cell("fresh", 1), "8px")
+        expect(written()).toEqual(px(8))
+      })
+
+      it.each([
+        ["taken off in the panel", () => choose("")],
+        ["taken off in the bar", () => bulkType("untyped")],
+      ])(
+        "a type %s leaves the group's, so 0 is no starting point",
+        (_, off) => {
+          const none = { $type: "number", $value: 0 }
+          const at = ["opacity", "none"]
+          show(at, { opacity: { $type: "number", none } } as never)
+          pickRow("opacity.none")
+          off()
+          choose("dimension")
+          expect(posts("setType").at(-1)!.starterValue).toBeUndefined()
+          expect(bulkType("duration")).toEqual([
+            { path: at, tokenType: "duration", starterValue: undefined },
+          ])
+        },
+      )
+
+      const opacity = { opacity: { $type: "number", none: { $value: 0 } } }
+      const NONE_AT = ["opacity", "none"]
+
+      it("a group type taken off leaves its tokens untyped for the bar", () => {
+        show(["opacity"], opacity as never)
+        choose("")
+        pickRow("opacity.none")
+        expect(bulkType("dimension")).toEqual([
+          { path: NONE_AT, tokenType: "dimension", starterValue: px(16) },
+        ])
+      })
+
+      it("a group type taken off leaves its tokens untyped for a cell", () => {
+        show(["opacity"], opacity as never)
+        choose("")
+        editCell(cell("opacity.none", 1), "8px")
+        expect(written()).toBe("8px")
+      })
+
+      it("a cell still reads a token's own type taken off as before", () => {
+        show(NONE_AT, {
+          opacity: { none: { $type: "number", $value: 0 } },
+        } as never)
+        choose("")
+        editCell(cell("opacity.none", 1), "0.5")
+        expect(written()).toBe(0.5)
+      })
+
+      it("a group type taken off leaves its tokens untyped for the panel", () => {
+        show(["opacity"], opacity as never)
+        choose("")
+        open(NONE_AT)
+        choose("dimension")
+        expect(posts("setType").at(-1)!.starterValue).toEqual(px(16))
+      })
+
+      it("a value typed in a cell is read as its group's new type", () => {
+        show(["size"], {
+          size: { $type: "number", in: { sm: { $value: 8 } } },
+        } as never)
+        choose("dimension")
+        editCell(cell("size.in.sm", 1), "8px")
+        expect(written()).toEqual(px(8))
+      })
+
+      it("a swatch of a mode that follows Value keeps the panel's alpha", () => {
+        vi.useFakeTimers()
+        render(<App />)
+        const cellOf = { value: black, resolved: black, fallback: true }
+        init(all, {
+          selected: INK,
+          edited: 0,
+          modes: {
+            inline: true,
+            modifier: "mode",
+            contexts: ["$value", "dark"],
+            own: "$value",
+            active: "$value",
+            values: { dark: { ink: cellOf } },
+          } satisfies Modes,
+          settings: { ...settings, modeView: "sideBySide" },
+        })
+        text(number(3), "0.5")
+        const swatches = document.querySelectorAll(
+          'tr[data-key="ink"] input[type=color]',
+        )
+        fireEvent.change(swatches[1], { target: { value: "#ff0000" } })
+        expect(posts("setModeValue").at(-1)!.value).toMatchObject({
+          components: [1, 0, 0],
+          alpha: 0.5,
+        })
+      })
+
+      it("a value typed in a cell is read as before once its own type is taken off", () => {
+        const step = {
+          $type: "dimension",
+          sm: { $type: "dimension", $value: px(4) },
+        }
+        show(["step", "sm"], { step } as never)
+        choose("")
+        editCell(cell("step.sm", 1), "8px")
+        expect(written()).toEqual(px(8))
+      })
+
+      it("a value typed in another mode's cell is read as the row's new type", () => {
+        vi.useFakeTimers()
+        render(<App />)
+        const modes: Modes = {
+          inline: true,
+          modifier: "mode",
+          contexts: ["$value", "dark"],
+          own: "$value",
+          active: "$value",
+          values: { dark: { fresh: { value: 0, resolved: 0 } } },
+        }
+        init(all, {
+          selected: FRESH,
+          edited: 0,
+          modes,
+          settings: { ...settings, modeView: "sideBySide" },
+        })
+        choose("dimension")
+        editCell(cell("fresh", 2), "8px")
+        expect(posts("setModeValue").at(-1)!.value).toEqual(px(8))
+      })
+
+      it("a second type for the picked rows is written, the file's own included", () => {
+        show(SM)
+        pickRow("size.sm")
+        bulkType("duration")
+        expect(bulkType("number")).toEqual([
+          { path: SM, tokenType: "number", starterValue: undefined },
+        ])
+      })
+
+      it("a type for the picked rows keeps a value typed in the table", () => {
+        show(SM, all as never)
+        editCell(cell("fresh", 1), "12")
+        pickRow("fresh")
+        expect(bulkType("number")).toEqual([
+          { path: FRESH, tokenType: "number", starterValue: undefined },
+        ])
+      })
+    })
+
+    describe("a table cell goes by the edits on their way (#245)", () => {
+      const modeValue = () => posts("setModeValue").at(-1)!.value
+      const swatches = () =>
+        document.querySelectorAll<HTMLInputElement>(
+          'tr[data-key="ink"] input[type=color]',
+        )
+      const pick = (nth: number, value: string) =>
+        fireEvent.change(swatches()[nth], { target: { value } })
+      /** Types `value` over a cell's text, a key at a time or pasted whole. */
+      const retype = (at: HTMLElement, value: string, key = "Enter") => {
+        act(() => at.focus())
+        const input = document.activeElement as HTMLInputElement
+        fireEvent.input(input, { target: { value } })
+        if (key === "Enter") fireEvent.keyDown(input, { key })
+        else act(() => input.blur())
+      }
+      const showModes = (
+        dark: Modes["values"][string][string],
+        inline = true,
+        edited = 0,
+      ) =>
+        init(all, {
+          edited,
+          modes: {
+            inline,
+            modifier: "theme",
+            contexts: ["light", "dark"],
+            own: "light",
+            active: "light",
+            values: { dark: { ink: dark } },
+          } satisfies Modes,
+          settings: { ...settings, modeView: "sideBySide" },
+        })
+      const listed = (key: string) => {
+        fireEvent.click(
+          document.querySelector(`tr[data-key="${key}"] .alias-trigger`)!,
+        )
+        return [
+          ...document.querySelectorAll(".alias-popover [role=option] .mono"),
+        ].map(e => e.textContent)
+      }
+
+      it.each([
+        ["a mode inside the tokens", { value: black, resolved: black }, true],
+        [
+          "a mode that is a file",
+          { value: black, resolved: black, file: "dark.tokens.json" },
+          false,
+        ],
+        [
+          "a mode that followed Value until then",
+          { value: black, resolved: black, fallback: true },
+          true,
+        ],
+      ])("a second edit builds on the first in %s", (_, dark, inline) => {
+        render(<App />)
+        showModes(dark, inline)
+        editCell(cell("ink", 2), "#00000040")
+        pick(1, "#ff0000")
+        expect(modeValue()).toMatchObject({
+          components: [1, 0, 0],
+          alpha: 0.251,
+        })
+        // The file's own column has had no edit.
+        pick(0, "#ff0000")
+        expect(posts("setValue").at(-1)!.value).toMatchObject({
+          components: [1, 0, 0],
+        })
+        expect(posts("setValue").at(-1)!.value).not.toMatchObject({
+          alpha: 0.251,
+        })
+      })
+
+      it("an edit VS Code refused in another mode's column no longer counts", () => {
+        const dark = { value: black, resolved: black }
+        render(<App />)
+        showModes(dark)
+        editCell(cell("ink", 2), "#00000040")
+        showModes(dark, true, 1)
+        pick(1, "#ff0000")
+        expect(modeValue()).not.toMatchObject({ alpha: 0.251 })
+      })
+
+      it("a swatch writes no color over a new type", () => {
+        show(INK, all as never)
+        choose("dimension")
+        // Still shown, as the table waits for the file.
+        expect(
+          document.querySelector('tr[data-key="ink"] .swatch'),
+        ).not.toBeNull()
+        expect(swatches()).toHaveLength(0)
+      })
+
+      it("a swatch still picks once its type is taken off and none is left", () => {
+        show(INK, all as never)
+        choose("")
+        pick(0, "#ff0000")
+        expect(written()).toMatchObject({ components: [1, 0, 0] })
+      })
+
+      it("the reference list offers tokens of the new type", () => {
+        show(INK, all as never)
+        choose("number")
+        expect(listed("ink")).toEqual(["size.sm", "size.md", "link"])
+      })
+
+      it.each(["Enter", "Tab"])(
+        "a value typed back is the file's again, on %s",
+        key => {
+          show(SM)
+          text(number(), "12")
+          act(() => number().blur())
+          retype(cell("size.sm", 1), "8", key)
+          expect(posts("setValue").map(m => m.value)).toEqual([12, 8])
+          expect(number().value).toBe("8")
+        },
+      )
+
+      it("a color typed back keeps what its hex rounds", () => {
+        const half = { ...black, alpha: 0.503 }
+        show(INK, { ...all, ink: { $type: "color", $value: half } } as never)
+        text(number(3), "0.25")
+        retype(cell("ink", 1), "#00000080")
+        expect(written()).toEqual(half)
+      })
+
+      it("a description typed back is written", () => {
+        show(SM)
+        text(description(), "New")
+        retype(cell("size.sm", 2), "Old")
+        expect(posts("setDescription").map(m => m.description)).toEqual([
+          "New",
+          "Old",
+        ])
+      })
+
+      it("a value typed back under a new type is read as that type", () => {
+        show(FRESH, all as never)
+        choose("dimension")
+        retype(cell("fresh", 1), "0")
+        expect(posts("setValue")).toEqual([])
+      })
+
+      it("a token keeps the type $extends gave it while nothing is on its way", () => {
+        const sheet = {
+          ink: { $type: "color", $value: black },
+          sm: { $type: "dimension", $value: px(4) },
+          palette: { $type: "color", red: { $value: black } },
+          theme: {
+            $type: "dimension",
+            brand: { $extends: "{palette}" },
+          },
+        }
+        render(<App />)
+        init(sheet, { edited: 0 })
+        const at = "theme.brand.red"
+        fireEvent.change(
+          document.querySelector(`tr[data-key="${at}"] input[type=color]`)!,
+          { target: { value: "#ff0000" } },
+        )
+        expect(written()).toMatchObject({ components: [1, 0, 0] })
+        expect(listed(at)).toEqual(["ink", "palette.red"])
+        editCell(cell(at, 1), "#00ff00")
+        expect(written()).toMatchObject({ components: [0, 1, 0] })
+      })
+
+      it("a cell left as it was opened does not undo an update that came meanwhile", () => {
+        show(SM)
+        text(number(), "12")
+        act(() => cell("size.sm", 1).focus())
+        init(file({ $value: 12 }), { edited: 1 })
+        act(() => (document.activeElement as HTMLElement).blur())
+        expect(posts("setValue").map(m => m.value)).toEqual([12])
+      })
+
+      it("an empty cell typed back to empty writes nothing", () => {
+        render(<App />)
+        showModes({ value: undefined, resolved: undefined })
+        editCell(cell("ink", 2), "#ff0000")
+        retype(cell("ink", 2), "")
+        expect(posts("setModeValue")).toHaveLength(1)
+      })
+
+      it("an empty cell typed back to empty after a keystroke closes, writing nothing", () => {
+        render(<App />)
+        showModes({ value: undefined, resolved: undefined })
+        editCell(cell("ink", 2), "#ff0000")
+        act(() => cell("ink", 2).focus())
+        const input = document.activeElement as HTMLInputElement
+        fireEvent.change(input, { target: { value: "#" } })
+        fireEvent.change(input, { target: { value: "" } })
+        fireEvent.keyDown(input, { key: "Enter" })
+        expect(posts("setModeValue")).toHaveLength(1)
+        expect(document.querySelector("input.inline")).toBeNull()
+      })
+
+      it("a value typed back under a new type on its way closes, writing nothing", () => {
+        show(INK, all as never)
+        editCell(cell("ink", 1), "#ff0000")
+        choose("dimension")
+        retype(cell("ink", 1), "#000000")
+        expect(posts("setValue")).toHaveLength(1)
+        expect(document.querySelector("input.inline")).toBeNull()
+      })
+
+      it.each(["Enter", "Tab"])(
+        "a following cell typed back writes no override for Value's edit, on %s",
+        key => {
+          render(<App />)
+          showModes({ value: black, resolved: black, fallback: true })
+          editCell(cell("ink", 1), "#ff0000")
+          retype(cell("ink", 2), "#000000", key)
+          expect(posts("setModeValue")).toEqual([])
+          expect(document.querySelector("input.inline")).toBeNull()
+        },
+      )
+
+      it("a following cell typed back undoes its own edit on its way", () => {
+        render(<App />)
+        showModes({ value: black, resolved: black, fallback: true })
+        editCell(cell("ink", 2), "#ff0000")
+        retype(cell("ink", 2), "#000000")
+        expect(posts("setModeValue").map(m => m.value)).toEqual([
+          expect.objectContaining({ components: [1, 0, 0] }),
+          black,
+        ])
+      })
+
+      it("a cell opened and left, or typed back with nothing newer, writes nothing", () => {
+        show(SM)
+        retype(cell("size.md", 1), "8")
+        text(number(), "12")
+        act(() => cell("size.sm", 1).focus())
+        act(() => (document.activeElement as HTMLElement).blur())
+        expect(posts("setValue").map(m => m.value)).toEqual([12])
+      })
+    })
+  })
+})
+
+describe("an edit in a mode built on another builds on one on its way (#254)", () => {
+  const { resolver } = parseResolver(
+    JSON.stringify({
+      version: "2025.10",
+      modifiers: {
+        theme: {
+          contexts: {
+            light: [{ $ref: "light.json" }],
+            dark: [{ $ref: "dark.json" }],
+            dim: [{ $ref: "dark.json" }, { $ref: "dim.json" }],
+            night: [
+              { $ref: "dark.json" },
+              { $ref: "dim.json" },
+              { $ref: "night.json" },
+            ],
+            dusk: [{ $ref: "dark.json" }],
+          },
+        },
+      },
+      resolutionOrder: [{ $ref: "#/modifiers/theme" }],
+    }),
+  )
+  const theme = resolver!.modifiers[0]
+  const contexts = [...theme.contexts.keys()]
+  const ink = { ink: { $type: "color", $value: black } }
+  const half = { alpha: 0.502 }
+  const quarter = { alpha: 0.251 }
+
+  /** Opens the file of `own`, as the host has it once `edited` edits are done. */
+  const show = (own = "light", dim: unknown = {}, edited = 0) => {
+    const files: Record<string, unknown> = {
+      "light.json": ink,
+      "dark.json": ink,
+      "dim.json": dim,
+      "night.json": {},
+    }
+    const read = (file: string) => JSON.stringify(files[file])
+    init(ink, {
+      selected: ["ink"],
+      edited,
+      modes: {
+        modifier: "theme",
+        contexts,
+        own,
+        active: own,
+        values: Object.fromEntries(
+          contexts.map(c => [
+            c,
+            contextValues(resolver!, theme, c, read, ["ink"]),
+          ]),
+        ),
+      } satisfies Modes,
+      settings: { ...settings, modeView: "sideBySide" },
+    })
+  }
+  const cellOf = (mode: string) =>
+    rows()[0].querySelectorAll<HTMLElement>(".value-cell")[
+      contexts.indexOf(mode)
+    ]
+  const typeIn = (mode: string, value: string) =>
+    editCell(cellOf(mode).querySelector<HTMLElement>(".cell")!, value)
+  /** Picks red with a mode's swatch, which keeps the alpha it builds on. */
+  const pickRed = (mode: string, sentAs = "setModeValue") => {
+    fireEvent.change(cellOf(mode).querySelector("input[type=color]")!, {
+      target: { value: "#ff0000" },
+    })
+    const { value } = posts(sentAs).at(-1)!
+    expect(value).toMatchObject({ components: [1, 0, 0] })
+    return value as { alpha?: number }
+  }
+  const alphaBox = () =>
+    screen.getAllByRole<HTMLInputElement>("spinbutton").at(-1)!
+
+  beforeEach(() => render(<App />))
+
+  it("in the mode beneath it", () => {
+    show()
+    typeIn("dark", "#00000080")
+    expect(pickRed("dim")).toMatchObject(half)
+    expect(pickRed("night")).toMatchObject(half)
+  })
+
+  it("in the nearest mode beneath it, though another's is newer", () => {
+    show()
+    typeIn("dim", "#00000080")
+    typeIn("dark", "#00000040")
+    expect(pickRed("night")).toMatchObject(half)
+  })
+
+  it("in its own column first", () => {
+    show()
+    typeIn("dim", "#00000080")
+    typeIn("dark", "#00000040")
+    expect(pickRed("dim")).toMatchObject(half)
+  })
+
+  it("not when it has a value of its own", () => {
+    show("light", ink)
+    typeIn("dark", "#00000080")
+    expect(pickRed("dim")).not.toHaveProperty("alpha")
+  })
+
+  it("not in a mode it is not built on", () => {
+    show()
+    typeIn("light", "#00000080")
+    typeIn("dim", "#00000080")
+    expect(pickRed("dark")).not.toHaveProperty("alpha")
+  })
+
+  it("not once VS Code refused it", () => {
+    show()
+    typeIn("dark", "#00000080")
+    show("light", {}, 1)
+    expect(pickRed("dim")).not.toHaveProperty("alpha")
+  })
+
+  it.each([
+    ["its column", () => typeIn("dark", "#00000080")],
+    ["the panel", () => type(alphaBox(), "0.502")],
+  ])("in the open file, from %s", (_, edit) => {
+    show("dark")
+    edit()
+    expect(pickRed("dim")).toMatchObject(half)
+  })
+
+  it("in another mode that writes the same file", () => {
+    show()
+    typeIn("dark", "#00000080")
+    expect(pickRed("dusk")).toMatchObject(half)
+    typeIn("dusk", "#00000040")
+    expect(pickRed("dark")).toMatchObject(quarter)
+  })
+
+  it("in another mode that writes the open file, which its panel shows", () => {
+    show("dark")
+    typeIn("dusk", "#00000080")
+    expect(alphaBox().value).toBe("0.502")
+    expect(pickRed("dark", "setValue")).toMatchObject(half)
+  })
+
+  it("typed back, writes nothing for an edit beneath it", () => {
+    show()
+    typeIn("dark", "#00000080")
+    act(() => cellOf("dim").querySelector<HTMLElement>(".cell")!.focus())
+    const input = document.activeElement as HTMLInputElement
+    fireEvent.input(input, { target: { value: "#000000" } })
+    fireEvent.keyDown(input, { key: "Enter" })
+    expect(posts("setModeValue").map(m => m.context)).toEqual(["dark"])
   })
 })
 

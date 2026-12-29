@@ -87,16 +87,34 @@ function colorjsId(space: string): string {
   return TO_COLORJS[space] ?? "srgb"
 }
 
-function num(n: number): number {
+/** A coordinate as a number: `"none"`, and anything else that is no finite number, is 0. */
+function coord(n: unknown): number {
   // Coords colorjs parsed from a CSS string are `Number` objects, not primitives.
   const v = Number(n)
-  if (Number.isNaN(v)) return 0
-  return Math.round(v * 10000) / 10000
+  return Number.isFinite(v) ? v : 0
+}
+
+function num(n: number): number {
+  return Math.round(coord(n) * 10000) / 10000
 }
 
 function clamp01(n: number): number {
   if (Number.isNaN(n)) return 0
   return Math.max(0, Math.min(1, n))
+}
+
+/** Color text as a colorjs Color, a channel written `none` read as 0. The
+ *  channels are unwrapped: colorjs parses each as a `Number` object, which its
+ *  own conversions misread, so that `hsl(none 50% 50%)` has the hex
+ *  `#NaNNaNNaN`. A mistyped one is not guessed at, and stays as it was parsed.
+ *  Throws when the text is no color. */
+function fromText(text: string): Color {
+  const { space, coords, alpha } = new Color(text)
+  const read = coords.map(c => {
+    if ((c as { none?: boolean }).none) return 0
+    return Number.isNaN(Number(c)) ? c : Number(c)
+  })
+  return new Color(space, read as [number, number, number], alpha)
 }
 
 /**
@@ -107,7 +125,7 @@ function clamp01(n: number): number {
  */
 export function toColor(value: unknown): Color | null {
   try {
-    if (typeof value === "string") return new Color(value)
+    if (typeof value === "string") return fromText(value)
     if (isDtcgColor(value)) {
       const { components, alpha } = value as {
         components: unknown[]
@@ -256,7 +274,8 @@ export function buildFromColor(
   alpha?: number,
 ): DtcgColor {
   const converted = source.to(colorjsId(colorSpace))
-  const a = alpha ?? source.alpha
+  // An alpha colorjs parsed from a CSS string is a `Number` object.
+  const a = Number(alpha ?? source.alpha)
   const out: DtcgColor = {
     colorSpace,
     components: converted.coords.map(num),
@@ -273,7 +292,7 @@ export function buildFromColor(
  */
 export function fromCssColor(text: string): DtcgColor | null {
   try {
-    const source = new Color(text)
+    const source = fromText(text)
     const space =
       COLOR_SPACES.find(s => TO_COLORJS[s] === source.space.id) ?? "srgb"
     return buildFromColor(source, space)
@@ -288,22 +307,25 @@ export function buildFromHex(
   colorSpace: string,
 ): DtcgColor | null {
   try {
-    return buildFromColor(new Color(hex), colorSpace)
+    return buildFromColor(fromText(hex), colorSpace)
   } catch {
     return null
   }
 }
 
-/** Build a DTCG color from explicit components in a space. */
+/** Build a DTCG color from explicit components in a space, one that is no
+ *  finite number read as 0: colorjs would make the hex of it `#NaNNaNNaN`.
+ *  Null without exactly three, which is no color (`toColor`). */
 export function buildFromComponents(
   colorSpace: string,
   components: number[],
   alpha?: number,
 ): DtcgColor | null {
+  if (components.length !== 3) return null
   try {
     const c = new Color(
       colorjsId(colorSpace),
-      components as [number, number, number],
+      components.map(coord) as [number, number, number],
       alpha ?? 1,
     )
     return buildFromColor(c, colorSpace, alpha)

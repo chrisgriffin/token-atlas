@@ -8,16 +8,19 @@
  * external edits (raw JSON, git checkout, etc.).
  */
 import * as path from "node:path"
+import { applyEdits } from "jsonc-parser"
 import * as vscode from "vscode"
 import {
   combineEdits,
   computeAddEdits,
   contextValues,
   indexTokens,
+  isInstalled,
   inlineModeValues,
   inlineModes,
   modeNames,
   scopedLookup,
+  typeInModes,
   modeOf,
   parseResolver,
   computeDeleteEdits,
@@ -34,6 +37,7 @@ import {
   type GroupNode,
   type Lookup,
   type TokenNode,
+  type TokenType,
 } from "../core"
 import type {
   ColumnWidths,
@@ -44,7 +48,7 @@ import type {
   TypeChange,
   WebviewToHost,
 } from "../shared/protocol"
-import type { ContrastTarget } from "../core/color"
+import { COLOR_SPACES, type ContrastTarget } from "../core/color"
 import { openInVisualEditor } from "./defaultEditor"
 import {
   deprecateAll,
@@ -253,7 +257,8 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
 
     // The panel's last `setDeprecated` write done with (`State.wrote`).
     let wrote = 0
-    // How many edits of a value or description are done with (`State.edited`).
+    // How many edits of a value, in any mode, a description or a type are done
+    // with (`State.edited`).
     let edited = 0
     const pushModel = async (type: "init" | "update") => {
       try {
@@ -308,13 +313,12 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
       (queue = queue
         .then(() => handle(msg))
         .catch(err => {
-          // A refused name, or an edit that failed, leaves the file as it was:
-          // say why, and keep the editor on what the file has.
-          if (err instanceof RefusedEditError) {
-            void vscode.window.showErrorMessage(err.message)
-            return pushModel("update")
-          }
-          post({ type: "error", message: String(err) })
+          // A refused name, or a change that failed, leaves things as they were:
+          // say why, and keep the editor on what holds.
+          void vscode.window.showErrorMessage(
+            err instanceof RefusedEditError ? err.message : String(err),
+          )
+          return pushModel("update")
         }))
     webviewPanel.webview.onDidReceiveMessage(receive)
     const queues = TokenEditorProvider.receivers.get(key) ?? []
@@ -329,23 +333,70 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
       else TokenEditorProvider.receivers.delete(key)
     })
 
-    /** Makes an edit to the node at `path` for a field that shows it before the
+    /** Makes an edit for a panel, or a table cell, that goes by it before the
      *  file has it. Refused, or with nothing to change, it may be followed by
      *  no update, so it gets one of its own. */
-    const writeField = async (
-      path: string[],
-      edits: () => Edit[],
-      done: () => void,
-    ) => {
+    const writeAs = async (write: () => Promise<boolean>, done: () => void) => {
       let written = false
       try {
-        written =
-          (await this.materialize(document, path)) &&
-          (await this.applyEdits(document, edits()))
+        written = await write()
       } finally {
         done()
       }
       if (!written) await pushModel("update")
+    }
+
+    /** `writeAs` for the node at `path`, or for several with none. */
+    const writeField = (
+      path: string[] | undefined,
+      edits: () => Edit[] | Promise<Edit[]>,
+      done: () => void,
+    ) =>
+      writeAs(
+        async () =>
+          (!path || (await this.materialize(document, path))) &&
+          (await this.applyEdits(document, await edits())),
+        done,
+      )
+
+    /** Writes the value a token has in another mode; false when nothing was. */
+    const writeMode = async ({
+      context,
+      path,
+      value,
+    }: Extract<WebviewToHost, { type: "setModeValue" }>): Promise<boolean> => {
+      const found = await modesFor(document)
+      if (!found) {
+        // The columns pushModel shows: inherited tokens' modes included.
+        const tokens = await resolvedTokens(document)
+        return (
+          modeNames(tokens.values()).includes(context) &&
+          (await this.materialize(document, path)) &&
+          (await this.applyEdits(
+            document,
+            computeModeEdits(document.getText(), path, context, value),
+          ))
+        )
+      }
+      const file = found.modes.values[context]?.[path.join(".")]?.file
+      if (!file) return false
+      const dir = vscode.Uri.joinPath(vscode.Uri.parse(found.resolver), "..")
+      const target = await vscode.workspace.openTextDocument(
+        vscode.Uri.joinPath(dir, file),
+      )
+      const token = (await resolvedTokens(document)).get(path.join("."))
+      const external = await externalIndexFor(target.uri)
+      return this.applyEdits(
+        target,
+        valueEdits(
+          target.getText(),
+          external,
+          path,
+          value,
+          token?.resolvedType ??
+            typeInModes(found.modes.values, context, path.join(".")),
+        ),
+      )
     }
 
     const handle = async (msg: WebviewToHost): Promise<void> => {
@@ -357,13 +408,22 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
         case "setValue":
           await writeField(
             msg.path,
-            () =>
-              computeSetEdits(
+            async () => {
+              const key = msg.path.join(".")
+              const text = document.getText()
+              // Only a reference can take the token's type with it.
+              if (!indexTokens(parseTokens(text)).get(key)?.isAlias)
+                return computeSetEdits(text, msg.path, "$value", msg.value)
+              const token = (await resolvedTokens(document)).get(key)
+              const external = await externalIndexFor(document.uri)
+              return valueEdits(
                 document.getText(),
+                external,
                 msg.path,
-                "$value",
                 msg.value,
-              ),
+                token?.resolvedType,
+              )
+            },
             () => edited++,
           )
           break
@@ -381,10 +441,10 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
           )
           break
         case "setType":
-          if (!(await this.materialize(document, msg.path))) break
-          await this.applyEdits(
-            document,
-            combineEdits(document.getText(), typeSteps(msg)),
+          await writeField(
+            msg.path,
+            () => combineEdits(document.getText(), typeSteps(msg)),
+            () => edited++,
           )
           break
         case "setDeprecated":
@@ -435,14 +495,21 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
           )
             post({ type: "deleted", path: msg.path })
           break
-        case "setTypes": {
-          const text = document.getText()
-          const steps = inFile(text, msg.changes).flatMap(typeSteps)
-          await this.applyEdits(document, combineEdits(text, steps))
+        case "setTypes":
+          await writeField(
+            undefined,
+            () => {
+              const text = document.getText()
+              return combineEdits(
+                text,
+                inFile(text, msg.changes).flatMap(typeSteps),
+              )
+            },
+            () => edited++,
+          )
           break
-        }
         case "deprecateNodes":
-          await orRefused(() => deprecateAll(document, msg.paths))
+          await deprecateAll(document, msg.paths)
           break
         case "deleteNodes": {
           if (!(await mayDeleteAll(document, msg.paths))) break
@@ -463,10 +530,10 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
         case "renameNode":
           // Key + every reference to it, in this file and across the workspace,
           // keeping the old name as an alias when the workflow is on.
-          if (
-            await orRefused(() => applyRename(document, msg.path, msg.newName))
-          )
+          if (await applyRename(document, msg.path, msg.newName))
             post({ type: "renamed", path: msg.path, newName: msg.newName })
+          // The panel closed as it asked, and waits to hear.
+          else await pushModel("update")
           break
         case "moveNode":
           await this.applyEdits(
@@ -492,56 +559,24 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
           )
           break
         case "setMode": {
+          // A scan that a rename overtakes has the old names, and only the
+          // reads that waited for it get those, so it is waited for first.
+          await findResolverFiles()
           const found = await modesFor(document)
           if (!found) break
-          const active = activeResolution()
-          const input =
-            active?.resolver === found.resolver ? { ...active.input } : {}
-          input[found.modes.modifier] = msg.context
           await vscode.commands.executeCommand("tokenAtlas.chooseActiveSet", {
             resolver: found.resolver,
-            input,
+            input: { [found.modes.modifier]: msg.context },
+            keepOthers: true,
           })
           break
         }
-        case "setModeValue": {
-          const found = await modesFor(document)
-          if (!found) {
-            // The columns pushModel shows: inherited tokens' modes included.
-            const tokens = resolveAliases(
-              parseTokens(document.getText()),
-              await externalIndexFor(document.uri),
-              localScopeFor(document.uri),
-            )
-            if (!modeNames(tokens.values()).includes(msg.context)) break
-            if (!(await this.materialize(document, msg.path))) break
-            await this.applyEdits(
-              document,
-              computeModeEdits(
-                document.getText(),
-                msg.path,
-                msg.context,
-                msg.value,
-              ),
-            )
-            break
-          }
-          const file =
-            found.modes.values[msg.context]?.[msg.path.join(".")]?.file
-          if (!file) break
-          const dir = vscode.Uri.joinPath(
-            vscode.Uri.parse(found.resolver),
-            "..",
-          )
-          const target = await vscode.workspace.openTextDocument(
-            vscode.Uri.joinPath(dir, file),
-          )
-          await this.applyEdits(
-            target,
-            computeSetEdits(target.getText(), msg.path, "$value", msg.value),
+        case "setModeValue":
+          await writeAs(
+            () => writeMode(msg),
+            () => edited++,
           )
           break
-        }
         case "setModeView": {
           // Where a value already decides it: a workspace value beats a user
           // one. Window-scoped, so no folder can hold its own.
@@ -571,8 +606,7 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
           // opens there in the Token Editor on it, through the Tokens panel's
           // reveal helper (which also folds a clean text tab on that file into
           // it); a use in code opens as text at the use. Caught here, not by
-          // the queue: its catch replaces this editor's table with an error,
-          // and a file that moved or will not open says nothing about this one.
+          // the queue, to name the file that moved or will not open.
           const { reference } = msg
           const target = vscode.Uri.parse(reference.uri)
           try {
@@ -670,7 +704,7 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
         edit.content,
       )
     }
-    return orRefused(() => vscode.workspace.applyEdit(workspaceEdit))
+    return vscode.workspace.applyEdit(workspaceEdit)
   }
 
   private getHtml(webview: vscode.Webview): string {
@@ -699,18 +733,6 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
   <script nonce="${nonce}" src="${scriptUri}"></script>
 </body>
 </html>`
-  }
-}
-
-/** Runs `edit`. One that fails left the file as it was, as a refused one did,
- *  so the queue says why and keeps the editor. */
-async function orRefused(edit: () => Thenable<boolean>): Promise<boolean> {
-  try {
-    return await edit()
-  } catch (err) {
-    throw err instanceof RefusedEditError
-      ? err
-      : new RefusedEditError(String(err))
   }
 }
 
@@ -762,6 +784,23 @@ async function modesFor(
     const input = (ours && chosen.input) || {}
     const picked = ours ? (input[modifier.name] ?? modifier.default) : undefined
     const contexts = [...modifier.contexts.keys()]
+    // Another mode's cells are read-only when their file is an installed
+    // package's, which the next install writes over.
+    const cellsOf = (c: string) => {
+      const cells = contextValues(
+        resolver,
+        modifier,
+        c,
+        read,
+        keys,
+        input,
+        packages,
+      )
+      for (const cell of c === context ? [] : Object.values(cells))
+        if (cell.file && isInstalled(vscode.Uri.joinPath(dir, cell.file).path))
+          cell.file = cell.follows = undefined
+      return cells
+    }
     return {
       resolver: uri.toString(),
       modes: {
@@ -772,12 +811,7 @@ async function modesFor(
           picked !== undefined && modifier.contexts.has(picked)
             ? picked
             : context,
-        values: Object.fromEntries(
-          contexts.map(c => [
-            c,
-            contextValues(resolver, modifier, c, read, keys, input, packages),
-          ]),
-        ),
+        values: Object.fromEntries(contexts.map(c => [c, cellsOf(c)])),
       },
     }
   }
@@ -841,6 +875,42 @@ function inFile<T extends { path: string[] }>(text: string, targets: T[]): T[] {
   return targets.filter(({ path }) => tokens.has(path.join(".")))
 }
 
+/** `document`'s tokens, inherited ones included, resolved in the workspace. */
+const resolvedTokens = async (document: vscode.TextDocument) =>
+  resolveAliases(
+    parseTokens(document.getText()),
+    await externalIndexFor(document.uri),
+    localScopeFor(document.uri),
+  )
+
+/** The edits that write a token's value in `text`, the open file or a mode's.
+ *  The first one there, or one in place of a reference, would have only the
+ *  type the file gives it, so it brings `type`: the token's in the open file,
+ *  or in another mode when it has none there. */
+function valueEdits(
+  text: string,
+  external: Map<string, TokenNode>,
+  path: string[],
+  value: unknown,
+  type: TokenType | undefined,
+): Edit[] {
+  const key = path.join(".")
+  const edits = computeSetEdits(text, path, "$value", value)
+  const was = indexTokens(parseTokens(text)).get(key)
+  if (!type || (was && !was.isAlias)) return edits
+  const token = resolveAliases(
+    parseTokens(applyEdits(text, edits)),
+    external,
+  ).get(key)
+  // Not there in a file that does not parse, which may well give it a type.
+  if (!token || token.isAlias || token.type === type) return edits
+  if (token.type && !token.typeIsInherited) return edits
+  return combineEdits(
+    text,
+    typeSteps({ path, tokenType: type, starterValue: value }),
+  )
+}
+
 /** A type change as edits to make in turn: `$type`, then a starting value. */
 const typeSteps = ({ path, tokenType, starterValue }: TypeChange) => [
   (text: string) => computeSetEdits(text, path, "$type", tokenType),
@@ -853,9 +923,11 @@ const typeSteps = ({ path, tokenType, starterValue }: TypeChange) => [
  *  `contributes.configuration` in package.json. */
 function editorSettings(uri: vscode.Uri): EditorSettings {
   const cfg = vscode.workspace.getConfiguration("tokenAtlas", uri)
+  const space = cfg.get<string>("defaultColorSpace") ?? "srgb"
   return {
     rootFontSize: cfg.get<number>("rootFontSize") ?? 16,
-    defaultColorSpace: cfg.get<string>("defaultColorSpace") ?? "srgb",
+    // `get()` hands back a hand-typed "p3" unchecked.
+    defaultColorSpace: COLOR_SPACES.find(s => s === space) ?? "srgb",
     defaultDimensionUnit: cfg.get<"px" | "rem">("defaultDimensionUnit") ?? "px",
     contrastTarget: cfg.get<ContrastTarget>("contrastTarget") ?? "AA",
     modeView: cfg.get<ModeView>("modeView") ?? "sideBySide",

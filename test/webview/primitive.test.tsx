@@ -62,6 +62,20 @@ describe("ColorEditor", () => {
     })
   })
 
+  it("writes the hex of a color with a none component when another is typed (#259)", () => {
+    const onChange = mount(ColorEditor, {
+      colorSpace: "hsl",
+      components: ["none", 0, 50],
+      hex: "#808080",
+    })
+    type(screen.getByLabelText("L"), "100")
+    expect(onChange).toHaveBeenCalledWith({
+      colorSpace: "hsl",
+      components: [0, 0, 100],
+      hex: "#ffffff",
+    })
+  })
+
   it("writes alpha, clamped to 0..1", () => {
     const onChange = mount(ColorEditor, red)
     type(numbers()[3], "1.5")
@@ -90,6 +104,22 @@ describe("ColorEditor", () => {
     })
   })
 
+  it.each<[string, number | undefined, string, number | undefined]>([
+    ["are written", 0.5, "#ff000040", 0.25],
+    ["are written with a new color", undefined, "#00FF0040", 0.25],
+    ["make it opaque when they are ff", 0.5, "#ff0000ff", undefined],
+    ["left as shown keep the exact alpha", 0.503, "#00ff0080", 0.503],
+    // "#ff00" on the way to "#ff0000" is a short hex with an alpha of 0.
+    ["are not the last of a short hex", 0.5, "#ff00", 0.5],
+  ])("alpha digits typed in the hex %s (#229)", (_, alpha, typed, written) => {
+    const onChange = mount(ColorEditor, { ...red, alpha })
+    type(hexField(alpha ? "#ff000080" : "#ff0000"), typed)
+    const next = onChange.mock.lastCall![0]
+    if (written === undefined) expect(next.alpha).toBeUndefined()
+    else expect(next.alpha).toBeCloseTo(written, 2)
+    if (alpha === 0.503) expect(next.alpha).toBe(0.503)
+  })
+
   it("converts to a newly picked color space", () => {
     const onChange = mount(ColorEditor, red)
     fireEvent.change(screen.getByDisplayValue("srgb"), {
@@ -108,6 +138,19 @@ describe("ColorEditor", () => {
       colorSpace: "srgb",
       components: [1, 0, 1],
       hex: "#ff00ff",
+    })
+  })
+
+  it("keeps color text with a missing part the same color in a new space (#275)", () => {
+    const onChange = mount(ColorEditor, "hsl(none 50% 50%)")
+    expect(hexField("#bf4040")).toBeTruthy()
+    fireEvent.change(screen.getByDisplayValue("hsl"), {
+      target: { value: "srgb" },
+    })
+    expect(onChange).toHaveBeenCalledWith({
+      colorSpace: "srgb",
+      components: [0.75, 0.25, 0.25],
+      hex: "#bf4040",
     })
   })
 

@@ -23,9 +23,14 @@ import {
   type Duration,
 } from "./fields"
 import { CubicBezierEditor, FontWeightEditor, writeFamily } from "./primitive"
-import { buildFromHex, hexText, isDtcgColor } from "./color"
+import {
+  fromHexBox,
+  hexStandsIn,
+  hexText,
+  keptOf,
+  withReadAlpha,
+} from "./color"
 import { STROKE_KEYWORDS } from "../lib/css"
-import { settings } from "../lib/settings"
 import { starterColor } from "../lib/defaults"
 
 const obj = (v: unknown): Record<string, unknown> =>
@@ -79,41 +84,35 @@ const fieldsOf =
   )
 
 /** A compact color sub-field: swatch picker and hex text, writing a 2025.10
- *  colour object in the colour's own space (the configured one for a legacy
- *  string). Text that is not a colour writes nothing. Alpha digits left as
- *  shown keep the exact alpha, which the hex rounds and the native picker
- *  cannot show. */
+ *  colour object in the space `keptOf` gives. Text that is not a colour writes
+ *  nothing. */
 function ColorSubField({
-  value,
+  value: written,
+  resolved,
   onChange,
 }: {
   value: unknown
+  resolved: unknown
   onChange: (c: unknown) => void
 }) {
+  const value = withReadAlpha(written, resolved)
   const hex = hexText(value)
+  const color = keptOf(value)
   const write = (input: string) => {
-    const text = input.trim().toLowerCase()
-    const space = isDtcgColor(value)
-      ? value.colorSpace
-      : settings().defaultColorSpace
-    const built = buildFromHex(text, space)
-    if (!built) return false
-    const keep =
-      isDtcgColor(value) && text.slice(7) === hex.slice(7)
-        ? value.alpha
-        : undefined
-    const next = keep === undefined ? built : { ...built, alpha: keep }
+    const next = fromHexBox(input, hex, color.colorSpace, color.alpha)
+    if (!next) return false
     onChange(next)
     return hexText(next) !== hex
   }
   return (
     <Row>
-      <ColorSwatchInput
-        hex={hex}
-        size={26}
-        onPick={picked => write(picked + hex.slice(7))}
+      <ColorSwatchInput hex={hex} size={26} onPick={write} />
+      <TextInput
+        mono
+        value={hex}
+        standIn={hexStandsIn(value)}
+        onCommit={write}
       />
-      <TextInput mono value={hex} onCommit={write} />
     </Row>
   )
 }
@@ -188,7 +187,11 @@ export function BorderEditor({ value, onChange, resolved }: EditorProps) {
       {field(
         "color",
         "Color",
-        <ColorSubField value={v.color} onChange={c => set("color", c)} />,
+        <ColorSubField
+          value={v.color}
+          resolved={r.color}
+          onChange={c => set("color", c)}
+        />,
       )}
       {field(
         "width",
@@ -434,6 +437,7 @@ export function ShadowEditor({ value, onChange, resolved }: EditorProps) {
                   "Color",
                   <ColorSubField
                     value={layer.color}
+                    resolved={r.color}
                     onChange={c => set("color", c)}
                   />,
                 )}
@@ -547,6 +551,7 @@ export function GradientEditor({ value, onChange, resolved }: EditorProps) {
                   >
                     <ColorSubField
                       value={stop.color}
+                      resolved={r.color}
                       onChange={c => set("color", c)}
                     />
                   </Field>

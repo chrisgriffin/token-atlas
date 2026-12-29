@@ -39,6 +39,7 @@ export {
   modifierFiles,
   contextTokens,
   contextValues,
+  typeInModes,
   keysInResolver,
   resolverFiles,
 } from "./modes"

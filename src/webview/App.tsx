@@ -5,11 +5,13 @@ import type {
   Modes,
   ModeView,
   TokenReference,
+  TypeChange,
 } from "../shared/protocol"
 import type {
   GroupNode,
   TokenDocumentModel,
   TokenNode,
+  TokenType,
   ValidationIssue,
   ValidationResult,
 } from "../core/types"
@@ -24,12 +26,12 @@ import { nodePath } from "../core/parse"
 import { setSettings, settings } from "./lib/settings"
 import { modeLabel, Table, type TableModes } from "./components/Table"
 import { Detail } from "./components/Detail"
-import { ModelRead } from "./editors/fields"
+import { isRef, ModelRead } from "./editors/fields"
 import { GroupDetail } from "./components/GroupDetail"
 import { Issues } from "./components/Issues"
 import { reasonWritten, type Sent, type Waiting } from "./components/shared"
 import { Braces, Close, ModeColumns, ModeSingle } from "./icons"
-import { listGroups } from "./lib/groups"
+import { findGroup, listGroups } from "./lib/groups"
 import { keep, NONE } from "./lib/picked"
 import { scopeOf, sectionsOf } from "./lib/sections"
 import { focusTable, useTableFocus } from "./lib/useTableFocus"
@@ -49,6 +51,27 @@ export function clampPanelWidth(w: number, viewportWidth: number): number {
 /** Whether `path` is `node` or lies inside it. */
 const isWithin = (path: string[], node: string[]) =>
   node.length <= path.length && node.every((seg, i) => path[i] === seg)
+
+/** A write kept until the file has it, for the token or group at `key`; one
+ *  to a value of another mode has the `place` it goes to (`placesOf`). */
+type Kept = Sent<unknown> & {
+  key: string
+  field: keyof Waiting
+  place?: string
+}
+
+/** The places whose value the token at `key` can have in the `mode` column:
+ *  first the one an edit there writes, which it builds on before any other,
+ *  then those it `follows`. A place is a mode inside the token or a mode's
+ *  file; undefined is the token's own value, also as another mode's file. */
+const placesOf = (modes: Modes, mode: string, key: string) => {
+  const cell = modes.values[mode]?.[key]
+  if (!cell?.file) return cell?.fallback ? [mode, undefined] : [mode]
+  const own = modes.values[modes.own]?.[key]?.file
+  return [cell.file, ...(cell.follows ?? [])].map(file =>
+    file === own ? undefined : file,
+  )
+}
 
 export function App() {
   const [uri, setUri] = useState("")
@@ -82,14 +105,13 @@ export function App() {
   // read this model, so the reason box knows which ones the file answers.
   const writes = useRef(0)
   const [wrote, setWrote] = useState(0)
-  // The same for every edit of a value or a description, the table's included.
+  // The same for every edit of a value, a description or a type, the table's
+  // included.
   const edits = useRef(0)
   const [edited, setEdited] = useState(0)
   // The writes no model has answered yet, kept here because the panel's fields
   // go when it moves to another token: those opened again start from them.
-  const [waiting, setWaiting] = useState<
-    (Sent<unknown> & { key: string; field: keyof Waiting })[]
-  >([])
+  const [waiting, setWaiting] = useState<Kept[]>([])
   // Each model read, so a field's draft goes back to what the file has.
   const [reads, setReads] = useState(0)
   // Names + Token and + Group have posted that no model has shown yet, by
@@ -236,8 +258,12 @@ export function App() {
         own: modes.own,
         values: modes.values,
         shown: modeView === "sideBySide" ? modes.contexts : [modes.active],
-        setValue: (context, path, value) =>
-          post({ type: "setModeValue", context, path, value }),
+        setValue: (mode, path, value) => {
+          post({ type: "setModeValue", context: mode, path, value })
+          const [place] = placesOf(modes, mode, path.join("."))
+          const live = !isRef(value) // as the open file's own column has it
+          keepWaiting(path, "value", ++edits.current, value, live, place)
+        },
       },
     [modes, modeView],
   )
@@ -254,17 +280,40 @@ export function App() {
     field: keyof Waiting,
     write: number,
     to: unknown,
+    live = false,
+    place?: string,
   ) => {
-    setWaiting(was => [...was, { key: path.join("."), field, write, to }])
+    const kept = { key: path.join("."), field, write, to, live, place }
+    setWaiting(was => [...was, kept])
     return write
   }
-  const setValue = (path: string[], value: unknown) => {
+  const setValue = (path: string[], value: unknown, live = false) => {
     post({ type: "setValue", path, value })
-    return keepWaiting(path, "value", ++edits.current, value)
+    return keepWaiting(path, "value", ++edits.current, value, live)
   }
-  const setDescription = (path: string[], description: string) => {
+  const setDescription = (
+    path: string[],
+    description: string,
+    live = false,
+  ) => {
     post({ type: "setDescription", path, description })
-    return keepWaiting(path, "description", ++edits.current, description)
+    return keepWaiting(path, "description", ++edits.current, description, live)
+  }
+  /** Keeps the new types one message writes, and the values they start with. */
+  const keepTypes = (changes: TypeChange[]) => {
+    const write = ++edits.current
+    const kept = changes.flatMap(({ path, tokenType, starterValue }) => {
+      const at = { key: path.join("."), write, live: true }
+      const type: Kept = { ...at, field: "type", to: tokenType }
+      return starterValue === undefined
+        ? [type]
+        : [type, { ...at, field: "value" as const, to: starterValue }]
+    })
+    setWaiting(was => [...was, ...kept])
+  }
+  const setType = (change: TypeChange) => {
+    post({ type: "setType", ...change })
+    keepTypes([change])
   }
   const writeDeprecated = (
     path: string[],
@@ -280,13 +329,19 @@ export function App() {
         : undefined
     return keepWaiting(path, "reason", write, reason)
   }
-  const here = (field: keyof Waiting) =>
-    waiting.filter(w => w.key === selectedKey && w.field === field)
-  const waitingHere = {
-    value: here("value"),
-    description: here("description"),
-    reason: here("reason"),
-  } as Waiting
+  const waitingFor = (key: string | null, place?: string) => {
+    const of = (field: keyof Waiting) =>
+      waiting.filter(
+        w => w.key === key && w.field === field && w.place === place,
+      )
+    return {
+      value: of("value"),
+      description: of("description"),
+      type: of("type"),
+      reason: of("reason"),
+    } as Waiting
+  }
+  const waitingHere = waitingFor(selectedKey)
 
   const open = (path: string[]) => {
     setSelectedPath(path)
@@ -316,7 +371,56 @@ export function App() {
     return <div style={{ padding: 16, opacity: 0.7 }}>Loading tokens…</div>
   }
 
-  // Below the early returns, so both act on a loaded model.
+  // Below the early returns, so these act on a loaded model.
+  /** The type the groups above `path` give, new ones and removals on their
+   *  way included unless `asRead`, which is the file's own. */
+  const givenType = (path: string[], asRead = false): TokenType | undefined => {
+    if (!path.length) return undefined
+    const above = path.slice(0, -1)
+    const sent = asRead ? undefined : waitingFor(above.join(".")).type.at(-1)
+    const own = sent ? sent.to : findGroup(model.root, above)?.type
+    return own ?? givenType(above, asRead)
+  }
+  /** `token` once the type, value and description on their way land, a
+   *  reference just picked included: what an edit made meanwhile builds on.
+   *  In another mode's column the value is that mode's, or the one it
+   *  `follows`: the token's own, or that of a mode beneath it. */
+  const latest = (
+    token: TokenNode,
+    mode?: string,
+    follows = true,
+  ): TokenNode => {
+    const key = token.path.join(".")
+    const sent = waitingFor(key)
+    const newType = sent.type.at(-1)
+    const places =
+      modes && mode !== undefined ? placesOf(modes, mode, key) : [undefined]
+    const newValue = (follows ? places : places.slice(0, 1))
+      .map(place => waitingFor(key, place).value.at(-1))
+      .find(Boolean)
+    const own = newType
+      ? newType.to
+      : token.typeIsInherited
+        ? undefined
+        : token.type
+    // With no change to it on its way, the model's type stands: $extends may
+    // have given it, and not a group above.
+    const given = givenType(token.path)
+    const stands = !newType && given === givenType(token.path, true)
+    const type = stands ? token.type : (own ?? given)
+    return {
+      ...token,
+      type,
+      typeIsInherited: !own && !!type,
+      description: sent.description.at(-1)?.to ?? token.description,
+      ...(newValue && {
+        value: newValue.to,
+        isAlias: isRef(newValue.to),
+        valueFromRef: undefined,
+      }),
+    }
+  }
+
   const addNode = (kind: "token" | "group") => {
     // Add inside a selected group, beside a selected token, else in the
     // group the table is scoped to, else at the root.
@@ -480,12 +584,16 @@ export function App() {
             scopePath={scopePath}
             selectedKey={selectedPath?.join(".") ?? null}
             issues={issuesByPath}
+            latest={latest}
             onSelect={setSelectedPath}
             onOpen={open}
             edits={{
               rename,
-              setValue,
-              setDescription,
+              // Shown at once in a panel open on the token, except a
+              // reference: that waits for the file, as one picked there does.
+              setValue: (path, value) => setValue(path, value, !isRef(value)),
+              setDescription: (path, description) =>
+                setDescription(path, description, true),
               reorder: (parentPath, order) =>
                 post({ type: "reorderNodes", parentPath, order }),
             }}
@@ -539,12 +647,7 @@ export function App() {
                 writeDeprecated(selected.path, deprecated)
               }
               onChangeType={(tokenType, starterValue) =>
-                post({
-                  type: "setType",
-                  path: selected.path,
-                  tokenType,
-                  starterValue,
-                })
+                setType({ path: selected.path, tokenType, starterValue })
               }
             />
           </aside>
@@ -591,16 +694,12 @@ export function App() {
               wrote={wrote}
               edited={edited}
               waiting={waitingHere}
+              latest={latest(selected)}
               onChangeDeprecated={(deprecated, replacement) =>
                 writeDeprecated(selected.path, deprecated, replacement)
               }
               onChangeType={(tokenType, starterValue) =>
-                post({
-                  type: "setType",
-                  path: selected.path,
-                  tokenType,
-                  starterValue,
-                })
+                setType({ path: selected.path, tokenType, starterValue })
               }
             />
           </aside>
@@ -610,20 +709,20 @@ export function App() {
       {pickedTokens.length > 0 && (
         <SelectionBar
           tokens={pickedTokens}
-          onChangeType={tokenType =>
-            post({
-              type: "setTypes",
-              changes: pickedTokens
-                .filter(
-                  t => tokenType !== (t.typeIsInherited ? undefined : t.type),
-                )
-                .map(t => ({
-                  path: t.path,
-                  tokenType,
-                  starterValue: starterFor(t, tokenType),
-                })),
-            })
-          }
+          onChangeType={tokenType => {
+            const changes = pickedTokens
+              .map(t => latest(t))
+              .filter(
+                t => tokenType !== (t.typeIsInherited ? undefined : t.type),
+              )
+              .map(t => ({
+                path: t.path,
+                tokenType,
+                starterValue: starterFor(t, tokenType),
+              }))
+            post({ type: "setTypes", changes })
+            keepTypes(changes)
+          }}
           onDeprecate={
             settings().deprecationWorkflow
               ? tokens => {

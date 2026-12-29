@@ -64,6 +64,8 @@ interface ScannedFile {
  * the files an edit can move into or out of the index without a rescan.
  */
 let candidates: Set<string> | undefined
+/** The candidates the last scan listed but could not read: unknown, not tokenless. */
+let unread: Set<string> | undefined
 let fileCache: ScannedFile[] | undefined
 /** DTCG resolver documents found by the same scan; never token files themselves. */
 let resolverCache: ScannedFile[] | undefined
@@ -112,12 +114,16 @@ let active: string[] = []
  */
 let ordered = false
 
-/** True when any part of `uri` contributes to the workspace index. */
-export function isActive(uri: vscode.Uri): boolean {
+/** True when any part of `uri` contributes to the workspace index, or would
+ *  with `entries` as the active set. */
+export function isActive(
+  uri: vscode.Uri | string,
+  entries: readonly string[] = active,
+): boolean {
   const key = uri.toString()
   return (
-    active.length === 0 ||
-    active.some(e => e === key || e.startsWith(`${key}#`))
+    entries.length === 0 ||
+    entries.some(e => e === key || e.startsWith(`${key}#`))
   )
 }
 
@@ -236,7 +242,7 @@ export const onDidInvalidateWorkspaceIndex = invalidated.event
 
 /** Rescan the workspace: the globs, the folders or the files on disk changed. */
 export function invalidateWorkspaceIndex(): void {
-  candidates = fileCache = resolverCache = scanning = undefined
+  candidates = unread = fileCache = resolverCache = scanning = undefined
   scanGeneration++
   indexChanged(true)
 }
@@ -460,6 +466,7 @@ async function scanWorkspace(): Promise<Scanned> {
   }
   if (gen === scanGeneration) {
     candidates = new Set(uris.map(u => u.toString()))
+    unread = new Set([...candidates].filter(key => !disk.has(key)))
     fileCache = files
     resolverCache = resolvers
     packageCache = packages
@@ -533,6 +540,7 @@ function hasSyntaxErrors(text: string): boolean {
 function updateFile(uri: vscode.Uri, text: string | undefined): boolean {
   const key = uri.toString()
   if (!candidates?.has(key) || !fileCache || !resolverCache) return false
+  if (text !== undefined) unread?.delete(key)
   const same = (f: ScannedFile) => f.uri.toString() === key
   const wasResolver = resolverCache.find(same)
   const was = fileCache.find(same) ?? wasResolver
@@ -772,11 +780,24 @@ export function registerIndexInvalidation(
   // tokenAtlas.exclude — after which it is a candidate like any other.
   let watchers: vscode.FileSystemWatcher[] = []
   const created = new Set<string>()
+  // The files and folders renamed in VS Code, by both names. A scan running
+  // since has the new ones, so the watchers' word of either name waits for it
+  // to end rather than starting another. None is dropped: the word can come
+  // late, and a wait too many only puts off what it changes to the scan's end.
+  const renamed = new Set<string>()
+  const isRenamed = (uri: vscode.Uri) =>
+    [...renamed].some(name => `${uri.toString()}/`.startsWith(`${name}/`))
+  const scanEnded = async () => {
+    while (!candidates && scanning) await scanning
+  }
   const written = async (uri: vscode.Uri, isNew = false) => {
     if (isOwnStorage(uri)) return // never scanned, so never a reason to rescan
+    if (isRenamed(uri)) await scanEnded()
     if (candidates?.has(uri.toString())) {
-      if (openText(uri) !== undefined) return // the open buffer speaks for it
-      if (updateFile(uri, await readCapped(uri))) indexChanged(false)
+      // An open buffer speaks for its file, one opened since the scan too.
+      const disk =
+        openText(uri) === undefined ? await readCapped(uri) : undefined
+      if (updateFile(uri, openText(uri) ?? disk)) indexChanged(false)
       return
     }
     const text = hasTokenExtension(uri.path)
@@ -793,7 +814,8 @@ export function registerIndexInvalidation(
       created.add(uri.toString())
     }
   }
-  const deleted = (uri: vscode.Uri) => {
+  const deleted = async (uri: vscode.Uri) => {
+    if (isRenamed(uri)) await scanEnded()
     const key = uri.toString()
     created.delete(key)
     if (candidates?.has(key)) {
@@ -829,6 +851,24 @@ export function registerIndexInvalidation(
     vscode.workspace.onDidChangeWorkspaceFolders(() => {
       invalidateWorkspaceIndex()
       watch()
+    }),
+    // The watchers report a rename only a moment later, and until then the
+    // index would hand out the old name of a file it holds, is scanning, or
+    // listed and could not read; a candidate read as tokenless stays put.
+    vscode.workspace.onDidRenameFiles(({ files }) => {
+      for (const { oldUri, newUri } of files)
+        renamed.add(oldUri.toString()).add(newUri.toString())
+      const held = fileCache &&
+        resolverCache &&
+        unread && [
+          ...[...fileCache, ...resolverCache].map(f => f.uri.toString()),
+          ...unread,
+        ]
+      const moved = (key: string) =>
+        files.some(({ oldUri }) =>
+          `${key}/`.startsWith(`${oldUri.toString()}/`),
+        )
+      if (!held || held.some(moved)) invalidateWorkspaceIndex()
     }),
     vscode.workspace.onDidChangeTextDocument(({ document }) => {
       // A discovered file's entry follows its buffer, keystroke by keystroke;

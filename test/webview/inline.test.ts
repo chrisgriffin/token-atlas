@@ -24,7 +24,7 @@ describe("parseInline", () => {
       contrastTarget: "AA",
       modeView: "single",
     }
-    expect(parseInline("#ff0000", "color", undefined, s)).toMatchObject({
+    expect(parseInline("#ff0000", "color", undefined, "", s)).toMatchObject({
       colorSpace: "oklch",
     })
   })

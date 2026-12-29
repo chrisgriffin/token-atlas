@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest"
 import { readFileSync } from "node:fs"
-import { contextValues, modeOf } from "../../src/core/modes"
+import { contextValues, modeOf, typeInModes } from "../../src/core/modes"
 import { parseResolver } from "../../src/core/resolver"
 
 const DIR = "examples/09-resolver/"
@@ -50,6 +50,103 @@ describe("contextValues", () => {
     expect(hc["theme.accent"].file).toBe("theme/high-contrast.tokens.json")
   })
 
+  describe("the files a mode built on another takes its value from (#254)", () => {
+    const { resolver } = parseResolver(
+      JSON.stringify({
+        version: "2025.10",
+        sets: {
+          base: { sources: [{ $ref: "base.json" }, { $ref: "part.json#/in" }] },
+          last: { sources: [{ $ref: "last.json" }] },
+        },
+        modifiers: {
+          theme: {
+            contexts: {
+              dark: [{ $ref: "dark.json" }],
+              dim: [{ $ref: "./dark.json" }, { $ref: "./dim.json" }],
+              night: [
+                { $ref: "dark.json" },
+                { $ref: "dim.json" },
+                { $ref: "night.json" },
+              ],
+              none: [],
+            },
+          },
+        },
+        resolutionOrder: [
+          { $ref: "#/sets/base" },
+          { $ref: "#/modifiers/theme" },
+          { $ref: "#/sets/last" },
+        ],
+      }),
+    )
+    const tokens = (...names: string[]) =>
+      Object.fromEntries(names.map(n => [n, { $type: "number", $value: 1 }]))
+    const files: Record<string, string> = {
+      "base.json": JSON.stringify(tokens("base", "dark", "dim", "last")),
+      "part.json": JSON.stringify({ in: tokens("part") }),
+      "dark.json": JSON.stringify(tokens("dark", "dim")),
+      "dim.json": JSON.stringify(tokens("dim")),
+      "night.json": "{}",
+      "last.json": JSON.stringify(tokens("last")),
+    }
+    const follows = (context: string, key: string) =>
+      contextValues(resolver!, resolver!.modifiers[0], context, f => files[f], [
+        key,
+      ])[key].follows
+
+    it.each([
+      ["dim", "dark", ["last.json", "dark.json"]],
+      ["night", "dark", ["last.json", "dim.json", "dark.json"]],
+      ["night", "dim", ["last.json", "dim.json"]],
+      // Its own value stands over the mode beneath it.
+      ["dim", "dim", ["last.json"]],
+      ["dim", "last", ["last.json"]],
+      ["dim", "base", ["last.json", "dark.json", "base.json"]],
+      // Part of a file is under another path there, where no column writes.
+      ["dim", "part", ["last.json", "dark.json"]],
+      // One no file has yet would come from any of them.
+      ["dim", "new", ["last.json", "dark.json", "base.json"]],
+      ["none", "base", undefined],
+    ])("%s, %s", (context, key, files) => {
+      expect(follows(context, key)).toEqual(files)
+    })
+  })
+
+  it("takes another mode's type for a value only a pointer gives a mode, not its own file (#278)", () => {
+    const { resolver } = parseResolver(
+      JSON.stringify({
+        version: "2025.10",
+        modifiers: {
+          theme: {
+            contexts: {
+              light: [{ $ref: "light.json" }],
+              lightHC: [{ $ref: "base.json#/theme" }, { $ref: "lightHC.json" }],
+            },
+          },
+        },
+        resolutionOrder: [{ $ref: "#/modifiers/theme" }],
+      }),
+    )
+    const files: Record<string, string> = {
+      "light.json": JSON.stringify({
+        g: { bg: { $type: "color", $value: "#ffffff" } },
+      }),
+      "base.json": JSON.stringify({ theme: { g: { bg: { $value: "#000" } } } }),
+      "lightHC.json": "{}",
+    }
+    const values = Object.fromEntries(
+      ["light", "lightHC"].map(c => [
+        c,
+        contextValues(resolver!, resolver!.modifiers[0], c, f => files[f], [
+          "g.bg",
+        ]),
+      ]),
+    )
+    expect(values.lightHC["g.bg"].held).toBeUndefined()
+    expect(values.light["g.bg"].held).toBe(true)
+    expect(typeInModes(values, "lightHC", "g.bg")).toBe("color")
+  })
+
   it("leaves a token the context does not define without a value", () => {
     const cell = contextValues(resolver!, theme, "dark", read, [
       "theme.missing",
@@ -94,12 +191,16 @@ describe("core model fixes — mode columns and $extends", () => {
     expect(cells["button.gap"]).toEqual({
       value: 2,
       resolved: 2,
+      type: "number",
       file: "dark.json",
+      held: true,
     })
     expect(cells["base.gap"]).toEqual({
       value: 2,
       resolved: 2,
+      type: "number",
       file: "dark.json",
+      held: true,
     })
   })
 })

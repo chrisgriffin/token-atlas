@@ -5,7 +5,8 @@
  * nothing to draw render nothing.
  */
 import type { TokenType } from "../../core/types"
-import { buildFromHex, isDtcgColor, toHex } from "../../core/color"
+import { toHex } from "../../core/color"
+import { fromHexBox, keptOf } from "../editors/color"
 import { ColorSwatchInput } from "../editors/fields"
 import { TYPE_ICON_PATHS } from "../icons"
 import {
@@ -20,11 +21,14 @@ import {
 export function Glyph({
   value,
   type,
+  base = value,
   onPick,
   tabbable,
 }: {
   value: unknown
   type: TokenType | undefined
+  /** The value a picked color keeps the space and alpha of, when not `value`. */
+  base?: unknown
   /** Given for an editable color: the swatch opens the picker. */
   onPick?: (value: unknown) => void
   /** Whether that picker is a Tab stop; the table's selected row only. */
@@ -35,7 +39,7 @@ export function Glyph({
       const hex = toHex(value)
       if (!hex) return null
       if (!onPick) return <Swatch background={hex} width={12} />
-      const space = isDtcgColor(value) ? value.colorSpace : "srgb"
+      const { colorSpace, alpha } = keptOf(base)
       return (
         <span className="glyph">
           <ColorSwatchInput
@@ -44,10 +48,7 @@ export function Glyph({
             tabbable={tabbable}
             // The native picker only ever hands back a valid #rrggbb.
             onPick={picked =>
-              onPick({
-                ...buildFromHex(picked, space)!,
-                alpha: isDtcgColor(value) ? value.alpha : undefined,
-              })
+              onPick(fromHexBox(picked, hex, colorSpace, alpha))
             }
           />
         </span>

@@ -9,10 +9,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 vi.mock("vscode", () => import("./vscode-stub"))
 
 import * as stub from "./vscode-stub"
-import { indexTokens } from "../../src/core/resolve"
+import { parseTokens } from "../../src/core/parse"
+import { indexTokens, resolveAliases } from "../../src/core/resolve"
+import { validate } from "../../src/core/validate"
+import { registerActiveSet } from "../../src/host/activeSet"
 import { setDeletePrompt } from "../../src/host/deprecate"
 import { TokenEditorProvider } from "../../src/host/tokenEditorProvider"
 import {
+  activeResolution,
   invalidateWorkspaceIndex,
   registerIndexInvalidation,
   setActiveSet,
@@ -183,6 +187,15 @@ describe("opening", () => {
         contrastTarget: "AAA",
         modeView: "single",
       },
+    })
+  })
+
+  it("posts srgb for a defaultColorSpace the format does not have (#263)", async () => {
+    stub.settings.global = { defaultColorSpace: "p3" }
+    const { send, posted } = await openEditor()
+    await send({ type: "ready" })
+    expect(posted.find(m => m.type === "init")).toMatchObject({
+      settings: { defaultColorSpace: "srgb" },
     })
   })
 
@@ -439,21 +452,27 @@ describe("edit intents", () => {
     })
   })
 
-  it("counts the values and descriptions it is done with, landed or not (#224)", async () => {
+  it("counts the values, descriptions and types it is done with, landed or not (#224, #231)", async () => {
     const { send, posted } = await openEditor()
     const path = ["color", "ink"]
     const counts = () =>
       posted.flatMap(m => ("edited" in m ? [[m.type, m.edited]] : []))
+    const type = { path, tokenType: "number" } as const
     await send({ type: "ready" })
     await send({ type: "setValue", path, value: "#111111" })
+    await send({ type: "setType", ...type })
     stub.applyEditRefuses.value = true
     await send({ type: "setDescription", path, description: "Body text" })
+    await send({ type: "setType", path, tokenType: "color" })
+    await send({ type: "setTypes", changes: [{ path, tokenType: "color" }] })
     await send({ type: "setDeprecated", path, deprecated: true, write: 1 })
     await send({ type: "ready" })
     expect(counts()).toEqual([
       ["init", 0],
-      ["update", 2],
-      ["update", 2],
+      ["update", 3],
+      ["update", 4],
+      ["update", 5],
+      ["update", 5],
       ["init", 0],
     ])
   })
@@ -583,7 +602,15 @@ describe("edit intents", () => {
     }
   })
 
-  it("renameNode renames and says so; a refused edit posts nothing", async () => {
+  it("an intent VS Code does not carry out: a refused rename gets an update (#228)", async () => {
+    const { send, posted } = await openEditor()
+    await send({ type: "ready" })
+    stub.applyEditRefuses.value = true
+    await send({ type: "renameNode", path: ["color", "ink"], newName: "text" })
+    expect(posted.map(m => m.type)).toEqual(["init", "update"])
+  })
+
+  it("renameNode renames and says so; a refused edit does not say so", async () => {
     const { send, doc, posted } = await openEditor()
     await send({ type: "renameNode", path: ["color", "paper"], newName: "bg" })
     expect(json(doc).color).toHaveProperty("bg")
@@ -669,6 +696,109 @@ describe("edit intents", () => {
       $description: "Inherited",
     })
     expect(json(doc).light.bg).toEqual({ $value: "#ffffff" })
+  })
+})
+
+describe("the type of a value typed over a reference (#277)", () => {
+  const blue = { colorSpace: "srgb", components: [0, 0, 1], hex: "#0000ff" }
+  const ink = { $type: "color", $value: blue }
+  const FILE = "/ws/one.tokens.json"
+
+  /** What the file has at `key`, and the problems it has, after `value` is
+   *  typed there. */
+  async function write(tokens: unknown, key: string, value: unknown) {
+    const { doc, send } = await openEditor(
+      FILE,
+      JSON.stringify(tokens, null, 2),
+    )
+    await send({ type: "setValue", path: key.split("."), value })
+    const model = parseTokens(doc.getText())
+    resolveAliases(model)
+    const at = key.split(".").reduce((o, name) => o[name], json(doc))
+    return { at, issues: validate(model).issues, doc }
+  }
+
+  it.each([
+    ["with no group's", { ink, bg: { $value: "{ink}" } }, "bg"],
+    [
+      "in a group that has another",
+      { ink, g: { $type: "dimension", bg: { $value: "{ink}" } } },
+      "g.bg",
+    ],
+    [
+      "through a second reference",
+      { ink, mid: { $value: "{ink}" }, bg: { $value: "{mid}" } },
+      "bg",
+    ],
+  ])("is written with it: %s", async (_, tokens, key) => {
+    const { at, issues } = await write(tokens, key, blue)
+    expect(at).toEqual({ $type: "color", $value: blue })
+    expect(issues).toEqual([])
+  })
+
+  it("is written over a reference to another file", async () => {
+    const { at } = await write({ bg: { $value: "{color.ink}" } }, "bg", "#fff")
+    expect(at).toEqual({ $type: "color", $value: "#fff" })
+  })
+
+  it("is written over a $ref", async () => {
+    const { at, issues } = await write({ ink, bg: { $ref: "#/ink" } }, "bg", {
+      ...blue,
+    })
+    expect(at).toMatchObject({ $type: "color", $value: blue })
+    expect(issues).toEqual([])
+  })
+
+  it("is written over a reference a group has through $extends", async () => {
+    const base = { bg: { $value: "{ink}" } }
+    const tokens = { ink, base, copy: { $extends: "{base}" } }
+    const { at, issues } = await write(tokens, "copy.bg", blue)
+    expect(at).toEqual({ $type: "color", $value: blue })
+    expect(issues).toEqual([])
+  })
+
+  it("is one edit with the value, each on its own line", async () => {
+    const applyEdit = vi.spyOn(stub.workspace, "applyEdit")
+    const { doc } = await write({ ink, bg: { $value: "{ink}" } }, "bg", "#fff")
+    expect(applyEdit).toHaveBeenCalledTimes(1)
+    expect(doc.getText()).toContain(`  "bg": {
+    "$value": "#fff",
+    "$type": "color"
+  }`)
+  })
+
+  it.each([
+    [
+      "the file's group gives it",
+      { ink, g: { $type: "color", bg: { $value: "{ink}" } } },
+      "g.bg",
+      blue,
+      { $value: blue },
+    ],
+    [
+      "the token has its own",
+      { ink, bg: { $type: "color", $value: "{ink}" } },
+      "bg",
+      blue,
+      { $type: "color", $value: blue },
+    ],
+    [
+      "the value is a reference",
+      { ink, bg: { $value: "{ink}" } },
+      "bg",
+      "{color.paper}",
+      { $value: "{color.paper}" },
+    ],
+    ["the token had a value", { bg: { $value: 1 } }, "bg", 2, { $value: 2 }],
+    [
+      "the reference leads nowhere",
+      { bg: { $value: "{gone}" } },
+      "bg",
+      2,
+      { $value: 2 },
+    ],
+  ])("is left as it was when %s", async (_, tokens, key, value, now) => {
+    expect((await write(tokens, key, value)).at).toEqual(now)
   })
 })
 
@@ -861,14 +991,18 @@ describe("modes", () => {
           "color.bg": {
             value: "#ffffff",
             resolved: "#ffffff",
+            type: "color",
             file: "light.tokens.json",
+            held: true,
           },
         },
         dark: {
           "color.bg": {
             value: "#000000",
             resolved: "#000000",
+            type: "color",
             file: "dark.tokens.json",
+            held: true,
           },
         },
         none: {
@@ -898,10 +1032,71 @@ describe("modes", () => {
       "color.bg": {
         value: "{acme.ink}",
         resolved: "#101010",
+        type: "color",
         file: "dark.tokens.json",
+        held: true,
       },
     })
     stub.workspace.workspaceFolders = []
+  })
+
+  it.each([
+    ["listed in tokenAtlas.packages", ["acme"]],
+    ["not listed", []],
+  ])(
+    "never writes a mode's value into an installed package's file, %s (#272)",
+    async (_, packages) => {
+      stub.workspace.workspaceFolders = [
+        { uri: stub.Uri.file("/ws"), name: "ws", index: 0 },
+      ]
+      stub.settings.global.packages = packages
+      const DARK = "/ws/node_modules/acme/dark.tokens.json"
+      stub.disk.set(DARK, mode("#101010"))
+      const { send, posted } = await openLight({
+        contexts: {
+          light: [{ $ref: "light.tokens.json" }],
+          dark: [
+            { $ref: "dark.tokens.json" },
+            { $ref: "./node_modules/acme/dark.tokens.json" },
+          ],
+          mine: [
+            { $ref: "./node_modules/acme/dark.tokens.json" },
+            { $ref: "dark.tokens.json" },
+          ],
+        },
+        default: "light",
+      })
+      const path = ["color", "bg"]
+      const set = { type: "setModeValue" as const, path, value: "#222222" }
+      await send({ ...set, context: "dark" })
+      const texts = () =>
+        stub.workspace.textDocuments
+          .filter(d => d.uri.path === DARK)
+          .map(d => d.getText())
+      expect(texts().filter(t => t !== mode("#101010"))).toEqual([])
+
+      const values = (await modesOf(send, posted))!.values
+      expect(values.dark["color.bg"].file).toBeUndefined()
+      expect(values.mine["color.bg"].file).toBe("dark.tokens.json")
+      stub.workspace.workspaceFolders = []
+    },
+  )
+
+  it("never writes a mode's value into an installed package's file, from one of its own (#272)", async () => {
+    stub.settings.global.exclude = [] // else no resolver there is read
+    const HOME = "/ws/node_modules/acme"
+    stub.disk.set(`${HOME}/theme.resolver.json`, resolver(THEME))
+    stub.disk.set(`${HOME}/dark.tokens.json`, mode("#101010"))
+    stub.disk.set(`${HOME}/light.tokens.json`, mode("#ffffff"))
+    invalidateWorkspaceIndex()
+    const { send, posted } = await openEditor(
+      `${HOME}/light.tokens.json`,
+      mode("#ffffff"),
+    )
+    const values = (await modesOf(send, posted))!.values
+    expect(values.dark["color.bg"].file).toBeUndefined()
+    // The open file's own, which tells it among the files a mode follows.
+    expect(values.light["color.bg"].file).toBe("light.tokens.json")
   })
 
   it("marks the active resolution's context, its default, or its own when the input names none", async () => {
@@ -921,22 +1116,19 @@ describe("modes", () => {
     expect((await modesOf(send, posted))?.active).toBe("light")
   })
 
-  it("setMode picks the context, keeping the active resolution's other inputs", async () => {
+  it("setMode picks the context and leaves the resolver's other modifiers be", async () => {
     const picked: unknown[] = []
     stub.commands.registerCommand("tokenAtlas.chooseActiveSet", arg =>
       picked.push(arg),
     )
-    const resolverUri = stub.Uri.file(RESOLVER).toString()
     const { send } = await openLight()
     await send({ type: "setMode", context: "dark" })
-    setActiveSet([], true, {
-      resolver: resolverUri,
-      input: { theme: "light", size: "sm" },
-    })
-    await send({ type: "setMode", context: "dark" })
     expect(picked).toEqual([
-      { resolver: resolverUri, input: { theme: "dark" } },
-      { resolver: resolverUri, input: { theme: "dark", size: "sm" } },
+      {
+        resolver: stub.Uri.file(RESOLVER).toString(),
+        input: { theme: "dark" },
+        keepOthers: true,
+      },
     ])
   })
 
@@ -990,6 +1182,207 @@ describe("modes", () => {
       value: "#222222",
     })
     expect(dark.getText()).toBe(before)
+  })
+
+  describe("the type of a mode's first value for a token (#258)", () => {
+    const DARK = "/ws/dark.tokens.json"
+    const blue = { colorSpace: "srgb", components: [0, 0, 1], hex: "#0000ff" }
+    const typed = { color: { $type: "color", bg: { $value: blue } } }
+
+    /** What the dark file has, and the problems it has, after `value` goes in
+     *  its column for \`color.bg\`. */
+    async function writeDark(light: unknown, dark: unknown, value: unknown) {
+      stub.disk.set(RESOLVER, resolver(THEME))
+      stub.disk.set("/ws/light.tokens.json", JSON.stringify(light))
+      stub.disk.set(DARK, JSON.stringify(dark, null, 2))
+      invalidateWorkspaceIndex()
+      const { send } = await openEditor(
+        "/ws/light.tokens.json",
+        JSON.stringify(light),
+      )
+      const path = ["color", "bg"]
+      await send({ type: "setModeValue", context: "dark", path, value })
+      const doc = stub.workspace.textDocuments.find(d => d.uri.path === DARK)!
+      const model = parseTokens(doc.getText())
+      resolveAliases(model)
+      return { bg: json(doc).color.bg, issues: validate(model).issues, doc }
+    }
+
+    it.each([
+      ["its group's, in a file with no such group", typed, {}],
+      [
+        "its own, in a file whose group has none",
+        { color: { bg: { $type: "color", $value: blue } } },
+        { color: { ink: { $type: "color", $value: blue } } },
+      ],
+      [
+        "its own, in a file whose group has another",
+        typed,
+        { color: { $type: "dimension" } },
+      ],
+      [
+        "the one its reference has",
+        {
+          ink: { $type: "color", $value: blue },
+          color: { bg: { $value: "{ink}" } },
+        },
+        {},
+      ],
+      [
+        "its group's, in place of a reference",
+        typed,
+        { color: { bg: { $value: "{color.ink}" } } },
+      ],
+    ])("is written with it: %s", async (_, light, dark) => {
+      const { bg, issues } = await writeDark(light, dark, blue)
+      expect(bg).toEqual({ $type: "color", $value: blue })
+      expect(issues).toEqual([])
+    })
+
+    it("is left as it is in a file that does not parse", async () => {
+      const broken = '{ "color": { "bg": { "$value": 1 } } "space": {} }'
+      stub.disk.set(RESOLVER, resolver(THEME))
+      stub.disk.set("/ws/light.tokens.json", JSON.stringify(typed))
+      stub.disk.set(DARK, broken)
+      invalidateWorkspaceIndex()
+      const { send } = await openEditor(
+        "/ws/light.tokens.json",
+        JSON.stringify(typed),
+      )
+      const path = ["color", "bg"]
+      await send({ type: "setModeValue", context: "dark", path, value: 2 })
+      const dark = stub.workspace.textDocuments.find(d => d.uri.path === DARK)!
+      expect(dark.getText()).toBe(broken.replace("1", "2"))
+    })
+
+    it("goes before the value, each on its own line", async () => {
+      const { doc } = await writeDark(typed, {}, "#0000ff")
+      expect(doc.getText()).toBe(`{
+  "color": {
+    "bg": {
+      "$type": "color",
+      "$value": "#0000ff"
+    }
+  }
+}`)
+    })
+
+    it.each([
+      ["the file's group gives it", typed, { color: { $type: "color" } }, blue],
+      ["the value is a reference", typed, {}, "{color.ink}"],
+      ["the token has none", { color: { bg: { $value: 1 } } }, {}, 2],
+      [
+        "the file has a value of its own",
+        typed,
+        { color: { bg: { $value: 1 } } },
+        blue,
+      ],
+    ])("is left out when %s", async (_, light, dark, value) => {
+      const { bg } = await writeDark(light, dark, value)
+      expect(bg).toEqual({ $value: value })
+    })
+
+    it("stays the file's own, once it has one", async () => {
+      const bg = { $type: "dimension", $value: "{space}" }
+      const dark = await writeDark(typed, { color: { bg } }, blue)
+      expect(dark.bg).toEqual({ $type: "dimension", $value: blue })
+    })
+  })
+
+  describe("the type another mode gives a first value (#278)", () => {
+    const blue = { colorSpace: "srgb", components: [0, 0, 1], hex: "#0000ff" }
+    const bare = { g: { bg: { $value: blue } } }
+    const typed = (type: string) => ({
+      g: { bg: { $type: type, $value: blue } },
+    })
+    const grouped = (type: string) => ({
+      g: { $type: type, ink: { $value: blue } },
+    })
+    /** A file whose group has its type from the one it extends. */
+    const extending = {
+      base: { $type: "color", ink: { $value: blue } },
+      g: { $extends: "{base}" },
+    }
+    /** Each mode's files, the high-contrast ones built on another mode. */
+    const LAYERS = {
+      light: ["light"],
+      lightHC: ["light", "lightHC"],
+      dark: ["dark"],
+      darkHC: ["dark", "darkHC"],
+    }
+
+    /** What lightHC's file has for `g.bg` after a value goes in its column,
+     *  and whether it is a color there, with darkHC's file open. */
+    async function writeLightHC(files: Record<string, unknown>) {
+      const contexts = Object.fromEntries(
+        Object.entries(LAYERS).map(([mode, layers]) => [
+          mode,
+          layers.map(name => ({ $ref: `${name}.tokens.json` })),
+        ]),
+      )
+      stub.disk.set(RESOLVER, resolver({ contexts, default: "light" }))
+      for (const name of Object.keys(LAYERS))
+        stub.disk.set(
+          `/ws/${name}.tokens.json`,
+          JSON.stringify(files[name] ?? {}),
+        )
+      invalidateWorkspaceIndex()
+      const { send } = await openEditor(
+        "/ws/darkHC.tokens.json",
+        JSON.stringify(files.darkHC),
+      )
+      const path = ["g", "bg"]
+      await send({
+        type: "setModeValue",
+        context: "lightHC",
+        path,
+        value: blue,
+      })
+      const doc = stub.workspace.textDocuments.find(
+        d => d.uri.path === "/ws/lightHC.tokens.json",
+      )!
+      const tokens = resolveAliases(parseTokens(doc.getText()))
+      return { bg: json(doc).g.bg, type: tokens.get("g.bg")!.resolvedType }
+    }
+
+    it.each([
+      [
+        "the one it has in that mode, before another's",
+        { light: typed("color"), dark: typed("dimension"), darkHC: bare },
+      ],
+      [
+        "the one it has in that mode, before its file's group's",
+        { light: typed("color"), lightHC: grouped("number"), darkHC: bare },
+      ],
+      [
+        "another mode's, when that mode gives none",
+        { dark: typed("color"), darkHC: bare },
+      ],
+      [
+        "the open file's, before any mode's",
+        { light: typed("dimension"), darkHC: typed("color") },
+      ],
+    ])("is written with it: %s", async (_, files) => {
+      const { bg } = await writeLightHC(files)
+      expect(bg).toEqual({ $type: "color", $value: blue })
+    })
+
+    it.each([
+      [
+        "its file's group gives one",
+        { lightHC: grouped("color"), dark: typed("dimension"), darkHC: bare },
+        "color",
+      ],
+      [
+        "its file's group extends one that gives it",
+        { lightHC: extending, dark: typed("dimension"), darkHC: bare },
+        "color",
+      ],
+      ["no mode gives one", { light: bare, darkHC: bare }, undefined],
+    ])("is left out when %s", async (_, files, type) => {
+      const written = await writeLightHC(files)
+      expect(written).toEqual({ bg: { $value: blue }, type })
+    })
   })
 
   describe("inside tokens (#155)", () => {
@@ -1081,8 +1474,36 @@ describe("modes", () => {
     })
   })
 
-  it("setModeValue into a file that will not open posts the error", async () => {
+  describe("setModeValue counts among the edits done with (#245)", () => {
+    const set = { type: "setModeValue" as const, path: ["color", "bg"] }
+    const last = (posted: HostToWebview[]) => posted.at(-1)!
+
+    it("once it is written", async () => {
+      const { send, posted } = await openLight()
+      await send({ type: "ready" })
+      await send({ ...set, context: "dark", value: "#111111" })
+      invalidateWorkspaceIndex()
+      await vi.waitFor(() =>
+        expect(last(posted)).toMatchObject({ type: "update", edited: 1 }),
+      )
+    })
+
+    it.each([
+      ["is refused", "dark", true],
+      ["has nowhere to write", "none", false],
+    ])("and gets an update when it %s", async (_, context, refuses) => {
+      const { send, posted } = await openLight()
+      await send({ type: "ready" })
+      stub.applyEditRefuses.value = refuses
+      await send({ ...set, context, value: "#111111" })
+      expect(posted.map(m => m.type)).toEqual(["init", "update"])
+      expect(last(posted)).toMatchObject({ edited: 1 })
+    })
+  })
+
+  it("a mode's file that will not open: setModeValue says why and keeps the editor (#264)", async () => {
     const { send, posted } = await openLight()
+    await send({ type: "ready" })
     stub.disk.delete("/ws/dark.tokens.json")
     await send({
       type: "setModeValue",
@@ -1090,10 +1511,192 @@ describe("modes", () => {
       path: ["color", "bg"],
       value: "#111111",
     })
-    expect(posted).toContainEqual({
-      type: "error",
-      message: "Error: ENOENT /ws/dark.tokens.json",
+    expect(posted.map(m => m.type)).toEqual(["init", "update"])
+    expect(posted.at(-1)).toMatchObject({ edited: 1 })
+    expect(stub.shown).toEqual(["Error: ENOENT /ws/dark.tokens.json"])
+  })
+
+  it("a mode's file that cannot take the value: setModeValue says why and keeps the editor (#264)", async () => {
+    const { send, posted } = await openLight()
+    // `color` is a group in the light file.
+    stub.disk.set("/ws/dark.tokens.json", '{ "color": "#000000" }')
+    invalidateWorkspaceIndex()
+    await send({ type: "ready" })
+    await send({
+      type: "setModeValue",
+      context: "dark",
+      path: ["color", "bg"],
+      value: "#111111",
     })
+    expect(posted.map(m => m.type)).not.toContain("error")
+    expect(posted.at(-1)).toMatchObject({ type: "update", edited: 1 })
+    expect(stub.shown).toEqual([
+      "Error: Can not add index to parent of type string",
+    ])
+  })
+
+  describe("an intent VS Code does not carry out (#228)", () => {
+    const failing = async () => {
+      throw new Error("Unable to write into user settings.")
+    }
+    afterEach(() => void vi.restoreAllMocks())
+
+    it.each<[string, WebviewToHost, () => void]>([
+      [
+        "setMode",
+        { type: "setMode", context: "dark" },
+        () =>
+          stub.commands.registerCommand("tokenAtlas.chooseActiveSet", failing),
+      ],
+      [
+        "setModeView",
+        { type: "setModeView", view: "single" },
+        () => {
+          const { getConfiguration } = stub.workspace
+          vi.spyOn(stub.workspace, "getConfiguration").mockImplementation(
+            (...args) =>
+              Object.assign(getConfiguration(...args), {
+                inspect: () => undefined,
+                update: failing,
+              }),
+          )
+        },
+      ],
+      [
+        "setColumnWidths (#264)",
+        { type: "setColumnWidths", widths: {} },
+        () => {
+          vi.spyOn(context.globalState, "update").mockImplementation(failing)
+        },
+      ],
+      [
+        "openAsText (#264)",
+        { type: "openAsText" },
+        () => stub.commands.registerCommand("vscode.openWith", failing),
+      ],
+    ])("%s says why and keeps the editor", async (_, msg, fail) => {
+      fail()
+      const { send, posted } = await openLight()
+      await send({ type: "ready" })
+      await send(msg)
+      expect(posted.map(m => m.type)).toEqual(["init", "update"])
+      expect(posted.at(-1)).toMatchObject({
+        modes: { active: "light" },
+        settings: { modeView: "sideBySide" },
+      })
+      expect(stub.shown).toEqual(["Error: Unable to write into user settings."])
+    })
+  })
+
+  it("a choice made before another change landed: two editors switch two modifiers (#247)", async () => {
+    const subscriptions: Array<{ dispose(): void }> = []
+    let release = () => {}
+    const saving = new Promise<void>(r => (release = r))
+    registerActiveSet({
+      subscriptions,
+      workspaceState: { get: () => undefined, update: () => saving },
+    } as never)
+    try {
+      const contexts = (...names: string[]) => ({
+        contexts: Object.fromEntries(
+          names.map(n => [n, [{ $ref: `${n}.tokens.json` }]]),
+        ),
+        default: names[0],
+      })
+      stub.disk.set(
+        RESOLVER,
+        JSON.stringify({
+          version: "2025.10",
+          modifiers: {
+            theme: contexts("light", "dark"),
+            size: contexts("sm", "lg"),
+          },
+          resolutionOrder: [
+            { $ref: "#/modifiers/theme" },
+            { $ref: "#/modifiers/size" },
+          ],
+        }),
+      )
+      for (const n of ["light", "dark", "sm", "lg"])
+        stub.disk.set(`/ws/${n}.tokens.json`, mode("#ffffff"))
+      invalidateWorkspaceIndex()
+      const theme = await openEditor("/ws/light.tokens.json", mode("#ffffff"))
+      const size = await openEditor("/ws/sm.tokens.json", mode("#ffffff"))
+      const both = [
+        theme.send({ type: "setMode", context: "dark" }),
+        size.send({ type: "setMode", context: "lg" }),
+      ]
+      // Both are asked for before the first is saved.
+      await new Promise(r => setTimeout(r, 20))
+      release()
+      await Promise.all(both)
+      expect(activeResolution()?.input).toEqual({ theme: "dark", size: "lg" })
+      expect(stub.shown).toEqual([])
+    } finally {
+      for (const s of subscriptions) s.dispose()
+    }
+  })
+
+  it("a choice made as a file is renamed: setMode follows a resolver renamed during the scan it waits for (#253)", async () => {
+    const subscriptions: Array<{ dispose(): void }> = []
+    registerActiveSet({
+      subscriptions,
+      workspaceState: { get: () => undefined, update: async () => {} },
+    } as never)
+    const NEW = "/ws/new.resolver.json"
+    try {
+      const { send } = await openLight()
+      await send({ type: "ready" })
+      const findFiles = stub.workspace.findFiles.bind(stub.workspace)
+      vi.spyOn(stub.workspace, "findFiles").mockImplementationOnce(
+        async (...args) => {
+          const listed = await findFiles(...args)
+          stub.disk.set(NEW, stub.disk.get(RESOLVER)!)
+          stub.disk.delete(RESOLVER)
+          stub.emit("onDidRenameFiles", {
+            files: [
+              { oldUri: stub.Uri.file(RESOLVER), newUri: stub.Uri.file(NEW) },
+            ],
+          })
+          return listed
+        },
+      )
+      invalidateWorkspaceIndex()
+      await send({ type: "setMode", context: "dark" })
+      expect(stub.shown).toEqual([])
+      expect(activeResolution()).toEqual({
+        resolver: stub.Uri.file(NEW).toString(),
+        input: { theme: "dark" },
+      })
+    } finally {
+      vi.restoreAllMocks()
+      for (const s of subscriptions) s.dispose()
+    }
+  })
+
+  it("setMode shows the mode it had after a choice that could not be saved (#239)", async () => {
+    const subscriptions: Array<{ dispose(): void }> = []
+    registerActiveSet({
+      subscriptions,
+      workspaceState: {
+        get: () => undefined,
+        update: async () => {
+          throw new Error("Unable to save.")
+        },
+      },
+    } as never)
+    try {
+      const { send, posted } = await openLight()
+      await send({ type: "ready" })
+      await send({ type: "setMode", context: "dark" })
+      expect(posted.at(-1)).toMatchObject({
+        type: "update",
+        modes: { active: "light" },
+      })
+      expect(stub.shown).toEqual(["Error: Unable to save."])
+    } finally {
+      for (const s of subscriptions) s.dispose()
+    }
   })
 
   it("setModeView writes where a workspace value already is, else the user's", async () => {

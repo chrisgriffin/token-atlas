@@ -8,7 +8,12 @@ import {
   type KeyboardEvent,
   type MouseEvent,
 } from "react"
-import type { GroupNode, TokenNode, ValidationIssue } from "../../core/types"
+import type {
+  GroupNode,
+  TokenNode,
+  TokenType,
+  ValidationIssue,
+} from "../../core/types"
 import type { ColumnWidths, Modes } from "../../shared/protocol"
 import { summarize } from "../lib/css"
 import { Glyph } from "./Glyph"
@@ -19,11 +24,13 @@ import { all, extend, NONE, toggle, type Picked } from "../lib/picked"
 import { scopeOf, sectionsOf } from "../lib/sections"
 import { rowWindow } from "../lib/rowWindow"
 import { useBand, useRowHeights } from "../lib/useBand"
+import { isRef } from "../editors/fields"
 import { InlineCell } from "./InlineCell"
 import { DeprecatedPill, InheritedPill } from "./shared"
 import { AliasPicker } from "./AliasPicker"
 import { wouldCycle } from "../../core/aliases"
 import { tokenIn } from "../../core/inlineModes"
+import { typeInModes } from "../../core/modes"
 import { isReference, referenceTarget } from "../../core/parse"
 import { deprecation } from "../../core/validate"
 import {
@@ -98,6 +105,9 @@ interface TableProps {
   selectedKey: string | null
   /** Validation issues keyed by dotted path. */
   issues: Map<string, ValidationIssue[]>
+  /** A row's token with the edits still on their way to the file; in another
+   *  mode's column, with that mode's, or those to a value it `follows`. */
+  latest?: (token: TokenNode, mode?: string, follows?: boolean) => TokenNode
   onSelect: (path: string[]) => void
   onOpen: (path: string[]) => void
   edits: TableEdits
@@ -123,6 +133,11 @@ export interface TableModes extends Pick<Modes, "own" | "values" | "inline"> {
  *  no `setValue` is read-only. */
 interface Cell {
   token: TokenNode
+  /** The token an edit here builds on, with the edits still on their way. */
+  latest: TokenNode
+  /** An edit of this cell's own is on its way, which typing back what it
+   *  shows undoes; one to a value this cell only follows is not. */
+  stale: boolean
   setValue?: (value: unknown) => void
   /** The mode this token writes no value for, so the cell shows its `$value`. */
   fallbackIn?: string
@@ -152,8 +167,11 @@ export const modeLabel = (
 /** `node` as `context` defines it, for a cell outside this file. */
 function modeToken(
   node: TokenNode,
-  cell: Modes["values"][string][string] | undefined,
+  values: Modes["values"],
+  context: string,
 ): TokenNode {
+  const key = node.path.join(".")
+  const cell = values[context]?.[key]
   const reference = isReference(cell?.value)
     ? referenceTarget(cell.value)
     : undefined
@@ -165,6 +183,7 @@ function modeToken(
     // A `$ref` value is this token's `$value` only, not another mode's.
     valueFromRef: cell?.fallback === false ? undefined : node.valueFromRef,
     resolvedValue: cell?.resolved,
+    resolvedType: node.resolvedType ?? typeInModes(values, context, key),
   }
 }
 
@@ -200,6 +219,7 @@ export function Table({
   scopePath,
   selectedKey,
   issues,
+  latest = token => token,
   onSelect,
   onOpen,
   edits,
@@ -689,6 +709,7 @@ export function Table({
                     key={key}
                     rowIndex={index + Number(heading) + part.row}
                     token={node}
+                    latest={latest(node)}
                     active={selectedKey === key}
                     focused={focusKey === key}
                     picked={picked.keys.has(key)}
@@ -708,12 +729,18 @@ export function Table({
                             if (c === modes.own)
                               return {
                                 token: node,
+                                latest: latest(node),
+                                stale: latest(node).value !== node.value,
                                 setValue: v => edits.setValue(node.path, v),
                                 aliases,
                               }
                             const cell = modes.values[c]?.[key]
+                            const token = modeToken(node, modes.values, c)
                             return {
-                              token: modeToken(node, cell),
+                              token,
+                              latest: latest(token, c),
+                              stale:
+                                latest(token, c, false).value !== token.value,
                               setValue:
                                 modes.inline || cell?.file
                                   ? v => modes.setValue(c, node.path, v)
@@ -725,6 +752,8 @@ export function Table({
                         : [
                             {
                               token: node,
+                              latest: latest(node),
+                              stale: latest(node).value !== node.value,
                               setValue: v => edits.setValue(node.path, v),
                               aliases,
                             },
@@ -786,6 +815,7 @@ function IssueMark({
 
 function TokenRow({
   token,
+  latest,
   rowIndex,
   active,
   focused,
@@ -803,6 +833,8 @@ function TokenRow({
   extraClass,
 }: {
   token: TokenNode
+  /** `token` with the edits still on their way to the file. */
+  latest: TokenNode
   /** Its place in the whole table, for a screen reader. */
   rowIndex: number
   active: boolean
@@ -918,6 +950,7 @@ function TokenRow({
             className="dim"
             tabbable={active}
             text={token.description ?? ""}
+            stale={latest.description !== token.description}
             placeholder="Description"
             commit={t => {
               edits.setDescription(token.path, t.trim())
@@ -981,6 +1014,8 @@ function rowContext(token: TokenNode): string {
  *  in front of its chip and its resolved value in the tooltip. */
 function ValueCell({
   token,
+  latest,
+  stale,
   setValue,
   fallbackIn,
   aliases,
@@ -996,6 +1031,12 @@ function ValueCell({
   // A `$ref` into another token's value (a property reference) holds the
   // pointer object as its value; what it stands for is the resolved value.
   const value = token.valueFromRef ? resolved : token.value
+  // An edit here builds on the newest value, or on the one shown when that is
+  // a reference, which has no color space or alpha of its own.
+  const newest = latest.valueFromRef ? resolved : latest.value
+  const base = isRef(newest) ? value : newest
+  // Taken off with none in its place, a type leaves the cell as it was.
+  const newType = latest.type === token.type ? undefined : latest.type
   const text = token.isAlias
     ? `{${token.reference}}`
     : summarize(value, token.type)
@@ -1009,7 +1050,9 @@ function ValueCell({
       <Glyph
         value={value}
         type={token.type}
-        onPick={setValue && token.type === "color" ? setValue : undefined}
+        base={base}
+        // A color would not fit a new type.
+        onPick={token.type === "color" && !newType ? setValue : undefined}
         tabbable={tabbable}
       />
       {text}
@@ -1033,8 +1076,31 @@ function ValueCell({
           placeholder="—"
           tabbable={tabbable}
           title={title ?? "Click to edit"}
+          stale={stale}
           commit={t => {
-            const parsed = parseInline(t, token.type, value)
+            // Typed back to what it shows, it is the file's value again, whole;
+            // with nothing shown or a new type on its way, it writes nothing.
+            if (t.trim() === text.trim()) {
+              if (text && !newType) setValue(token.value)
+              return true
+            }
+            // With its own type just taken off and no other, it reads as
+            // before; one a group gave goes with the group's.
+            const was = token.typeIsInherited ? undefined : token.type
+            // The one a value typed over a reference keeps, or takes from
+            // another mode, comes before a group's, as the file has it. Over
+            // a value, a type on its way is the open file's once it lands,
+            // which the host takes before another mode's.
+            const own =
+              latest.typeIsInherited && token.isAlias ? undefined : newType
+            const typed =
+              own ??
+              (token.isAlias || token.resolvedType !== token.type
+                ? token.resolvedType
+                : undefined) ??
+              latest.type ??
+              was
+            const parsed = parseInline(t, typed, base, text)
             if (parsed === undefined) return false
             setValue(parsed)
             return true
@@ -1045,7 +1111,9 @@ function ValueCell({
       ) : (
         <span
           className="cell mono readonly"
-          title={title ?? "Read-only: no file of this mode's own to write"}
+          title={[title, "Read-only: this mode has no file of yours to write"]
+            .filter(Boolean)
+            .join("\n")}
         >
           {shown ?? "—"}
         </span>
@@ -1064,6 +1132,7 @@ function ValueCell({
       {setValue && (
         <AliasSelect
           token={token}
+          newType={newType}
           aliases={aliases}
           tabbable={tabbable}
           onPick={ref => setValue(`{${ref}}`)}
@@ -1078,11 +1147,14 @@ function ValueCell({
  *  show a swatch and the monospace path, with a search box. */
 function AliasSelect({
   token,
+  newType,
   aliases,
   tabbable,
   onPick,
 }: {
   token: TokenNode
+  /** One still on its way to the file. */
+  newType: TokenType | undefined
   aliases: Aliases
   /** In the Tab order: true for the selected row only. */
   tabbable: boolean
@@ -1094,7 +1166,7 @@ function AliasSelect({
     left: 0,
   })
   const wrap = useRef<HTMLSpanElement>(null)
-  const type = token.resolvedType ?? token.type
+  const type = newType ?? token.resolvedType ?? token.type
   const self = token.path.join(".")
   const fits = useCallback(
     (t: TokenNode) => {
@@ -1183,7 +1255,7 @@ function AliasSelect({
             autoFocus
             tokens={options}
             currentPath={token.path}
-            currentType={token.type}
+            currentType={newType ?? token.type}
             selectedRef={token.reference}
             onPick={ref => {
               onPick(ref)

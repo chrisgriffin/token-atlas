@@ -8,6 +8,7 @@ import {
   TransitionEditor,
   TypographyEditor,
 } from "../../src/webview/editors/composite"
+import { ColorEditor } from "../../src/webview/editors/primitive"
 
 /**
  * The composite editors each own a small shape decision — what a sub-field
@@ -454,7 +455,7 @@ describe("Composite colour sub-fields", () => {
     const onChange = vi.fn()
     render(<BorderEditor value={{ color: black }} onChange={onChange} />)
     type(hexField("#000000"), "not a colour")
-    type(hexField("not a colour"), "#ab")
+    type(hexField("#000000"), "#ab")
     expect(onChange).not.toHaveBeenCalled()
   })
 
@@ -491,6 +492,90 @@ describe("Composite colour sub-fields", () => {
     })
   })
 
+  const own = (value: unknown, onChange: (v: unknown) => void) => (
+    <ColorEditor value={value} onChange={onChange} />
+  )
+  const boxes: Array<
+    [string, typeof own, (written: never) => { alpha?: number }]
+  > = [
+    ["a color token", own, w => w],
+    [
+      "a border",
+      (color, onChange) => (
+        <BorderEditor value={{ color }} onChange={onChange} />
+      ),
+      w => (w as { color: object }).color,
+    ],
+    [
+      "a shadow",
+      (color, onChange) => (
+        <ShadowEditor value={{ color }} onChange={onChange} />
+      ),
+      w => (w as { color: object }).color,
+    ],
+    [
+      "a gradient",
+      (color, onChange) => (
+        <GradientEditor value={[{ color, position: 0 }]} onChange={onChange} />
+      ),
+      w => (w as Array<{ color: object }>)[0].color,
+    ],
+  ]
+  describe.each(boxes)(
+    "alpha typed in a hex box: %s (#238)",
+    (_, box, read) => {
+      const lime = { ...black, alpha: 0.503 }
+      it.each<[string, string, unknown, number | undefined]>([
+        ["six digits keep the exact alpha", "#00ff00", lime, 0.503],
+        [
+          "six digits keep a legacy string's alpha",
+          "#00ff00",
+          "#00000080",
+          0.502,
+        ],
+        ["the digits shown keep the exact alpha", "#00ff0080", lime, 0.503],
+        ["other digits are written", "#00ff0040", lime, 0.251],
+        ["ff makes it opaque", "#00ff00ff", lime, undefined],
+        ["a pause on a short hex keeps it", "#0f00", lime, 0.503],
+        ["a function's alpha is written", "rgb(0 255 0 / 0.25)", lime, 0.25],
+        ["so is a comma one's", "rgba(0, 255, 0, 0.25)", lime, 0.25],
+        ["so is a full one", "rgb(0 255 0 / 1)", lime, undefined],
+        ["so is a full comma one", "rgba(0, 255, 0, 1)", lime, undefined],
+        ["so is one after spaces alone", "rgba(0 255 0 0.25)", lime, 0.25],
+        ["so is color()'s", "color(srgb 0 1 0 / 0.25)", lime, 0.25],
+        [
+          "so is a full one in color()",
+          "color(srgb 0 1 0 / 1)",
+          lime,
+          undefined,
+        ],
+        ["one not typed yet keeps it", "rgb(0 255 0 / )", lime, 0.503],
+        ["color() without one keeps it", "color(srgb 0 1 0)", lime, 0.503],
+        [
+          "an opaque legacy one stays so",
+          "#00ff00",
+          "rgba(0, 0, 0, 1)",
+          undefined,
+        ],
+        ["so is transparent's", "transparent", lime, 0],
+        ["a function without one keeps it", "rgb(0, 255, 0)", lime, 0.503],
+        ["a name keeps it", "lime", lime, 0.503],
+        ["an opaque color stays opaque", "#00ff00", black, undefined],
+      ])("%s", (_, typed, was, alpha) => {
+        const onChange = vi.fn()
+        render(box(was, onChange))
+        type(document.querySelector<HTMLElement>("input.mono")!, typed)
+        const written = read(onChange.mock.lastCall![0] as never)
+        expect(written.alpha).toBe(alpha)
+        // In the order every other control writes them, for a clean diff.
+        const keys = ["colorSpace", "components", "alpha", "hex"]
+        expect(Object.keys(written)).toEqual(
+          keys.filter(k => k !== "alpha" || alpha !== undefined),
+        )
+      })
+    },
+  )
+
   it("starts a new shadow layer and gradient stop with colour objects (#8)", () => {
     const onChange = vi.fn()
     render(
@@ -508,4 +593,59 @@ describe("Composite colour sub-fields", () => {
       colorSpace: "srgb",
     })
   })
+})
+
+describe("black typed over a color no hex can show (#279)", () => {
+  const bad = { colorSpace: "srgb", components: ["x", 0, 0] }
+  const black = { colorSpace: "srgb", components: [0, 0, 0], hex: "#000000" }
+  /** Types "#000000" as a person does, over what the box shows. */
+  const typeBlack = () => {
+    const input = hexField("#000000")
+    fireEvent.focus(input)
+    fireEvent.change(input, { target: { value: "#00000" } })
+    fireEvent.change(input, { target: { value: "#000000" } })
+    fireEvent.blur(input)
+  }
+  const width = { value: 1, unit: "px" }
+  const editors: Array<
+    [string, typeof ColorEditor, (color: unknown) => unknown]
+  > = [
+    ["a color token", ColorEditor, color => color],
+    ["a shadow", ShadowEditor, color => ({ color })],
+    ["a border", BorderEditor, color => ({ color, width, style: "solid" })],
+    ["a gradient", GradientEditor, color => [{ color, position: 0 }]],
+  ]
+
+  it.each(editors)("is written in %s", (_, Editor, holding) => {
+    const onChange = vi.fn()
+    render(<Editor value={holding(bad)} onChange={onChange} />)
+    fireEvent.focus(hexField("#000000"))
+    fireEvent.blur(hexField("#000000"))
+    expect(onChange).not.toHaveBeenCalled()
+    typeBlack()
+    expect(onChange.mock.calls).toEqual([[holding(black)]])
+    expect(hexField("#000000")).toBeTruthy()
+  })
+
+  it.each(editors)(
+    "writes nothing over a channel that is a reference: %s",
+    (_, Editor, holding) => {
+      const onChange = vi.fn()
+      const components = [0.8, { $ref: "#/blue/$value/components/0" }, 0.2]
+      const color = { colorSpace: "srgb", components }
+      render(<Editor value={holding(color)} onChange={onChange} />)
+      typeBlack()
+      expect(onChange).not.toHaveBeenCalled()
+    },
+  )
+
+  it.each(editors)(
+    "writes nothing where it is black: %s",
+    (_, Editor, holding) => {
+      const onChange = vi.fn()
+      render(<Editor value={holding(black)} onChange={onChange} />)
+      typeBlack()
+      expect(onChange).not.toHaveBeenCalled()
+    },
+  )
 })

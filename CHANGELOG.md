@@ -2,6 +2,53 @@
 
 All notable changes to Token Atlas are documented here.
 
+## [1.2.3](https://github.com/chrisgriffin/token-atlas/compare/v1.2.2...v1.2.3) (2026-12-28)
+
+### Bug Fixes
+
+* **color:** build no color without exactly three channels ([#276](https://github.com/chrisgriffin/token-atlas/issues/276)) ([d75f04d](https://github.com/chrisgriffin/token-atlas/commit/d75f04db9b7ca1707cba996fab7442d695fc2489))
+* **color:** read a missing channel in color text as 0 ([#275](https://github.com/chrisgriffin/token-atlas/issues/275)) ([6d7431f](https://github.com/chrisgriffin/token-atlas/commit/6d7431fde7b52d824523e440370e55433deff6f9))
+* **color:** read an infinite component as 0, not as a NaN hex ([#259](https://github.com/chrisgriffin/token-atlas/issues/259)) ([44c0663](https://github.com/chrisgriffin/token-atlas/commit/44c06630087fc4325849156545417df1d20859f0))
+* **color:** read only a channel written none as 0, and unwrap the rest ([#275](https://github.com/chrisgriffin/token-atlas/issues/275)) ([2b390ee](https://github.com/chrisgriffin/token-atlas/commit/2b390eea3b378f30887e5341d3aecd91c9943c05))
+* **color:** read only a channel written none as 0, not a typo ([#275](https://github.com/chrisgriffin/token-atlas/issues/275)) ([c979877](https://github.com/chrisgriffin/token-atlas/commit/c979877b665b76776e198896672219ca3993a319))
+* **color:** write a real hex for a color with a none component ([#259](https://github.com/chrisgriffin/token-atlas/issues/259)) ([1e43c57](https://github.com/chrisgriffin/token-atlas/commit/1e43c577cd803c4bd7779c5834e7f6fc258513f8))
+* **editor:** a cell typed back writes only to undo its own edit ([#245](https://github.com/chrisgriffin/token-atlas/issues/245)) ([42c9dc2](https://github.com/chrisgriffin/token-atlas/commit/42c9dc23ee2ebd3fdd99b1a39384a4f7ae8592e7))
+* **editor:** a group type removed on its way no longer types its tokens ([#237](https://github.com/chrisgriffin/token-atlas/issues/237)) ([c34b8fb](https://github.com/chrisgriffin/token-atlas/commit/c34b8fb7e16960b5e1937147ab63f20c0c6c003d))
+* **editor:** agree on a typed value's type while its group's changes ([#277](https://github.com/chrisgriffin/token-atlas/issues/277), [#278](https://github.com/chrisgriffin/token-atlas/issues/278)) ([83d2239](https://github.com/chrisgriffin/token-atlas/commit/83d2239a39ce13304f0ba316f22b362f4d476a11))
+* **editor:** build a table edit and a bulk type on the edits on their way ([#237](https://github.com/chrisgriffin/token-atlas/issues/237)) ([ce3cd61](https://github.com/chrisgriffin/token-atlas/commit/ce3cd6192268a755f65d395412d162244de184d7))
+* **editor:** build an edit in a mode on one on its way beneath it ([#254](https://github.com/chrisgriffin/token-atlas/issues/254)) ([fd00204](https://github.com/chrisgriffin/token-atlas/commit/fd002042add8e562b6c9e94109188f61d84b0b54))
+* **editor:** build the panel's color edits from the text, unrounded ([#263](https://github.com/chrisgriffin/token-atlas/issues/263)) ([ebc4810](https://github.com/chrisgriffin/token-atlas/commit/ebc481036a70aaf52ef555d4d6bbdb027abb54ba))
+* **editor:** keep a color's alpha in the table as in the panel ([#244](https://github.com/chrisgriffin/token-atlas/issues/244)) ([230f823](https://github.com/chrisgriffin/token-atlas/commit/230f8232eb9396e6301ffffe143e2d67214a4908))
+* **editor:** keep a token's type in a value typed over a reference ([#277](https://github.com/chrisgriffin/token-atlas/issues/277)) ([ca502c1](https://github.com/chrisgriffin/token-atlas/commit/ca502c150cdb1199db90e163663b36acb669bcd9))
+* **editor:** keep a token's type in the first value a mode gets ([#258](https://github.com/chrisgriffin/token-atlas/issues/258)) ([eb393ba](https://github.com/chrisgriffin/token-atlas/commit/eb393ba32203f867ad09b4fd35433c394312ab8f))
+* **editor:** keep or write alpha the same way in every hex box ([#238](https://github.com/chrisgriffin/token-atlas/issues/238)) ([feacf5f](https://github.com/chrisgriffin/token-atlas/commit/feacf5f65140aebc71caa0bc9c2f06622108ee9f))
+* **editor:** keep the editor in step after a refused rename or mode ([#228](https://github.com/chrisgriffin/token-atlas/issues/228)) ([0022fec](https://github.com/chrisgriffin/token-atlas/commit/0022fec8e3a8e004ae7f807374878adc1e039b5c))
+* **editor:** leave a color with a referenced channel as it is ([#279](https://github.com/chrisgriffin/token-atlas/issues/279)) ([8a7f4f3](https://github.com/chrisgriffin/token-atlas/commit/8a7f4f332ac76dffc92857c4c589903793073312))
+* **editor:** make a table cell go by the edits on their way ([#245](https://github.com/chrisgriffin/token-atlas/issues/245)) ([85e45a3](https://github.com/chrisgriffin/token-atlas/commit/85e45a3a486eb42a8facbe4e5b20f1b1e4173dc5))
+* **editor:** never write a mode's value into an installed package ([#272](https://github.com/chrisgriffin/token-atlas/issues/272)) ([78158a8](https://github.com/chrisgriffin/token-atlas/commit/78158a891f06bd411bd70c3da963e2a52b583d7c))
+* **editor:** one type order for a mode cell, from the file that holds it ([#278](https://github.com/chrisgriffin/token-atlas/issues/278)) ([8959bab](https://github.com/chrisgriffin/token-atlas/commit/8959bab53176329649a9bb2c0acce233a2e1f681))
+* **editor:** read a typed value by the type it is written with ([#277](https://github.com/chrisgriffin/token-atlas/issues/277), [#278](https://github.com/chrisgriffin/token-atlas/issues/278)) ([0cd4ad6](https://github.com/chrisgriffin/token-atlas/commit/0cd4ad6b323c1ae1170f0e828553abde5af315c4))
+* **editor:** repair a color whose alpha is not a number from every control ([#252](https://github.com/chrisgriffin/token-atlas/issues/252)) ([0d81c80](https://github.com/chrisgriffin/token-atlas/commit/0d81c8094d749eb45dc191eadd68c332a24fa996))
+* **editor:** show a field's value again when what was typed is not used ([#230](https://github.com/chrisgriffin/token-atlas/issues/230)) ([5d6e6a8](https://github.com/chrisgriffin/token-atlas/commit/5d6e6a86c580fa7b633e3df0b905c8d576ca6d73))
+* **editor:** show a table edit and a new type in the open panel at once ([#231](https://github.com/chrisgriffin/token-atlas/issues/231)) ([30ad674](https://github.com/chrisgriffin/token-atlas/commit/30ad674ae8fef723f551fe3d3cc4327b7b0ca4ee))
+* **editor:** show the hex of a color whose alpha is not a number ([#260](https://github.com/chrisgriffin/token-atlas/issues/260)) ([d3b87aa](https://github.com/chrisgriffin/token-atlas/commit/d3b87aabd3ee9c5450fab8d2598fc429f2345d4e))
+* **editor:** start a new type from the edits on their way ([#231](https://github.com/chrisgriffin/token-atlas/issues/231)) ([a3380ca](https://github.com/chrisgriffin/token-atlas/commit/a3380ca7f855c2488062a7d0fe7f675835fa5a50))
+* **editor:** stay open when a mode's file will not open ([#264](https://github.com/chrisgriffin/token-atlas/issues/264)) ([82125a7](https://github.com/chrisgriffin/token-atlas/commit/82125a78191b69fd0cd62c67b0dc95ff00c21488))
+* **editor:** take a mode's first value's type from another mode ([#278](https://github.com/chrisgriffin/token-atlas/issues/278)) ([8e974b9](https://github.com/chrisgriffin/token-atlas/commit/8e974b905cff3a2c994c49102b0ba87bb21f6a53))
+* **editor:** write alpha digits typed in a color's hex box ([#229](https://github.com/chrisgriffin/token-atlas/issues/229)) ([1506b3c](https://github.com/chrisgriffin/token-atlas/commit/1506b3c8ae18a338b2ac5cec3fbf09e629fe25d2))
+* **editor:** write black typed over a color no hex can show ([#279](https://github.com/chrisgriffin/token-atlas/issues/279)) ([bbaafdd](https://github.com/chrisgriffin/token-atlas/commit/bbaafdd347697f859dad438c5683664bb2e6c580))
+* **editor:** write color text in its own space from every control ([#263](https://github.com/chrisgriffin/token-atlas/issues/263)) ([fcf3c69](https://github.com/chrisgriffin/token-atlas/commit/fcf3c69cdde1730fbccfff2ce59168e4f438481f))
+* **host:** follow a rename that lands just as a token set is chosen ([#253](https://github.com/chrisgriffin/token-atlas/issues/253)) ([3bf93b7](https://github.com/chrisgriffin/token-atlas/commit/3bf93b77dbd84e400991ccffc684dfd37a06febe))
+* **host:** give a renamed file its new name at once in the active set ([#280](https://github.com/chrisgriffin/token-atlas/issues/280)) ([d2ce280](https://github.com/chrisgriffin/token-atlas/commit/d2ce2809296a54904177d70094e72b73cf08db42))
+* **host:** keep a renamed file ticked in the active set's file list ([#261](https://github.com/chrisgriffin/token-atlas/issues/261)) ([30b8a80](https://github.com/chrisgriffin/token-atlas/commit/30b8a8036ade19eb794e2f4f7ab9a4687546af9f))
+* **host:** leave a resolution's sources unrenamed in the file list ([#261](https://github.com/chrisgriffin/token-atlas/issues/261)) ([39587f0](https://github.com/chrisgriffin/token-atlas/commit/39587f03c5f446945f44caa3219c56ed3bb8b2d5))
+* **host:** make a mode or token set active only once it is saved ([#239](https://github.com/chrisgriffin/token-atlas/issues/239)) ([f15bab9](https://github.com/chrisgriffin/token-atlas/commit/f15bab99b4167f786f4f979abee4ff368969cd7f))
+* **host:** name a choice by the renames its scan already holds ([#247](https://github.com/chrisgriffin/token-atlas/issues/247)) ([23d9a05](https://github.com/chrisgriffin/token-atlas/commit/23d9a05b62de6202b98cd00511f1e15f569a08bd))
+* **host:** rescan when a listed but unread file is renamed ([#253](https://github.com/chrisgriffin/token-atlas/issues/253)) ([8fb5133](https://github.com/chrisgriffin/token-atlas/commit/8fb513310b09f4f7259a9d662f91fd56ff015e54))
+* **host:** say when a renamed file's place in the set is not saved ([#246](https://github.com/chrisgriffin/token-atlas/issues/246)) ([d804471](https://github.com/chrisgriffin/token-atlas/commit/d80447195c8ef768448b70a7d8d09745fd6b3010))
+* **host:** scan the workspace once for a rename ([#262](https://github.com/chrisgriffin/token-atlas/issues/262)) ([2b21faf](https://github.com/chrisgriffin/token-atlas/commit/2b21faf01e9306947ce2eb0f02f357ffe919fac0))
+* **host:** work out a mode or token set when its turn to be saved comes ([#247](https://github.com/chrisgriffin/token-atlas/issues/247)) ([e6b53c7](https://github.com/chrisgriffin/token-atlas/commit/e6b53c739b75a0139d80c07569fb82b60f96f56f))
+
 ## [1.2.2](https://github.com/chrisgriffin/token-atlas/compare/v1.2.1...v1.2.2) (2026-12-27)
 
 ### Bug Fixes

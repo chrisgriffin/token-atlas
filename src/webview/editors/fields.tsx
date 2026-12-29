@@ -36,10 +36,10 @@ export const ModelRead = createContext(0)
  * While you type, the draft is left alone when `value` changes: the change is
  * usually this input's own commit coming back, and resyncing would rewrite
  * what is being typed ("1." becoming "1"). When typing ends the draft takes
- * the model's value, unless a commit is still on its way to be answered, so a
- * refused commit made on a pause does not stay in the field. A pending commit is flushed, not
- * dropped, when the input unmounts — switching tokens mid-word keeps the
- * word.
+ * the model's value, unless a commit is still on its way to be answered, so
+ * neither a refused commit made on a pause nor text that wrote nothing stays in
+ * the field. A pending commit is flushed, not dropped, when the input unmounts
+ * — switching tokens mid-word keeps the word.
  */
 function useLiveDraft(
   value: string,
@@ -93,9 +93,9 @@ function useLiveDraft(
     /** Done typing: on blur, and on Enter, which keeps focus in the field. */
     done: () => {
       typing.current = false
-      if (pending.current !== undefined) flush()
-      // Every commit answered while typing: the field shows the model now.
-      else if (sent.current === 0) setDraft(latestValue.current)
+      flush()
+      // With no commit on its way, what was typed is answered or was not used.
+      if (sent.current === 0) setDraft(latestValue.current)
     },
   }
 }
@@ -230,11 +230,14 @@ export function RefValue({
 
 export function TextInput({
   value,
+  standIn,
   onCommit,
   placeholder,
   mono,
 }: {
   value: string
+  /** True when `value` only stands in for one it has not: typed, it commits. */
+  standIn?: boolean
   /** False says `value` will not change to answer it. */
   onCommit: (v: string) => boolean | void
   placeholder?: string
@@ -242,7 +245,10 @@ export function TextInput({
 }) {
   const latest = useRef(value)
   latest.current = value
-  const live = useLiveDraft(value, d => d !== latest.current && onCommit(d))
+  const live = useLiveDraft(
+    value,
+    d => (standIn || d !== latest.current) && onCommit(d),
+  )
   return (
     <input
       className={mono ? "mono" : undefined}
@@ -265,6 +271,7 @@ export function NumberInput({
   max,
   width,
 }: {
+  /** NaN shows as an empty box. */
   value: number
   /** False says `value` will not change to answer it. */
   onCommit: (v: number) => boolean | void
@@ -275,17 +282,18 @@ export function NumberInput({
 }) {
   const latest = useRef(value)
   latest.current = value
+  const text = Number.isNaN(value) ? "" : String(value)
   // "", "-" and "1e" are on the way to a number, not a number: skip them
   // while typing, and put the real value back if the field is left that way.
   const parse = (d: string) => (d.trim() === "" ? NaN : Number(d))
-  const live = useLiveDraft(String(value), d => {
+  const live = useLiveDraft(text, d => {
     const n = parse(d)
     if (Number.isNaN(n) || n === latest.current) return false
     return onCommit(n)
   })
   const done = () => {
     live.done()
-    if (Number.isNaN(parse(live.draft))) live.setDraft(String(latest.current))
+    if (Number.isNaN(parse(live.draft))) live.setDraft(text)
   }
   return (
     <input

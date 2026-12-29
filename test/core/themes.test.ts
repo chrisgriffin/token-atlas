@@ -273,7 +273,7 @@ describe("inlineModeValues (#155)", () => {
       dark: {
         white: { value: 1, resolved: 1, fallback: true },
         black: { value: 0, resolved: 0, fallback: true },
-        bg: { value: "{black}", resolved: 0, fallback: false },
+        bg: { value: "{black}", resolved: 0, fallback: false, held: true },
         page: { value: "{bg}", resolved: 0, fallback: true },
       },
     })

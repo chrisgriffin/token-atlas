@@ -7,6 +7,7 @@ import {
   isDtcgColor,
   cssColorStrings,
   wcagContrast,
+  buildFromColor,
   buildFromComponents,
   fromCssColor,
   rgba01ToHex,
@@ -102,6 +103,50 @@ describe("wcagContrast", () => {
   })
 })
 
+describe("color text with a missing part (#275)", () => {
+  // Each with the color object it reads as: 0 for the part it lacks.
+  const texts: Array<[string, string, number[]]> = [
+    ["hsl(none 50% 50%)", "hsl", [0, 50, 50]],
+    ["hsl(120 none 50%)", "hsl", [120, 0, 50]],
+    ["hsl(120 50% none)", "hsl", [120, 50, 0]],
+    ["hwb(none 10% 10%)", "hwb", [0, 10, 10]],
+    ["color(srgb none 0.5 0)", "srgb", [0, 0.5, 0]],
+    ["color(display-p3 none 1 0)", "display-p3", [0, 1, 0]],
+    ["lab(50% none 20)", "lab", [50, 0, 20]],
+    ["lch(50% 30 none)", "lch", [50, 30, 0]],
+    ["oklch(0.7 0.1 none)", "oklch", [0.7, 0.1, 0]],
+  ]
+
+  it.each(texts)("has the hex of its color: %s", (text, colorSpace, parts) => {
+    const hex = toHex({ colorSpace, components: parts })
+    expect(hex).toMatch(/^#[0-9a-f]{6}$/)
+    expect(toHex(text)).toBe(hex)
+    expect(cssColorStrings(text)!.hex).toBe(hex)
+    const written = { colorSpace, components: parts, hex }
+    expect(fromCssColor(text)).toEqual(written)
+    expect(buildFromHex(text, colorSpace)).toEqual(written)
+  })
+
+  it.each(texts)("stays that color in another space: %s", (text, ...color) => {
+    const value = { colorSpace: color[0], components: color[1] }
+    expect(toRgba01(text)).toEqual(toRgba01(value))
+    for (const space of ["srgb", "hsl", "oklch"])
+      expect(buildFromColor(toColor(text)!, space)).toEqual(
+        buildFromColor(toColor(value)!, space),
+      )
+  })
+
+  it("is not what a mistyped channel is", () => {
+    for (const text of ["rgb(1O0% 0% 0%)", "hsl(xdeg 50% 50%)"])
+      expect(toHex(text)).toContain("NaN")
+  })
+
+  it("is no different to a zero, which `color()` keeps in hsl", () => {
+    const green = toColor("color(srgb 0 0.5 0)")!
+    expect(buildFromColor(green, "hsl").components).toEqual([120, 100, 25])
+  })
+})
+
 describe("the hex fallback written into a token file", () => {
   // DTCG 2025.10 says `hex` MUST be 6-digit; the alpha lives in `alpha` alone.
   it("is 6-digit even when the color is translucent", () => {
@@ -121,6 +166,27 @@ describe("the hex fallback written into a token file", () => {
   })
 })
 
+describe("the hex of a color with a none component (#259)", () => {
+  it.each([
+    ["hsl", ["none", 50, 50]],
+    ["hsl", [120, "none", 50]],
+    ["hsl", [120, 50, "none"]],
+    ["hwb", ["none", 10, 10]],
+    ["hsl", [120, "50%", 50]],
+    ["lch", [50, 20, "none"]],
+    ["srgb", ["none", 0.5, 0.5]],
+    ["hsl", [Infinity, 50, 50]],
+    ["hsl", [120, -Infinity, 50]],
+    ["hsl", [120, 50, JSON.parse("1e999")]],
+    ["lch", [50, 20, Infinity]],
+    ["srgb", [NaN, 0.5, 0.5]],
+  ])("is the hex of the color it writes: %s %j", (space, components) => {
+    const built = buildFromComponents(space, components as number[])!
+    expect(built.hex).toMatch(/^#[0-9a-f]{6}$/)
+    expect(built.hex).toBe(toHex({ ...built, hex: undefined }))
+  })
+})
+
 describe("a color value with the wrong components", () => {
   it.each([
     [[1, 0]],
@@ -136,6 +202,20 @@ describe("a color value with the wrong components", () => {
     expect(toHex(value)).toBeNull()
     expect(toRgba01(value)).toBeNull()
   })
+
+  it.each(
+    ["srgb", "hsl", "lab", "oklch"].flatMap(space =>
+      [[1, 0], [1], [], [0, 0, 0, 0]].map((parts): [string, number[]] => [
+        space,
+        parts,
+      ]),
+    ),
+  )(
+    "builds nothing for a color without three channels (#276): %s %j",
+    (space, components) => {
+      expect(buildFromComponents(space, components)).toBeNull()
+    },
+  )
 
   it("reads a `none` component, and rejects an alpha that is not a number", () => {
     expect(toHex({ colorSpace: "hsl", components: ["none", 0, 100] })).toBe(
