@@ -336,8 +336,11 @@ export function registerActiveSet(context: vscode.ExtensionContext): void {
         }
 
         // The set takes a rename in its turn, which a save holds up, and the
-        // files were named by the scan: each is compared by its name now.
-        const set = activeSet().map(e => nameNow(e, followed))
+        // files were named by the scan: each is compared by its name now. A
+        // resolution's sources are what its $refs name, so a rename moves none.
+        const set = activeResolution()
+          ? activeSet()
+          : activeSet().map(e => nameNow(e, followed))
         const picked = await vscode.window.showQuickPick(
           files.map(f => ({
             label: vscode.workspace.asRelativePath(f.uri),

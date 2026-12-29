@@ -675,6 +675,34 @@ describe("a renamed file of the active set, in the picker (#261)", () => {
     expect(activeSet()).toEqual([uri(NEW)])
   })
 
+  it.each([
+    ["while an earlier choice is still being saved", true],
+    ["with no save pending", false],
+  ])("is not ticked as a resolution's source %s", async (_, pending) => {
+    const R = "/ws/app.resolver.json"
+    const input = { theme: "light" }
+    stub.disk.set(R, resolver("App", { theme: { contexts: ["light"] } }))
+    await register()
+    await choose({ resolver: uri(R), input })
+    let release = () => {}
+    if (pending) saving = new Promise(r => (release = r))
+    const start = (arg?: unknown) =>
+      stub.commands.executeCommand("tokenAtlas.chooseActiveSet", arg)
+    const earlier = start({ resolver: uri(R), input })
+    await flush()
+    move(B, NEW)
+    await flush()
+    const asked = answerPicks(
+      items => items.find(i => i.label === "$(files) Choose files…"),
+      ticked,
+    )
+    const later = start()
+    await flush()
+    expect(names(asked[1].items)).toEqual([uri(A)])
+    release()
+    await Promise.all([earlier, later])
+  })
+
   it("is ticked for the groups of it the set has", async () => {
     await register({ "tokenAtlas.activeSet": [`${uri(B)}#color`] })
     const asked = answerPicks(() => undefined)
