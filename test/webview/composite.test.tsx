@@ -628,6 +628,18 @@ describe("black typed over a color no hex can show (#279)", () => {
   })
 
   it.each(editors)(
+    "writes nothing over a channel that is a reference: %s",
+    (_, Editor, holding) => {
+      const onChange = vi.fn()
+      const components = [0.8, { $ref: "#/blue/$value/components/0" }, 0.2]
+      const color = { colorSpace: "srgb", components }
+      render(<Editor value={holding(color)} onChange={onChange} />)
+      typeBlack()
+      expect(onChange).not.toHaveBeenCalled()
+    },
+  )
+
+  it.each(editors)(
     "writes nothing where it is black: %s",
     (_, Editor, holding) => {
       const onChange = vi.fn()

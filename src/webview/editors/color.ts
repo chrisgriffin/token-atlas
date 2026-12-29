@@ -26,8 +26,11 @@ export {
 /** What a hex box shows for a color value, black when no hex can. */
 export const hexText = (value: unknown): string => toHex(value) ?? "#000000"
 
-/** Whether that black only stands in, for a color no hex can show. */
-export const hexStandsIn = (value: unknown): boolean => toHex(value) === null
+/** Whether that black only stands in, for a color no hex can show. One with a
+ *  channel that is a reference has a hex, though the box cannot tell it. */
+export const hexStandsIn = (value: unknown): boolean =>
+  toHex(value) === null &&
+  !(isDtcgColor(value) && (value.components as unknown[]).some(isRef))
 
 /** `value` with an alpha the panel can show: a reference counts as the number it
  *  has in `resolved`, and any other alpha that is no number is dropped. */
