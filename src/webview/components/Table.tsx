@@ -1085,11 +1085,18 @@ function ValueCell({
               return true
             }
             // With its own type just taken off and no other, it reads as
-            // before; one a group gave goes with the group's. A reference
-            // gives its own, which a value typed over it keeps.
-            const gone =
-              !latest.type && token.typeIsInherited && type === token.type
-            const typed = newType ?? (gone ? undefined : type)
+            // before; one a group gave goes with the group's.
+            const was = token.typeIsInherited ? undefined : token.type
+            // The one a value typed over a reference keeps, or takes from
+            // another mode, comes before a group's, as the file has it.
+            const own = latest.typeIsInherited ? undefined : newType
+            const typed =
+              own ??
+              (token.isAlias || token.resolvedType !== token.type
+                ? token.resolvedType
+                : undefined) ??
+              latest.type ??
+              was
             const parsed = parseInline(t, typed, base, text)
             if (parsed === undefined) return false
             setValue(parsed)

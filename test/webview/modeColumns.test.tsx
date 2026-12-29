@@ -142,7 +142,11 @@ describe("mode columns", () => {
     hex: "#0000ff",
   }
   /** Types `#0000ff` in the last cell of a table whose one token is `node`. */
-  const typeBlue = (node: TokenNode, modes?: Partial<TableModes>) => {
+  const typeBlue = (
+    node: TokenNode,
+    modes?: Partial<TableModes>,
+    latest?: (t: TokenNode) => TokenNode,
+  ) => {
     const setValue = vi.fn()
     render(
       <Table
@@ -155,6 +159,7 @@ describe("mode columns", () => {
         onSelect={vi.fn()}
         onOpen={vi.fn()}
         edits={{ ...edits, setValue }}
+        latest={latest}
         modes={
           modes && {
             own: "light",
@@ -200,6 +205,26 @@ describe("mode columns", () => {
     }
     const setValue = typeBlue(token(["bg"], 1), { values })
     expect(setValue).toHaveBeenCalledWith("dark", ["bg"], blue)
+  })
+
+  it("reads text typed over a mode's own value with no type as before (#278)", () => {
+    const file = "dark.tokens.json"
+    const values = {
+      dark: { bg: { value: 1, file } },
+      dim: { bg: { value: blue, type: color } },
+    }
+    const setValue = typeBlue(token(["bg"], 1), { values })
+    expect(setValue).toHaveBeenCalledWith("dark", ["bg"], "#0000ff")
+  })
+
+  it("reads text typed over a reference by its type, whatever type its group is getting (#277)", () => {
+    const bg = token(["bg"], "{ink}", { resolvedType: color })
+    const latest = (t: TokenNode) => ({
+      ...t,
+      type: dimension,
+      typeIsInherited: true,
+    })
+    expect(typeBlue(bg, undefined, latest)).toHaveBeenCalledWith(["bg"], blue)
   })
 
   it("makes a mode with no file of its own read-only", () => {

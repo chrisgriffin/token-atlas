@@ -1236,6 +1236,11 @@ describe("modes", () => {
     const grouped = (type: string) => ({
       g: { $type: type, ink: { $value: blue } },
     })
+    /** A file whose group has its type from the one it extends. */
+    const extending = {
+      base: { $type: "color", ink: { $value: blue } },
+      g: { $extends: "{base}" },
+    }
     /** Each mode's files, the high-contrast ones built on another mode. */
     const LAYERS = {
       light: ["light"],
@@ -1304,6 +1309,11 @@ describe("modes", () => {
       [
         "its file's group gives one",
         { lightHC: grouped("color"), dark: typed("dimension"), darkHC: bare },
+        "color",
+      ],
+      [
+        "its file's group extends one that gives it",
+        { lightHC: extending, dark: typed("dimension"), darkHC: bare },
         "color",
       ],
       ["no mode gives one", { light: bare, darkHC: bare }, undefined],

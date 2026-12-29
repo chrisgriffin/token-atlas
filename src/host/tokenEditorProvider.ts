@@ -408,9 +408,12 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
           await writeField(
             msg.path,
             async () => {
-              const token = (await resolvedTokens(document)).get(
-                msg.path.join("."),
-              )
+              const key = msg.path.join(".")
+              const text = document.getText()
+              // Only a reference can take the token's type with it.
+              if (!indexTokens(parseTokens(text)).get(key)?.isAlias)
+                return computeSetEdits(text, msg.path, "$value", msg.value)
+              const token = (await resolvedTokens(document)).get(key)
               const external = await externalIndexFor(document.uri)
               return valueEdits(
                 document.getText(),
