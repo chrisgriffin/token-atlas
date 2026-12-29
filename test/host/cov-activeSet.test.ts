@@ -623,6 +623,90 @@ describe("a choice made as a file is renamed (#253)", () => {
   })
 })
 
+describe("a renamed file of the active set, in the picker (#261)", () => {
+  const NEW = "/ws/new.tokens.json"
+  const move = (from: string, to: string) => {
+    stub.disk.set(to, stub.disk.get(from)!)
+    stub.disk.delete(from)
+    renamed(from, to)
+    invalidateWorkspaceIndex()
+  }
+  const ticked = (items: Item[]) => items.filter(i => i.picked)
+  const names = (items: Item[]) => ticked(items).map(i => i.uri)
+
+  beforeEach(() => {
+    stub.disk.set(A, ink("#000000"))
+    stub.disk.set(B, ink("#ffffff"))
+  })
+
+  it("is ticked while an earlier choice is still being saved, and kept", async () => {
+    await register({ "tokenAtlas.activeSet": [uri(B)] })
+    let release = () => {}
+    saving = new Promise(r => (release = r))
+    const start = (arg?: unknown) =>
+      stub.commands.executeCommand("tokenAtlas.chooseActiveSet", arg)
+    const earlier = start([uri(A)])
+    await flush()
+    move(B, NEW)
+    const asked = answerPicks(ticked)
+    const later = start()
+    await flush()
+    expect(names(asked[0].items)).toEqual([uri(NEW)])
+    release()
+    await Promise.all([earlier, later])
+    await flush()
+    expect(activeSet()).toEqual([uri(NEW)])
+  })
+
+  it("is ticked when it was renamed while the themes were on offer", async () => {
+    stub.disk.set("/ws/studio.json", STUDIO)
+    await register({ "tokenAtlas.activeSet": [uri(B)] })
+    const asked = answerPicks(async items => {
+      move(B, NEW)
+      await flush()
+      return items.find(i => i.label === "$(files) Choose files…")
+    }, ticked)
+    await choose()
+    expect(names(asked[1].items)).toEqual([uri(B)])
+    expect(activeSet()).toEqual([uri(NEW)])
+  })
+
+  it.each([
+    ["while an earlier choice is still being saved", true],
+    ["with no save pending", false],
+  ])("is not ticked as a resolution's source %s", async (_, pending) => {
+    const R = "/ws/app.resolver.json"
+    const input = { theme: "light" }
+    stub.disk.set(R, resolver("App", { theme: { contexts: ["light"] } }))
+    await register()
+    await choose({ resolver: uri(R), input })
+    let release = () => {}
+    if (pending) saving = new Promise(r => (release = r))
+    const start = (arg?: unknown) =>
+      stub.commands.executeCommand("tokenAtlas.chooseActiveSet", arg)
+    const earlier = start({ resolver: uri(R), input })
+    await flush()
+    move(B, NEW)
+    await flush()
+    const asked = answerPicks(
+      items => items.find(i => i.label === "$(files) Choose files…"),
+      ticked,
+    )
+    const later = start()
+    await flush()
+    expect(names(asked[1].items)).toEqual([uri(A)])
+    release()
+    await Promise.all([earlier, later])
+  })
+
+  it("is ticked for the groups of it the set has", async () => {
+    await register({ "tokenAtlas.activeSet": [`${uri(B)}#color`] })
+    const asked = answerPicks(() => undefined)
+    await choose()
+    expect(names(asked[0].items)).toEqual([uri(B)])
+  })
+})
+
 describe("the picker", () => {
   it("says so when there are no token files", async () => {
     await register()
