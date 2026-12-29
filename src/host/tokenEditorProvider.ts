@@ -13,6 +13,7 @@ import * as vscode from "vscode"
 import {
   combineEdits,
   computeAddEdits,
+  contextTokens,
   contextValues,
   indexTokens,
   inlineModeValues,
@@ -391,7 +392,7 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
           external,
           path,
           value,
-          token?.resolvedType,
+          token?.resolvedType ?? found.typeFrom(context, path.join(".")),
         ),
       )
     }
@@ -744,11 +745,17 @@ function notTokensHtml(webview: vscode.Webview): string {
 /**
  * The modes of `document` when a resolver modifier lists it as one of its
  * contexts' last file, with that resolver's URI. Undefined for any other file,
- * a component tier included.
+ * a component tier included. `typeFrom` is the type a token has in a context,
+ * or in the first other one that gives it any.
  */
-async function modesFor(
-  document: vscode.TextDocument,
-): Promise<{ resolver: string; modes: Modes } | undefined> {
+async function modesFor(document: vscode.TextDocument): Promise<
+  | {
+      resolver: string
+      modes: Modes
+      typeFrom: (context: string, key: string) => TokenType | undefined
+    }
+  | undefined
+> {
   for (const { uri, text } of await findResolverFiles()) {
     const { resolver } = parseResolver(text)
     if (!resolver) continue
@@ -788,6 +795,20 @@ async function modesFor(
             contextValues(resolver, modifier, c, read, keys, input, packages),
           ]),
         ),
+      },
+      typeFrom: (first, key) => {
+        for (const c of [first, ...contexts]) {
+          const type = contextTokens(
+            resolver,
+            modifier,
+            c,
+            read,
+            input,
+            packages,
+          ).get(key)?.resolvedType
+          if (type) return type
+        }
+        return undefined
       },
     }
   }
