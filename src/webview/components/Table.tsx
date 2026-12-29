@@ -1093,7 +1093,9 @@ function ValueCell({
       ) : (
         <span
           className="cell mono readonly"
-          title={title ?? "Read-only: no file of this mode's own to write"}
+          title={[title, "Read-only: this mode has no file of yours to write"]
+            .filter(Boolean)
+            .join("\n")}
         >
           {shown ?? "—"}
         </span>

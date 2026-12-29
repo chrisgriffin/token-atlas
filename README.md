@@ -95,7 +95,7 @@ Name the packages your project takes its tokens from:
 
 References to their tokens resolve, and completion, hovers, hints, swatches, and go to definition work on them, in token files and in code. When a package ships the same tokens for several platforms, name the folder or file you use: `@acme/tokens/dist/web`. A token of your own at the same path wins.
 
-Work in your own files never changes a package: its files stay out of the _Design Tokens_ view, and renaming one of its tokens is refused. An install or an update is picked up when it finishes.
+Work in your own files never changes a package: its files stay out of the _Design Tokens_ view, renaming one of its tokens is refused, and beside your own file in the table, a mode whose last file is a package's is read-only. An install or an update is picked up when it finishes.
 
 ## Commands
 

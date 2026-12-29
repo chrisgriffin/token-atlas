@@ -15,6 +15,7 @@ import {
   computeAddEdits,
   contextValues,
   indexTokens,
+  isInstalled,
   inlineModeValues,
   inlineModes,
   modeNames,
@@ -772,6 +773,23 @@ async function modesFor(
     const input = (ours && chosen.input) || {}
     const picked = ours ? (input[modifier.name] ?? modifier.default) : undefined
     const contexts = [...modifier.contexts.keys()]
+    // Another mode's cells are read-only when their file is an installed
+    // package's, which the next install writes over.
+    const cellsOf = (c: string) => {
+      const cells = contextValues(
+        resolver,
+        modifier,
+        c,
+        read,
+        keys,
+        input,
+        packages,
+      )
+      for (const cell of c === context ? [] : Object.values(cells))
+        if (cell.file && isInstalled(vscode.Uri.joinPath(dir, cell.file).path))
+          cell.file = cell.follows = undefined
+      return cells
+    }
     return {
       resolver: uri.toString(),
       modes: {
@@ -782,12 +800,7 @@ async function modesFor(
           picked !== undefined && modifier.contexts.has(picked)
             ? picked
             : context,
-        values: Object.fromEntries(
-          contexts.map(c => [
-            c,
-            contextValues(resolver, modifier, c, read, keys, input, packages),
-          ]),
-        ),
+        values: Object.fromEntries(contexts.map(c => [c, cellsOf(c)])),
       },
     }
   }
