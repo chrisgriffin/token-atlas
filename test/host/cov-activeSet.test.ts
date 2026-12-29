@@ -537,6 +537,27 @@ describe("a choice made as a file is renamed (#253)", () => {
     expect(activeSet()).toEqual([uri(NEW)])
   })
 
+  it("does so when the scan listed the old name but could not read it", async () => {
+    await register()
+    const findFiles = stub.workspace.findFiles.bind(stub.workspace)
+    vi.spyOn(stub.workspace, "findFiles").mockImplementationOnce(
+      async (...args) => {
+        const listed = await findFiles(...args)
+        // The disk rename lands before the scan reads it; VS Code tells of it after.
+        stub.disk.set(NEW, stub.disk.get(B)!)
+        stub.disk.delete(B)
+        return listed
+      },
+    )
+    invalidateWorkspaceIndex()
+    await choose([uri(A)])
+    renamed(B, NEW)
+    const asked = answerPicks(items => [items[1]])
+    await choose()
+    expect(asked[0].items.map(i => i.uri)).toEqual([uri(A), uri(NEW)])
+    expect(activeSet()).toEqual([uri(NEW)])
+  })
+
   it("scans no more for a renamed file that holds no tokens", async () => {
     stub.disk.set("/ws/notes.json", "{}")
     await register()

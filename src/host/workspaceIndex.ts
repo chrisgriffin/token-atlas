@@ -64,6 +64,8 @@ interface ScannedFile {
  * the files an edit can move into or out of the index without a rescan.
  */
 let candidates: Set<string> | undefined
+/** The candidates the last scan listed but could not read: unknown, not tokenless. */
+let unread: Set<string> | undefined
 let fileCache: ScannedFile[] | undefined
 /** DTCG resolver documents found by the same scan; never token files themselves. */
 let resolverCache: ScannedFile[] | undefined
@@ -236,7 +238,7 @@ export const onDidInvalidateWorkspaceIndex = invalidated.event
 
 /** Rescan the workspace: the globs, the folders or the files on disk changed. */
 export function invalidateWorkspaceIndex(): void {
-  candidates = fileCache = resolverCache = scanning = undefined
+  candidates = unread = fileCache = resolverCache = scanning = undefined
   scanGeneration++
   indexChanged(true)
 }
@@ -460,6 +462,7 @@ async function scanWorkspace(): Promise<Scanned> {
   }
   if (gen === scanGeneration) {
     candidates = new Set(uris.map(u => u.toString()))
+    unread = new Set([...candidates].filter(key => !disk.has(key)))
     fileCache = files
     resolverCache = resolvers
     packageCache = packages
@@ -533,6 +536,7 @@ function hasSyntaxErrors(text: string): boolean {
 function updateFile(uri: vscode.Uri, text: string | undefined): boolean {
   const key = uri.toString()
   if (!candidates?.has(key) || !fileCache || !resolverCache) return false
+  if (text !== undefined) unread?.delete(key)
   const same = (f: ScannedFile) => f.uri.toString() === key
   const wasResolver = resolverCache.find(same)
   const was = fileCache.find(same) ?? wasResolver
@@ -831,13 +835,18 @@ export function registerIndexInvalidation(
       watch()
     }),
     // The watchers report a rename only a moment later, and until then the
-    // index would hand out the old name of a file it holds, or is scanning.
+    // index would hand out the old name of a file it holds, is scanning, or
+    // listed and could not read; a candidate read as tokenless stays put.
     vscode.workspace.onDidRenameFiles(({ files }) => {
       const held = fileCache &&
-        resolverCache && [...fileCache, ...resolverCache]
-      const moved = (file: ScannedFile) =>
+        resolverCache &&
+        unread && [
+          ...[...fileCache, ...resolverCache].map(f => f.uri.toString()),
+          ...unread,
+        ]
+      const moved = (key: string) =>
         files.some(({ oldUri }) =>
-          `${file.uri.toString()}/`.startsWith(`${oldUri.toString()}/`),
+          `${key}/`.startsWith(`${oldUri.toString()}/`),
         )
       if (!held || held.some(moved)) invalidateWorkspaceIndex()
     }),
