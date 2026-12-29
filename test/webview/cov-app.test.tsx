@@ -659,6 +659,125 @@ const deleteFromPanel = () => {
   fireEvent.click(screen.getByRole("button", { name: "Delete" }))
 }
 
+describe("the space an edit keeps, with new colors set to oklch (#263)", () => {
+  const oklch = { ...settings, defaultColorSpace: "oklch" }
+  const pick = (input: Element) =>
+    fireEvent.change(input, { target: { value: "#00ff00" } })
+  const inPanel = (selector: string) =>
+    document.querySelector(`aside.panel ${selector}`)!
+  const show = ($type: string, $value: unknown) => {
+    render(<App />)
+    init({ ink: { $type, $value } }, { selected: ["ink"], settings: oklch })
+  }
+  const written = () => posts("setValue").at(-1)!.value
+  const panelControls: [string, () => void][] = [
+    ["the panel's swatch", () => pick(inPanel("input[type=color]"))],
+    ["the panel's hex box", () => type(inPanel("input.mono"), "#00ff00")],
+  ]
+  const controls: [string, () => void][] = [
+    [
+      "a table cell",
+      () =>
+        editCell(
+          rows()[0].querySelectorAll<HTMLElement>(".cell[tabindex]")[1],
+          "#00ff00",
+        ),
+    ],
+    ["a row's swatch", () => pick(rows()[0].querySelector("[type=color]")!)],
+    ...panelControls,
+  ]
+
+  describe.each([
+    ["#000000", "srgb"],
+    ["#00000080", "srgb"],
+    ["rgb(0 0 0)", "srgb"],
+    ["black", "srgb"],
+    ["hsl(0 0% 0%)", "hsl"],
+    ["oklch(0 0 0)", "oklch"],
+    ["color(display-p3 0 0 0)", "display-p3"],
+    ["color(rec2100-pq 0 0 0)", "srgb"], // not a space the format has
+  ])("over the text %s", (text, colorSpace) => {
+    it.each(controls)("from %s", (_, edit) => {
+      show("color", text)
+      edit()
+      expect(written()).toMatchObject({ colorSpace, hex: "#00ff00" })
+    })
+
+    it.each(panelControls)("in a shadow, from %s", (_, edit) => {
+      show("shadow", { color: text })
+      edit()
+      expect(written()).toMatchObject({ color: { colorSpace } })
+    })
+
+    it.each(panelControls)("in a border, from %s", (_, edit) => {
+      show("border", { color: text })
+      edit()
+      expect(written()).toMatchObject({ color: { colorSpace } })
+    })
+
+    it.each(panelControls)("in a gradient, from %s", (_, edit) => {
+      show("gradient", [{ color: text, position: 0 }])
+      edit()
+      expect(written()).toMatchObject([{ color: { colorSpace } }])
+    })
+  })
+
+  it("over text whose space the panel shows, from a channel box", () => {
+    show("color", "hsl(120 100% 50%)")
+    expect(screen.getByDisplayValue("hsl")).toBeTruthy()
+    type(screen.getAllByRole("spinbutton")[0], "0")
+    expect(written()).toEqual({
+      colorSpace: "hsl",
+      components: [0, 100, 50],
+      hex: "#ff0000",
+    })
+  })
+
+  // Its components, rounded, would read as #0f4050.
+  it("over text shows the same hex in the panel as in the table", () => {
+    show("color", "color(xyz-d65 0.034948 0.043559 0.082463)")
+    expect((inPanel("input.mono") as HTMLInputElement).value).toBe("#104050")
+    expect(
+      rows()[0].querySelector<HTMLInputElement>("[type=color]")!.value,
+    ).toBe("#104050")
+  })
+
+  it("over text in another mode's cell", () => {
+    render(<App />)
+    init(
+      { ink: { $type: "color", $value: "#000000" } },
+      {
+        modes: {
+          modifier: "theme",
+          contexts: ["light", "dark"],
+          own: "light",
+          active: "light",
+          values: {
+            dark: { ink: { value: "#111111", file: "dark.tokens.json" } },
+          },
+        } satisfies Modes,
+        settings: { ...oklch, modeView: "sideBySide" },
+      },
+    )
+    editCell(
+      rows()[0].querySelectorAll<HTMLElement>(".cell[tabindex]")[2],
+      "#00ff00",
+    )
+    expect(posts("setModeValue").at(-1)!.value).toMatchObject({
+      colorSpace: "srgb",
+    })
+  })
+
+  it.each([controls[0], ...panelControls])(
+    "a value that is no color takes the setting, from %s",
+    (_, edit) => {
+      show("color", "nope")
+      edit()
+      expect(written()).toMatchObject({ colorSpace: "oklch" })
+    },
+  )
+})
+
 describe("the alpha an edit keeps (#244)", () => {
   const half = { ...black, alpha: 0.503 }
   const ink = ($value: unknown) => ({ ink: { $type: "color", $value } })

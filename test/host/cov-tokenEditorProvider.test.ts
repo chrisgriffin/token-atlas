@@ -188,6 +188,15 @@ describe("opening", () => {
     })
   })
 
+  it("posts srgb for a defaultColorSpace the format does not have (#263)", async () => {
+    stub.settings.global = { defaultColorSpace: "p3" }
+    const { send, posted } = await openEditor()
+    await send({ type: "ready" })
+    expect(posted.find(m => m.type === "init")).toMatchObject({
+      settings: { defaultColorSpace: "srgb" },
+    })
+  })
+
   it("re-sends the model when a tokenAtlas setting changes, and not for another", async () => {
     const { posted } = await openEditor()
     stub.emit("onDidChangeConfiguration", {

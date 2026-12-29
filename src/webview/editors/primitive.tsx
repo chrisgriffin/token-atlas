@@ -16,26 +16,23 @@ import {
   type Duration,
 } from "./fields"
 import { obj, WEIGHT_VALUES, weightCss, weightKeyword } from "../lib/css"
+import { starterColor } from "../lib/defaults"
 import {
   COLOR_SPACES,
   CHANNEL_LABELS,
   buildFromColor,
   buildFromComponents,
+  colorOf,
   fromHexBox,
-  isDtcgColor,
   toColor,
   hexText,
   type DtcgColor,
 } from "./color"
 
 export function ColorEditor({ value, onChange, resolved }: EditorProps) {
-  const written: DtcgColor = isDtcgColor(value)
-    ? value
-    : toColor(value)
-      ? buildFromColor(toColor(value)!, "srgb")
-      : { colorSpace: "srgb", components: [0, 0, 0] }
+  const written: DtcgColor = colorOf(value) ?? starterColor("#000000")
 
-  const hex = hexText(written)
+  const hex = hexText(value) // not `written`, whose components are rounded
   // A reference counts as the number it resolves to. Any other alpha that is
   // no number shows as an empty box, and an edit drops it.
   const stored = isRef(written.alpha) ? obj(resolved).alpha : written.alpha

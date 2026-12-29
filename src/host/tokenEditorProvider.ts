@@ -44,7 +44,7 @@ import type {
   TypeChange,
   WebviewToHost,
 } from "../shared/protocol"
-import type { ContrastTarget } from "../core/color"
+import { COLOR_SPACES, type ContrastTarget } from "../core/color"
 import { openInVisualEditor } from "./defaultEditor"
 import {
   deprecateAll,
@@ -877,9 +877,11 @@ const typeSteps = ({ path, tokenType, starterValue }: TypeChange) => [
  *  `contributes.configuration` in package.json. */
 function editorSettings(uri: vscode.Uri): EditorSettings {
   const cfg = vscode.workspace.getConfiguration("tokenAtlas", uri)
+  const space = cfg.get<string>("defaultColorSpace") ?? "srgb"
   return {
     rootFontSize: cfg.get<number>("rootFontSize") ?? 16,
-    defaultColorSpace: cfg.get<string>("defaultColorSpace") ?? "srgb",
+    // `get()` hands back a hand-typed "p3" unchecked.
+    defaultColorSpace: COLOR_SPACES.find(s => s === space) ?? "srgb",
     defaultDimensionUnit: cfg.get<"px" | "rem">("defaultDimensionUnit") ?? "px",
     contrastTarget: cfg.get<ContrastTarget>("contrastTarget") ?? "AA",
     modeView: cfg.get<ModeView>("modeView") ?? "sideBySide",
