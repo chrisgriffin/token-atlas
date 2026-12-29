@@ -829,6 +829,51 @@ describe("an alpha that is no number, in the panel (#252)", () => {
   })
 })
 
+describe("the hex of a color whose alpha is no number, in the panel (#260)", () => {
+  const red = { colorSpace: "srgb", components: [1, 0, 0], hex: "#ff0000" }
+  const zero = { value: 0, unit: "px" }
+  const lengths = { offsetX: zero, offsetY: zero, blur: zero, spread: zero }
+  const hexBox = () =>
+    document.querySelector<HTMLInputElement>("aside.panel input.mono")!
+  const swatch = () => screen.getByLabelText<HTMLInputElement>("Pick color")
+
+  describe.each<[string, (color: unknown) => unknown]>([
+    ["color", color => color],
+    ["border", color => ({ color, width: zero, style: "solid" })],
+    ["shadow", color => ({ color, ...lengths })],
+    ["gradient", color => [{ color, position: 0 }]],
+  ])("in a %s", ($type, holding) => {
+    const open = (alpha: unknown) => {
+      render(<App />)
+      const ink = { $type, $value: holding({ ...red, alpha }) }
+      const half = { $type: "number", $value: 0.5 }
+      init({ ink, half }, { selected: ["ink"] })
+    }
+    const written = () => posts("setValue").at(-1)?.value
+
+    it.each(["50%", null, "{gone}"])("is the color's, for %j", alpha => {
+      open(alpha)
+      expect(hexBox().value).toBe("#ff0000")
+      expect(swatch().value).toBe("#ff0000")
+    })
+
+    it("has the alpha a reference resolves to", () => {
+      open("{half}")
+      expect(hexBox().value).toBe("#ff000080")
+      expect(swatch().value).toBe("#ff0000")
+    })
+
+    it.each([
+      ["drops an alpha that is no number", "50%", {}],
+      ["writes the number a reference has", "{half}", { alpha: 0.5 }],
+    ])("takes black, and %s", (_, alpha, kept) => {
+      open(alpha)
+      type(hexBox(), "#000000")
+      expect(written()).toEqual(holding({ ...black, ...kept }))
+    })
+  })
+})
+
 describe("App group panel", () => {
   it("posts each of the group panel's edits for the group", () => {
     render(<App />)

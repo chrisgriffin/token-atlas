@@ -11,6 +11,8 @@ import {
   toHex,
   type DtcgColor,
 } from "../../core/color"
+import { obj } from "../lib/css"
+import { isRef } from "./fields"
 
 export {
   COLOR_SPACES,
@@ -24,6 +26,14 @@ export {
 
 /** What a hex box shows for a color value, black when no hex can. */
 export const hexText = (value: unknown): string => toHex(value) ?? "#000000"
+
+/** `value` with an alpha the panel can show: a reference counts as the number it
+ *  has in `resolved`, and any other alpha that is no number is dropped. */
+export function withReadAlpha<T>(value: T, resolved: unknown): T {
+  if (!isDtcgColor(value)) return value
+  const alpha = isRef(value.alpha) ? obj(resolved).alpha : value.alpha
+  return { ...value, alpha: typeof alpha === "number" ? alpha : undefined }
+}
 
 /** What an edit keeps of `value`: a color's own space and alpha, or for color
  *  text, such as a legacy hex, its alpha in `textSpace`. */
