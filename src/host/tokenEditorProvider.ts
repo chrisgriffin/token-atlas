@@ -311,11 +311,10 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
         .catch(err => {
           // A refused name, or a change that failed, leaves things as they were:
           // say why, and keep the editor on what holds.
-          if (err instanceof RefusedEditError) {
-            void vscode.window.showErrorMessage(err.message)
-            return pushModel("update")
-          }
-          post({ type: "error", message: String(err) })
+          void vscode.window.showErrorMessage(
+            err instanceof RefusedEditError ? err.message : String(err),
+          )
+          return pushModel("update")
         }))
     webviewPanel.webview.onDidReceiveMessage(receive)
     const queues = TokenEditorProvider.receivers.get(key) ?? []
@@ -492,7 +491,7 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
           )
           break
         case "deprecateNodes":
-          await orRefused(() => deprecateAll(document, msg.paths))
+          await deprecateAll(document, msg.paths)
           break
         case "deleteNodes": {
           if (!(await mayDeleteAll(document, msg.paths))) break
@@ -513,9 +512,7 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
         case "renameNode":
           // Key + every reference to it, in this file and across the workspace,
           // keeping the old name as an alias when the workflow is on.
-          if (
-            await orRefused(() => applyRename(document, msg.path, msg.newName))
-          )
+          if (await applyRename(document, msg.path, msg.newName))
             post({ type: "renamed", path: msg.path, newName: msg.newName })
           // The panel closed as it asked, and waits to hear.
           else await pushModel("update")
@@ -549,13 +546,11 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
           await findResolverFiles()
           const found = await modesFor(document)
           if (!found) break
-          await orRefused(() =>
-            vscode.commands.executeCommand("tokenAtlas.chooseActiveSet", {
-              resolver: found.resolver,
-              input: { [found.modes.modifier]: msg.context },
-              keepOthers: true,
-            }),
-          )
+          await vscode.commands.executeCommand("tokenAtlas.chooseActiveSet", {
+            resolver: found.resolver,
+            input: { [found.modes.modifier]: msg.context },
+            keepOthers: true,
+          })
           break
         }
         case "setModeValue":
@@ -568,14 +563,12 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
           // Where a value already decides it: a workspace value beats a user
           // one. Window-scoped, so no folder can hold its own.
           const config = vscode.workspace.getConfiguration("tokenAtlas")
-          await orRefused(() =>
-            config.update(
-              "modeView",
-              msg.view,
-              config.inspect("modeView")?.workspaceValue !== undefined
-                ? vscode.ConfigurationTarget.Workspace
-                : vscode.ConfigurationTarget.Global,
-            ),
+          await config.update(
+            "modeView",
+            msg.view,
+            config.inspect("modeView")?.workspaceValue !== undefined
+              ? vscode.ConfigurationTarget.Workspace
+              : vscode.ConfigurationTarget.Global,
           )
           break
         }
@@ -595,8 +588,7 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
           // opens there in the Token Editor on it, through the Tokens panel's
           // reveal helper (which also folds a clean text tab on that file into
           // it); a use in code opens as text at the use. Caught here, not by
-          // the queue: its catch replaces this editor's table with an error,
-          // and a file that moved or will not open says nothing about this one.
+          // the queue, to name the file that moved or will not open.
           const { reference } = msg
           const target = vscode.Uri.parse(reference.uri)
           try {
@@ -694,7 +686,7 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
         edit.content,
       )
     }
-    return orRefused(() => vscode.workspace.applyEdit(workspaceEdit))
+    return vscode.workspace.applyEdit(workspaceEdit)
   }
 
   private getHtml(webview: vscode.Webview): string {
@@ -723,18 +715,6 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
   <script nonce="${nonce}" src="${scriptUri}"></script>
 </body>
 </html>`
-  }
-}
-
-/** Runs an edit, or a change to a setting. One that fails left things as they
- *  were, as a refused edit did, so the queue says why and keeps the editor. */
-async function orRefused<T>(change: () => Thenable<T>): Promise<T> {
-  try {
-    return await change()
-  } catch (err) {
-    throw err instanceof RefusedEditError
-      ? err
-      : new RefusedEditError(String(err))
   }
 }
 
