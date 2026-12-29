@@ -8,7 +8,12 @@ import {
   type KeyboardEvent,
   type MouseEvent,
 } from "react"
-import type { GroupNode, TokenNode, ValidationIssue } from "../../core/types"
+import type {
+  GroupNode,
+  TokenNode,
+  TokenType,
+  ValidationIssue,
+} from "../../core/types"
 import type { ColumnWidths, Modes } from "../../shared/protocol"
 import { summarize } from "../lib/css"
 import { Glyph } from "./Glyph"
@@ -99,8 +104,9 @@ interface TableProps {
   selectedKey: string | null
   /** Validation issues keyed by dotted path. */
   issues: Map<string, ValidationIssue[]>
-  /** A row's token with the edits still on their way to the file. */
-  latest?: (token: TokenNode) => TokenNode
+  /** A row's token with the edits still on their way to the file; in another
+   *  mode's column, with that mode's, or the token's own where it `follows`. */
+  latest?: (token: TokenNode, mode?: string, follows?: boolean) => TokenNode
   onSelect: (path: string[]) => void
   onOpen: (path: string[]) => void
   edits: TableEdits
@@ -128,6 +134,9 @@ interface Cell {
   token: TokenNode
   /** The token an edit here builds on, with the edits still on their way. */
   latest: TokenNode
+  /** An edit of this cell's own is on its way, which typing back what it
+   *  shows undoes; one to Value a following cell builds on is not. */
+  stale: boolean
   setValue?: (value: unknown) => void
   /** The mode this token writes no value for, so the cell shows its `$value`. */
   fallbackIn?: string
@@ -695,6 +704,7 @@ export function Table({
                     key={key}
                     rowIndex={index + Number(heading) + part.row}
                     token={node}
+                    latest={latest(node)}
                     active={selectedKey === key}
                     focused={focusKey === key}
                     picked={picked.keys.has(key)}
@@ -715,6 +725,7 @@ export function Table({
                               return {
                                 token: node,
                                 latest: latest(node),
+                                stale: latest(node).value !== node.value,
                                 setValue: v => edits.setValue(node.path, v),
                                 aliases,
                               }
@@ -723,9 +734,9 @@ export function Table({
                             return {
                               token,
                               // One that follows Value builds on Value's.
-                              latest: cell?.fallback
-                                ? latest(node)
-                                : { ...token, type: latest(node).type },
+                              latest: latest(token, c, !!cell?.fallback),
+                              stale:
+                                latest(token, c, false).value !== token.value,
                               setValue:
                                 modes.inline || cell?.file
                                   ? v => modes.setValue(c, node.path, v)
@@ -738,6 +749,7 @@ export function Table({
                             {
                               token: node,
                               latest: latest(node),
+                              stale: latest(node).value !== node.value,
                               setValue: v => edits.setValue(node.path, v),
                               aliases,
                             },
@@ -799,6 +811,7 @@ function IssueMark({
 
 function TokenRow({
   token,
+  latest,
   rowIndex,
   active,
   focused,
@@ -816,6 +829,8 @@ function TokenRow({
   extraClass,
 }: {
   token: TokenNode
+  /** `token` with the edits still on their way to the file. */
+  latest: TokenNode
   /** Its place in the whole table, for a screen reader. */
   rowIndex: number
   active: boolean
@@ -931,6 +946,7 @@ function TokenRow({
             className="dim"
             tabbable={active}
             text={token.description ?? ""}
+            stale={latest.description !== token.description}
             placeholder="Description"
             commit={t => {
               edits.setDescription(token.path, t.trim())
@@ -995,6 +1011,7 @@ function rowContext(token: TokenNode): string {
 function ValueCell({
   token,
   latest,
+  stale,
   setValue,
   fallbackIn,
   aliases,
@@ -1014,6 +1031,8 @@ function ValueCell({
   // a reference, which has no color space or alpha of its own.
   const newest = latest.valueFromRef ? resolved : latest.value
   const base = isRef(newest) ? value : newest
+  // Taken off with none in its place, a type leaves the cell as it was.
+  const newType = latest.type === token.type ? undefined : latest.type
   const text = token.isAlias
     ? `{${token.reference}}`
     : summarize(value, token.type)
@@ -1028,7 +1047,8 @@ function ValueCell({
         value={value}
         type={token.type}
         base={base}
-        onPick={setValue && token.type === "color" ? setValue : undefined}
+        // A color would not fit a new type.
+        onPick={token.type === "color" && !newType ? setValue : undefined}
         tabbable={tabbable}
       />
       {text}
@@ -1052,7 +1072,14 @@ function ValueCell({
           placeholder="—"
           tabbable={tabbable}
           title={title ?? "Click to edit"}
+          stale={stale}
           commit={t => {
+            // Typed back to what it shows, it is the file's value again, whole;
+            // with nothing shown or a new type on its way, it writes nothing.
+            if (t.trim() === text.trim()) {
+              if (text && !newType) setValue(token.value)
+              return true
+            }
             // With its own type just taken off and no other, it reads as
             // before; one a group gave goes with the group's.
             const was = token.typeIsInherited ? undefined : token.type
@@ -1086,6 +1113,7 @@ function ValueCell({
       {setValue && (
         <AliasSelect
           token={token}
+          newType={newType}
           aliases={aliases}
           tabbable={tabbable}
           onPick={ref => setValue(`{${ref}}`)}
@@ -1100,11 +1128,14 @@ function ValueCell({
  *  show a swatch and the monospace path, with a search box. */
 function AliasSelect({
   token,
+  newType,
   aliases,
   tabbable,
   onPick,
 }: {
   token: TokenNode
+  /** One still on its way to the file. */
+  newType: TokenType | undefined
   aliases: Aliases
   /** In the Tab order: true for the selected row only. */
   tabbable: boolean
@@ -1116,7 +1147,7 @@ function AliasSelect({
     left: 0,
   })
   const wrap = useRef<HTMLSpanElement>(null)
-  const type = token.resolvedType ?? token.type
+  const type = newType ?? token.resolvedType ?? token.type
   const self = token.path.join(".")
   const fits = useCallback(
     (t: TokenNode) => {
@@ -1205,7 +1236,7 @@ function AliasSelect({
             autoFocus
             tokens={options}
             currentPath={token.path}
-            currentType={token.type}
+            currentType={newType ?? token.type}
             selectedRef={token.reference}
             onPick={ref => {
               onPick(ref)
