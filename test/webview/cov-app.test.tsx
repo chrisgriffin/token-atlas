@@ -742,6 +742,26 @@ describe("the space an edit keeps, with new colors set to oklch (#263)", () => {
     ).toBe("#104050")
   })
 
+  // Rebuilt from its rounded components, each edit would write #0f4050.
+  it.each<[string, () => void]>([
+    ["the alpha box", () => type(screen.getAllByRole("spinbutton")[3], "0.5")],
+    [
+      "the space",
+      () =>
+        fireEvent.change(screen.getByDisplayValue("xyz-d65"), {
+          target: { value: "srgb" },
+        }),
+    ],
+    [
+      "a channel box",
+      () => type(screen.getAllByRole("spinbutton")[2], "0.082463"),
+    ],
+  ])("over text keeps its exact color, from %s", (_, edit) => {
+    show("color", "color(xyz-d65 0.034948 0.043559 0.082463)")
+    edit()
+    expect(written()).toMatchObject({ hex: "#104050" })
+  })
+
   it("over text in another mode's cell", () => {
     render(<App />)
     init(
