@@ -8,6 +8,7 @@
  * external edits (raw JSON, git checkout, etc.).
  */
 import * as path from "node:path"
+import { applyEdits } from "jsonc-parser"
 import * as vscode from "vscode"
 import {
   combineEdits,
@@ -34,6 +35,7 @@ import {
   type GroupNode,
   type Lookup,
   type TokenNode,
+  type TokenType,
 } from "../core"
 import type {
   ColumnWidths,
@@ -365,11 +367,7 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
       const found = await modesFor(document)
       if (!found) {
         // The columns pushModel shows: inherited tokens' modes included.
-        const tokens = resolveAliases(
-          parseTokens(document.getText()),
-          await externalIndexFor(document.uri),
-          localScopeFor(document.uri),
-        )
+        const tokens = await resolvedTokens(document)
         return (
           modeNames(tokens.values()).includes(context) &&
           (await this.materialize(document, path)) &&
@@ -385,9 +383,17 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
       const target = await vscode.workspace.openTextDocument(
         vscode.Uri.joinPath(dir, file),
       )
+      const token = (await resolvedTokens(document)).get(path.join("."))
+      const external = await externalIndexFor(target.uri)
       return this.applyEdits(
         target,
-        computeSetEdits(target.getText(), path, "$value", value),
+        modeValueEdits(
+          target.getText(),
+          external,
+          path,
+          value,
+          token?.resolvedType,
+        ),
       )
     }
 
@@ -863,6 +869,41 @@ function makeNonce(): string {
 function inFile<T extends { path: string[] }>(text: string, targets: T[]): T[] {
   const tokens = indexTokens(parseTokens(text))
   return targets.filter(({ path }) => tokens.has(path.join(".")))
+}
+
+/** `document`'s tokens, inherited ones included, resolved in the workspace. */
+const resolvedTokens = async (document: vscode.TextDocument) =>
+  resolveAliases(
+    parseTokens(document.getText()),
+    await externalIndexFor(document.uri),
+    localScopeFor(document.uri),
+  )
+
+/** The edits that write a token's value in a mode's file, `text`. The first
+ *  one there, or one in place of a reference, would have only the type the
+ *  file gives it, so it brings `type`: the token's in the file being edited. */
+function modeValueEdits(
+  text: string,
+  external: Map<string, TokenNode>,
+  path: string[],
+  value: unknown,
+  type: TokenType | undefined,
+): Edit[] {
+  const key = path.join(".")
+  const edits = computeSetEdits(text, path, "$value", value)
+  const was = indexTokens(parseTokens(text)).get(key)
+  if (!type || (was && !was.isAlias)) return edits
+  const token = resolveAliases(
+    parseTokens(applyEdits(text, edits)),
+    external,
+  ).get(key)
+  // Not there in a file that does not parse, which may well give it a type.
+  if (!token || token.isAlias || token.type === type) return edits
+  if (token.type && !token.typeIsInherited) return edits
+  return combineEdits(
+    text,
+    typeSteps({ path, tokenType: type, starterValue: value }),
+  )
 }
 
 /** A type change as edits to make in turn: `$type`, then a starting value. */
