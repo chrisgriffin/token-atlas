@@ -15,6 +15,7 @@ import {
   activeSet,
   activeSetOrdered,
   invalidateWorkspaceIndex,
+  registerIndexInvalidation,
 } from "../../src/host/workspaceIndex"
 
 const A = "/ws/brand-a.tokens.json"
@@ -461,6 +462,147 @@ describe("a choice made before another change landed (#247)", () => {
     expect(input()).toEqual({ theme: "dark" })
     await choose({ resolver: uri(other), input: { size: "lg" } })
     expect(input()).toEqual({ size: "lg" })
+  })
+})
+
+describe("a choice made as a file is renamed (#253)", () => {
+  const NEW = "/ws/new.tokens.json"
+  const R = "/ws/app.resolver.json"
+  const NEW_R = "/ws/new.resolver.json"
+  const theme = { contexts: ["light", "dark"], default: "light" }
+
+  beforeEach(() => {
+    stub.disk.set(A, ink("#000000"))
+    stub.disk.set(B, ink("#ffffff"))
+    registerIndexInvalidation({ subscriptions } as never)
+  })
+
+  /** Renames a file or folder as VS Code does, which tells of it before the
+   *  file watcher tells of the files gone and new. */
+  const move = (from: string, to: string) => {
+    for (const [path, text] of [...stub.disk])
+      if (path === from || path.startsWith(`${from}/`)) {
+        stub.disk.delete(path)
+        stub.disk.set(to + path.slice(from.length), text)
+      }
+    renamed(from, to)
+  }
+  /** Makes `change` while the next command scans the workspace. */
+  const duringScan = (change: () => void) => {
+    const findFiles = stub.workspace.findFiles.bind(stub.workspace)
+    vi.spyOn(stub.workspace, "findFiles").mockImplementationOnce(
+      async (...args) => {
+        await new Promise(r => setImmediate(r))
+        change()
+        return findFiles(...args)
+      },
+    )
+    invalidateWorkspaceIndex()
+  }
+
+  it("offers and stores the new name before the watcher reports it", async () => {
+    await register()
+    move(B, NEW)
+    const asked = answerPicks(items => [items[1]])
+    await choose()
+    expect(asked[0].items.map(i => i.uri)).toEqual([uri(A), uri(NEW)])
+    expect(activeSet()).toEqual([uri(NEW)])
+    expect(state.get("tokenAtlas.activeSet")).toEqual([uri(NEW)])
+  })
+
+  it("does so for a file in a renamed folder", async () => {
+    stub.disk.set("/ws/sub/c.tokens.json", ink("#ff0000"))
+    await register()
+    move("/ws/sub", "/ws/moved")
+    const asked = answerPicks(items => [items[2]])
+    await choose()
+    expect(asked[0].items[2].uri).toBe(uri("/ws/moved/c.tokens.json"))
+    expect(activeSet()).toEqual([uri("/ws/moved/c.tokens.json")])
+  })
+
+  it("does so when the scan it finds running listed the old name", async () => {
+    await register()
+    const findFiles = stub.workspace.findFiles.bind(stub.workspace)
+    vi.spyOn(stub.workspace, "findFiles").mockImplementationOnce(
+      async (...args) => {
+        const listed = await findFiles(...args)
+        move(B, NEW)
+        return listed
+      },
+    )
+    invalidateWorkspaceIndex()
+    const asked = answerPicks(items => [items[1]])
+    await choose()
+    expect(asked[0].items.map(i => i.uri)).toEqual([uri(A), uri(NEW)])
+    expect(activeSet()).toEqual([uri(NEW)])
+  })
+
+  it("scans no more for a renamed file that holds no tokens", async () => {
+    stub.disk.set("/ws/notes.json", "{}")
+    await register()
+    const before = stub.stats.findFiles
+    move("/ws/notes.json", "/ws/todo.json")
+    await choose([uri(A)])
+    expect(stub.stats.findFiles).toBe(before)
+  })
+
+  it.each([
+    ["stored", undefined, { theme: "dark" }],
+    ["stored with the others kept", true, { theme: "dark", size: "lg" }],
+  ])(
+    "a resolver named by the call follows its rename during the scan, %s",
+    async (_, keepOthers, input) => {
+      const size = { contexts: ["sm", "lg"], default: "sm" }
+      stub.disk.set(R, resolver("App", { theme, size }))
+      await register()
+      await choose({ resolver: uri(R), input: { size: "lg" } })
+      duringScan(() => move(R, NEW_R))
+      await choose({ resolver: uri(R), input: { theme: "dark" }, keepOthers })
+      const chosen = { resolver: uri(NEW_R), input }
+      expect(activeResolution()).toEqual(chosen)
+      expect(state.get("tokenAtlas.activeResolution")).toEqual(chosen)
+    },
+  )
+
+  it("a file named by the call follows its rename during the scan", async () => {
+    await register()
+    duringScan(() => move(B, NEW))
+    await choose([uri(B)])
+    expect(activeSet()).toEqual([uri(NEW)])
+    expect(state.get("tokenAtlas.activeSet")).toEqual([uri(NEW)])
+  })
+
+  it("shows the new name, though the scan it overtook ends last", async () => {
+    stub.disk.set("/ws/brand-c.tokens.json", ink("#ff0000"))
+    const item = await register({ "tokenAtlas.activeSet": [uri(B)] })
+    const listed = await stub.workspace.findFiles("**/*.json")
+    let release = () => {}
+    vi.spyOn(stub.workspace, "findFiles").mockImplementationOnce(async () => {
+      await new Promise<void>(r => (release = r))
+      return listed
+    })
+    invalidateWorkspaceIndex()
+    await flush()
+    move(B, NEW)
+    await flush()
+    expect(item.text).toBe("$(symbol-color) new")
+    release()
+    await flush()
+    expect(item.text).toBe("$(symbol-color) new")
+  })
+
+  it("follows each rename once, though one takes another's old name", async () => {
+    stub.disk.set(R, resolver("App", { theme }))
+    stub.disk.set(NEW_R, resolver("Other", { theme }))
+    await register()
+    duringScan(() => {
+      move(R, "/ws/tmp.json")
+      move(NEW_R, R)
+      move("/ws/tmp.json", NEW_R)
+    })
+    await choose({ resolver: uri(R), input: { theme: "dark" } })
+    expect(activeResolution()?.resolver).toBe(uri(NEW_R))
+    expect(state.get("tokenAtlas.activeSetLabel")).toBe("App — theme: dark")
   })
 })
 

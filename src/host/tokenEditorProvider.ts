@@ -544,6 +544,9 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
           )
           break
         case "setMode": {
+          // A scan that a rename overtakes has the old names, and only the
+          // reads that waited for it get those, so it is waited for first.
+          await findResolverFiles()
           const found = await modesFor(document)
           if (!found) break
           await orRefused(() =>

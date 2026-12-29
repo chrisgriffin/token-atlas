@@ -830,6 +830,17 @@ export function registerIndexInvalidation(
       invalidateWorkspaceIndex()
       watch()
     }),
+    // The watchers report a rename only a moment later, and until then the
+    // index would hand out the old name of a file it holds, or is scanning.
+    vscode.workspace.onDidRenameFiles(({ files }) => {
+      const held = fileCache &&
+        resolverCache && [...fileCache, ...resolverCache]
+      const moved = (file: ScannedFile) =>
+        files.some(({ oldUri }) =>
+          `${file.uri.toString()}/`.startsWith(`${oldUri.toString()}/`),
+        )
+      if (!held || held.some(moved)) invalidateWorkspaceIndex()
+    }),
     vscode.workspace.onDidChangeTextDocument(({ document }) => {
       // A discovered file's entry follows its buffer, keystroke by keystroke;
       // any other token document (untitled, outside the globs) is not in the

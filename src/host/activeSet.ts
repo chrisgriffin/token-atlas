@@ -120,9 +120,10 @@ export function registerActiveSet(context: vscode.ExtensionContext): void {
 
   /** Each rename so far, as what it makes of an entry. */
   const renames: Array<(entry: string) => string> = []
-  /** `entry`, as named after the first `known` renames, by its name now. */
-  const nameNow = (entry: string, known: number) =>
-    renames.slice(known).reduce((name, move) => move(name), entry)
+  /** `entry`, as named after the first `known` renames, by its name now, or
+   *  after the first `upTo`. */
+  const nameNow = (entry: string, known: number, upTo?: number) =>
+    renames.slice(known, upTo).reduce((name, move) => move(name), entry)
   /** How many of them the active set has followed. */
   let followed = 0
 
@@ -188,9 +189,10 @@ export function registerActiveSet(context: vscode.ExtensionContext): void {
 
   /** Show the set only where there is a choice to make. */
   const refresh = async () => {
+    const resolvers = resolversIn(await findResolverFiles())
+    // Read last: a scan that a rename overtook has the old names, once.
     const files = await findTokenFiles()
     const themes = themesIn(files)
-    const resolvers = resolversIn(await findResolverFiles())
     if (files.length < 2 && themes.length === 0 && resolvers.length === 0) {
       statusBar.hide()
       return
@@ -233,31 +235,31 @@ export function registerActiveSet(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand(
       "tokenAtlas.chooseActiveSet",
       async (uris?: string[] | (ResolutionArg & { keepOthers?: boolean })) => {
+        const asked = renames.length
         const { known, files, found } = await scan()
         const resolvers = resolversIn(found)
         if (uris && !Array.isArray(uris)) {
           // Written by hand in a task or keybinding, so checked: a bad one
           // stores nothing rather than a partial set (§6.1).
-          if (!found.some(r => r.uri.toString() === uris.resolver))
-            throw new Error(`No resolver document at ${uris.resolver}.`)
-          const doc = resolvers.find(r => r.uri.toString() === uris.resolver)
+          // Named when it was called, so it follows a rename since.
+          const named = nameNow(uris.resolver, asked, known)
+          if (!found.some(r => r.uri.toString() === named))
+            throw new Error(`No resolver document at ${named}.`)
+          const doc = resolvers.find(r => r.uri.toString() === named)
           if (!doc)
-            throw new Error(
-              `${uris.resolver} is not a readable resolver document.`,
-            )
+            throw new Error(`${named} is not a readable resolver document.`)
           await store(known, () => {
             const active = activeResolution()
             const input =
               uris.keepOthers &&
               active &&
-              nameNow(active.resolver, followed) ===
-                nameNow(uris.resolver, known)
+              nameNow(active.resolver, followed) === nameNow(named, known)
                 ? { ...active.input, ...uris.input }
                 : (uris.input ?? {})
             const issues = inputIssues(doc.resolver, input)
             if (issues.length)
               throw new Error(
-                `Not a resolution of ${uris.resolver}: ${issues.join(" ")}`,
+                `Not a resolution of ${named}: ${issues.join(" ")}`,
               )
             return resolutionOf(doc, input)
           })
@@ -268,7 +270,7 @@ export function registerActiveSet(context: vscode.ExtensionContext): void {
           // scoped choice however many there are.
           const everything =
             uris.every(u => !u.includes("#")) && uris.length === files.length
-          await store(known, () => ({ entries: everything ? [] : uris }))
+          await store(asked, () => ({ entries: everything ? [] : uris }))
           return
         }
         if (files.length === 0) {
