@@ -699,6 +699,109 @@ describe("edit intents", () => {
   })
 })
 
+describe("the type of a value typed over a reference (#277)", () => {
+  const blue = { colorSpace: "srgb", components: [0, 0, 1], hex: "#0000ff" }
+  const ink = { $type: "color", $value: blue }
+  const FILE = "/ws/one.tokens.json"
+
+  /** What the file has at `key`, and the problems it has, after `value` is
+   *  typed there. */
+  async function write(tokens: unknown, key: string, value: unknown) {
+    const { doc, send } = await openEditor(
+      FILE,
+      JSON.stringify(tokens, null, 2),
+    )
+    await send({ type: "setValue", path: key.split("."), value })
+    const model = parseTokens(doc.getText())
+    resolveAliases(model)
+    const at = key.split(".").reduce((o, name) => o[name], json(doc))
+    return { at, issues: validate(model).issues, doc }
+  }
+
+  it.each([
+    ["with no group's", { ink, bg: { $value: "{ink}" } }, "bg"],
+    [
+      "in a group that has another",
+      { ink, g: { $type: "dimension", bg: { $value: "{ink}" } } },
+      "g.bg",
+    ],
+    [
+      "through a second reference",
+      { ink, mid: { $value: "{ink}" }, bg: { $value: "{mid}" } },
+      "bg",
+    ],
+  ])("is written with it: %s", async (_, tokens, key) => {
+    const { at, issues } = await write(tokens, key, blue)
+    expect(at).toEqual({ $type: "color", $value: blue })
+    expect(issues).toEqual([])
+  })
+
+  it("is written over a reference to another file", async () => {
+    const { at } = await write({ bg: { $value: "{color.ink}" } }, "bg", "#fff")
+    expect(at).toEqual({ $type: "color", $value: "#fff" })
+  })
+
+  it("is written over a $ref", async () => {
+    const { at, issues } = await write({ ink, bg: { $ref: "#/ink" } }, "bg", {
+      ...blue,
+    })
+    expect(at).toMatchObject({ $type: "color", $value: blue })
+    expect(issues).toEqual([])
+  })
+
+  it("is written over a reference a group has through $extends", async () => {
+    const base = { bg: { $value: "{ink}" } }
+    const tokens = { ink, base, copy: { $extends: "{base}" } }
+    const { at, issues } = await write(tokens, "copy.bg", blue)
+    expect(at).toEqual({ $type: "color", $value: blue })
+    expect(issues).toEqual([])
+  })
+
+  it("is one edit with the value, each on its own line", async () => {
+    const applyEdit = vi.spyOn(stub.workspace, "applyEdit")
+    const { doc } = await write({ ink, bg: { $value: "{ink}" } }, "bg", "#fff")
+    expect(applyEdit).toHaveBeenCalledTimes(1)
+    expect(doc.getText()).toContain(`  "bg": {
+    "$value": "#fff",
+    "$type": "color"
+  }`)
+  })
+
+  it.each([
+    [
+      "the file's group gives it",
+      { ink, g: { $type: "color", bg: { $value: "{ink}" } } },
+      "g.bg",
+      blue,
+      { $value: blue },
+    ],
+    [
+      "the token has its own",
+      { ink, bg: { $type: "color", $value: "{ink}" } },
+      "bg",
+      blue,
+      { $type: "color", $value: blue },
+    ],
+    [
+      "the value is a reference",
+      { ink, bg: { $value: "{ink}" } },
+      "bg",
+      "{color.paper}",
+      { $value: "{color.paper}" },
+    ],
+    ["the token had a value", { bg: { $value: 1 } }, "bg", 2, { $value: 2 }],
+    [
+      "the reference leads nowhere",
+      { bg: { $value: "{gone}" } },
+      "bg",
+      2,
+      { $value: 2 },
+    ],
+  ])("is left as it was when %s", async (_, tokens, key, value, now) => {
+    expect((await write(tokens, key, value)).at).toEqual(now)
+  })
+})
+
 describe("text and references", () => {
   it("openAsText prefers text for the file, opens it as text, and closes the editor", async () => {
     const opened: unknown[][] = []

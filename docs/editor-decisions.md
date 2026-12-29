@@ -38,6 +38,7 @@ How it is built:
 - **A color you can edit has a color picker**, wherever it appears: a table cell, the detail panel, or a color inside a shadow, border or gradient.
 - **The alias picker shows a swatch and the token's path in monospace.** A token that is not a color gets its type's icon.
 - **No Value and Alias tabs.** The detail panel has one Value section, which shows whichever the token holds.
+- **A value in place of a reference keeps the token's type**, written with it when the file does not give it.
 - **A color typed without alpha keeps the alpha it had**, in the panel's hex boxes and in a table cell, and so does one picked with a swatch. Eight digits set it, `ff` for opaque, and so does alpha in `rgb()` or other color text. A short hex sets it only in a cell, which writes once the edit is done: in the panel `#ff00` is also a pause on the way to `#ff0000`.
 - **An edit over color text is written in the text's own space**, from every control: sRGB for a hex, HSL for `hsl()`, and sRGB for a space the format does not have. `tokenAtlas.defaultColorSpace` is only for a color with nothing to keep: a new one, or one in place of a value that is no color.
 - **An alpha that is not a number shows as an empty box in the panel**, and any edit to the color there drops or replaces it. A reference shows the number it resolves to, and an edit writes that number. The hex box and swatch there go by the same alpha.
