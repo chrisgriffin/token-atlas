@@ -76,6 +76,35 @@ describe("ColorEditor with a value that is not a colour", () => {
     })
     expect(onChange).not.toHaveBeenCalled()
   })
+
+  it.each([
+    ["srgb", "R", [1, 0]],
+    ["hsl", "H", [120, 50]],
+    ["oklch", "L", [0.5, 0.1, 120, 0]],
+  ])(
+    "writes no channel of a color without three channels, and repairs it from the hex box (#276): %s",
+    (colorSpace, label, components) => {
+      const onChange = vi.fn()
+      render(
+        <ColorEditor value={{ colorSpace, components }} onChange={onChange} />,
+      )
+      type(numberIn(label), "0.7")
+      expect(onChange).not.toHaveBeenCalled()
+      expect((numberIn(label) as HTMLInputElement).value).toBe(
+        String(components[0]),
+      )
+      type(
+        screen
+          .getAllByDisplayValue("#000000")
+          .find(el => el.classList.contains("mono"))!,
+        "#ff0000",
+      )
+      expect(onChange).toHaveBeenCalledTimes(1)
+      const [written] = onChange.mock.lastCall!
+      expect(written).toMatchObject({ colorSpace, hex: "#ff0000" })
+      expect(written.components).toHaveLength(3)
+    },
+  )
 })
 
 describe("FontFamilyEditor", () => {
