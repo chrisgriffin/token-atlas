@@ -265,6 +265,7 @@ export function NumberInput({
   max,
   width,
 }: {
+  /** NaN shows as an empty box. */
   value: number
   /** False says `value` will not change to answer it. */
   onCommit: (v: number) => boolean | void
@@ -275,17 +276,18 @@ export function NumberInput({
 }) {
   const latest = useRef(value)
   latest.current = value
+  const text = Number.isNaN(value) ? "" : String(value)
   // "", "-" and "1e" are on the way to a number, not a number: skip them
   // while typing, and put the real value back if the field is left that way.
   const parse = (d: string) => (d.trim() === "" ? NaN : Number(d))
-  const live = useLiveDraft(String(value), d => {
+  const live = useLiveDraft(text, d => {
     const n = parse(d)
     if (Number.isNaN(n) || n === latest.current) return false
     return onCommit(n)
   })
   const done = () => {
     live.done()
-    if (Number.isNaN(parse(live.draft))) live.setDraft(String(latest.current))
+    if (Number.isNaN(parse(live.draft))) live.setDraft(text)
   }
   return (
     <input

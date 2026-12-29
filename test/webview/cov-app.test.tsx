@@ -756,6 +756,79 @@ describe("the alpha an edit keeps (#244)", () => {
   )
 })
 
+describe("an alpha that is no number, in the panel (#252)", () => {
+  const red = { colorSpace: "srgb", components: [1, 0, 0], hex: "#ff0000" }
+  const number = (nth: number) =>
+    screen.getAllByRole<HTMLInputElement>("spinbutton")[nth]
+  const written = () => posts("setValue").at(-1)?.value
+  const choose = (space: string) =>
+    fireEvent.change(screen.getByDisplayValue("srgb"), {
+      target: { value: space },
+    })
+
+  it.each([
+    ["the color space", () => choose("hsl"), { colorSpace: "hsl", alpha: 0.5 }],
+    ["a channel", () => type(number(1), "1"), { alpha: 0.5, hex: "#ffff00" }],
+    ["the alpha itself", () => type(number(3), "0.25"), { alpha: 0.25 }],
+  ])("a reference counts as the number it has, editing %s", (_, edit, has) => {
+    render(<App />)
+    const alpha = "{half}"
+    init(
+      {
+        ink: { $type: "color", $value: { ...red, alpha } },
+        half: { $type: "number", $value: 0.5 },
+      },
+      { selected: ["ink"] },
+    )
+    expect(number(3).value).toBe("0.5")
+    edit()
+    expect(written()).toMatchObject(has)
+  })
+
+  describe.each(["50%", null, "{half}"])("%j", alpha => {
+    beforeEach(() => {
+      render(<App />)
+      const $value = { ...red, alpha }
+      init({ ink: { $type: "color", $value } }, { selected: ["ink"] })
+    })
+
+    it("shows as an empty box, which left empty writes nothing", () => {
+      expect(number(3).value).toBe("")
+      type(number(3), "")
+      expect(written()).toBeUndefined()
+      expect(number(3).value).toBe("")
+    })
+
+    it.each([
+      ["0.5", { alpha: 0.5 }],
+      ["0", { alpha: 0 }],
+      ["1", {}],
+    ])("takes %s typed in the Alpha box", (typed, kept) => {
+      type(number(3), typed)
+      expect(written()).toEqual({ ...red, ...kept })
+      expect(number(3).value).toBe(typed)
+    })
+
+    it("goes with a number typed in a channel box", () => {
+      type(number(1), "1")
+      expect(written()).toEqual({
+        colorSpace: "srgb",
+        components: [1, 1, 0],
+        hex: "#ffff00",
+      })
+    })
+
+    it("goes with a new color space", () => {
+      choose("hsl")
+      expect(written()).toEqual({
+        colorSpace: "hsl",
+        components: [0, 100, 50],
+        hex: "#ff0000",
+      })
+    })
+  })
+})
+
 describe("App group panel", () => {
   it("posts each of the group panel's edits for the group", () => {
     render(<App />)
