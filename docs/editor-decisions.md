@@ -38,6 +38,7 @@ How it is built:
 - **A color you can edit has a color picker**, wherever it appears: a table cell, the detail panel, or a color inside a shadow, border or gradient.
 - **The alias picker shows a swatch and the token's path in monospace.** A token that is not a color gets its type's icon.
 - **No Value and Alias tabs.** The detail panel has one Value section, which shows whichever the token holds.
+- **A value in place of a reference keeps the token's type**, written with it when the file does not give it.
 - **A color typed without alpha keeps the alpha it had**, in the panel's hex boxes and in a table cell, and so does one picked with a swatch. Eight digits set it, `ff` for opaque, and so does alpha in `rgb()` or other color text. A short hex sets it only in a cell, which writes once the edit is done: in the panel `#ff00` is also a pause on the way to `#ff0000`.
 - **An edit over color text is written in the text's own space**, from every control: sRGB for a hex, HSL for `hsl()`, and sRGB for a space the format does not have. `tokenAtlas.defaultColorSpace` is only for a color with nothing to keep: a new one, or one in place of a value that is no color.
 - **An alpha that is not a number shows as an empty box in the panel**, and any edit to the color there drops or replaces it. A reference shows the number it resolves to, and an edit writes that number. The hex box and swatch there go by the same alpha.
@@ -64,7 +65,7 @@ The header is still open to a better design. Until it gets one:
 - **The mode switch is a dropdown, never a segmented control.** There is no telling how many themes a file has.
 - **Side by side, each mode gets a column**, and a cell that holds an alias still shows the alias.
 - **Every mode's cells can be edited**, not only the open file's. An edit never changes the mode beneath it, but an edit to a lower mode changes every mode built on it too, as does an edit to a file another context or a set also lists. A mode with nowhere of its own to write is read-only.
-- **A mode built from several files writes to its last one.** Editing `darkHighContrast` adds an override there and never changes the `dark` file under it. A value there brings the token's type when that file does not give it.
+- **A mode built from several files writes to its last one.** Editing `darkHighContrast` adds an override there and never changes the `dark` file under it. A value there brings the token's type when that file does not give it: the open file's, or another mode's when the open file has none.
 - **The component tier has no modes.** A resolver gives mode columns only to a file that is the last whole file of one of its contexts. A file only a set lists gets none from it.
 - **Tokens Studio `$themes` get no mode columns.** They are sets inside one file, not a file per mode.
 - **A mode whose last file is an installed package's is read-only beside your own file.** The next install would discard an edit there, and it never goes to a file beneath instead, where the package's value would still win.

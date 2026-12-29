@@ -1,4 +1,5 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
+import type { ComponentProps } from "react"
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 
 vi.mock("../../src/webview/vscodeApi", () => ({
@@ -18,7 +19,7 @@ import { resolveAliases } from "../../src/core/resolve"
 import { DEFAULT_SETTINGS } from "../../src/webview/lib/settings"
 import type { Modes } from "../../src/shared/protocol"
 import { group, token } from "./fixtures"
-import type { TokenType } from "../../src/core/types"
+import type { GroupNode, TokenNode, TokenType } from "../../src/core/types"
 import "../../src/webview/styles"
 
 /** A mode file's value columns, one per shown mode, and the
@@ -44,6 +45,7 @@ afterEach(() => {
 })
 
 const color = "color" as TokenType
+const dimension = "dimension" as TokenType
 const root = () =>
   group(
     [],
@@ -66,11 +68,14 @@ const edits = {
   reorder: vi.fn(),
 }
 
-function renderTable(shown: string[]) {
-  const modes: TableModes = { own: "light", values, shown, setValue: vi.fn() }
+/** The table over `tree`, with these edits, modes and pending changes. */
+const renderWith = (
+  tree: GroupNode,
+  props: Pick<ComponentProps<typeof Table>, "edits" | "modes" | "latest">,
+) =>
   render(
     <Table
-      root={root()}
+      root={tree}
       aliasCandidates={[]}
       query=""
       scopePath={[]}
@@ -78,10 +83,13 @@ function renderTable(shown: string[]) {
       issues={new Map()}
       onSelect={vi.fn()}
       onOpen={vi.fn()}
-      edits={edits}
-      modes={modes}
+      {...props}
     />,
   )
+
+function renderTable(shown: string[]) {
+  const modes: TableModes = { own: "light", values, shown, setValue: vi.fn() }
+  renderWith(root(), { edits, modes })
   return modes
 }
 
@@ -133,6 +141,102 @@ describe("mode columns", () => {
       ["theme", "accent"],
       expect.anything(),
     )
+  })
+
+  const blue = {
+    colorSpace: "srgb",
+    components: [0, 0, 1],
+    hex: "#0000ff",
+  }
+  /** Types `#0000ff` in the last cell of a table whose one token is `node`. */
+  const typeBlue = (
+    node: TokenNode,
+    modes?: Partial<TableModes>,
+    latest?: (t: TokenNode) => TokenNode,
+  ) => {
+    const setValue = vi.fn()
+    renderWith(group([], [node]), {
+      edits: { ...edits, setValue },
+      latest,
+      modes: modes && {
+        own: "light",
+        shown: ["dark"],
+        values: {},
+        setValue,
+        ...modes,
+      },
+    })
+    fireEvent.focus(cells().at(-1)!.querySelector(".cell")!)
+    const input = document.querySelector("input.inline")!
+    fireEvent.change(input, { target: { value: "#0000ff" } })
+    fireEvent.keyDown(input, { key: "Enter" })
+    return setValue
+  }
+
+  it.each([
+    ["none of its own", {}],
+    ["another from its group", { type: dimension, typeIsInherited: true }],
+  ])(
+    "reads text typed over a reference by the reference's type, with %s (#277)",
+    (_, given) => {
+      const bg = token(["bg"], "{ink}", { resolvedType: color, ...given })
+      expect(typeBlue(bg)).toHaveBeenCalledWith(["bg"], blue)
+      cleanup()
+      const dark = { bg: { value: undefined, file: "dark.tokens.json" } }
+      expect(typeBlue(bg, { values: { dark } })).toHaveBeenCalledWith(
+        "dark",
+        ["bg"],
+        blue,
+      )
+    },
+  )
+
+  it("reads text typed in a mode by the type a mode gives it, when the open file has none (#278)", () => {
+    const file = "dark.tokens.json"
+    const values = {
+      light: { bg: { value: 1 } },
+      dark: { bg: { value: undefined, file } },
+      dim: { bg: { value: blue, type: color } },
+    }
+    const setValue = typeBlue(token(["bg"], 1), { values })
+    expect(setValue).toHaveBeenCalledWith("dark", ["bg"], blue)
+  })
+
+  it("reads text typed over a mode's own value with no type as before (#278)", () => {
+    const file = "dark.tokens.json"
+    const values = {
+      dark: { bg: { value: 1, file, held: true } },
+      dim: { bg: { value: blue, type: color } },
+    }
+    const setValue = typeBlue(token(["bg"], 1), { values })
+    expect(setValue).toHaveBeenCalledWith("dark", ["bg"], "#0000ff")
+  })
+
+  it("reads text typed in a mode by the type its group is getting, before another mode's (#278)", () => {
+    const file = "dark.tokens.json"
+    const values = {
+      dark: { bg: { value: undefined, file } },
+      dim: { bg: { value: blue, type: color } },
+    }
+    const latest = (t: TokenNode) => ({
+      ...t,
+      type: dimension,
+      typeIsInherited: true,
+    })
+    // Read as a dimension, as the host will write it, a color is refused.
+    expect(
+      typeBlue(token(["bg"], 1), { values }, latest),
+    ).not.toHaveBeenCalled()
+  })
+
+  it("reads text typed over a reference by its type, whatever type its group is getting (#277)", () => {
+    const bg = token(["bg"], "{ink}", { resolvedType: color })
+    const latest = (t: TokenNode) => ({
+      ...t,
+      type: dimension,
+      typeIsInherited: true,
+    })
+    expect(typeBlue(bg, undefined, latest)).toHaveBeenCalledWith(["bg"], blue)
   })
 
   it("makes a mode with no file of its own read-only", () => {
@@ -204,20 +308,7 @@ describe("mode column alias chip", () => {
       shown: ["light", "dark"],
       setValue: vi.fn(),
     }
-    render(
-      <Table
-        root={aliased()}
-        aliasCandidates={[]}
-        query=""
-        scopePath={[]}
-        selectedKey={null}
-        issues={new Map()}
-        onSelect={vi.fn()}
-        onOpen={vi.fn()}
-        edits={edits}
-        modes={modes}
-      />,
-    )
+    renderWith(aliased(), { edits, modes })
     for (const cell of cells().map(
       c => c.querySelector<HTMLElement>(".cell")!,
     )) {

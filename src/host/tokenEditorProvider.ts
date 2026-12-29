@@ -20,6 +20,7 @@ import {
   inlineModes,
   modeNames,
   scopedLookup,
+  typeInModes,
   modeOf,
   parseResolver,
   computeDeleteEdits,
@@ -348,13 +349,13 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
     /** `writeAs` for the node at `path`, or for several with none. */
     const writeField = (
       path: string[] | undefined,
-      edits: () => Edit[],
+      edits: () => Edit[] | Promise<Edit[]>,
       done: () => void,
     ) =>
       writeAs(
         async () =>
           (!path || (await this.materialize(document, path))) &&
-          (await this.applyEdits(document, edits())),
+          (await this.applyEdits(document, await edits())),
         done,
       )
 
@@ -387,12 +388,13 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
       const external = await externalIndexFor(target.uri)
       return this.applyEdits(
         target,
-        modeValueEdits(
+        valueEdits(
           target.getText(),
           external,
           path,
           value,
-          token?.resolvedType,
+          token?.resolvedType ??
+            typeInModes(found.modes.values, context, path.join(".")),
         ),
       )
     }
@@ -406,13 +408,22 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
         case "setValue":
           await writeField(
             msg.path,
-            () =>
-              computeSetEdits(
+            async () => {
+              const key = msg.path.join(".")
+              const text = document.getText()
+              // Only a reference can take the token's type with it.
+              if (!indexTokens(parseTokens(text)).get(key)?.isAlias)
+                return computeSetEdits(text, msg.path, "$value", msg.value)
+              const token = (await resolvedTokens(document)).get(key)
+              const external = await externalIndexFor(document.uri)
+              return valueEdits(
                 document.getText(),
+                external,
                 msg.path,
-                "$value",
                 msg.value,
-              ),
+                token?.resolvedType,
+              )
+            },
             () => edited++,
           )
           break
@@ -872,10 +883,11 @@ const resolvedTokens = async (document: vscode.TextDocument) =>
     localScopeFor(document.uri),
   )
 
-/** The edits that write a token's value in a mode's file, `text`. The first
- *  one there, or one in place of a reference, would have only the type the
- *  file gives it, so it brings `type`: the token's in the file being edited. */
-function modeValueEdits(
+/** The edits that write a token's value in `text`, the open file or a mode's.
+ *  The first one there, or one in place of a reference, would have only the
+ *  type the file gives it, so it brings `type`: the token's in the open file,
+ *  or in another mode when it has none there. */
+function valueEdits(
   text: string,
   external: Map<string, TokenNode>,
   path: string[],

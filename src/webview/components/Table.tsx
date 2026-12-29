@@ -30,6 +30,7 @@ import { DeprecatedPill, InheritedPill } from "./shared"
 import { AliasPicker } from "./AliasPicker"
 import { wouldCycle } from "../../core/aliases"
 import { tokenIn } from "../../core/inlineModes"
+import { typeInModes } from "../../core/modes"
 import { isReference, referenceTarget } from "../../core/parse"
 import { deprecation } from "../../core/validate"
 import {
@@ -166,8 +167,11 @@ export const modeLabel = (
 /** `node` as `context` defines it, for a cell outside this file. */
 function modeToken(
   node: TokenNode,
-  cell: Modes["values"][string][string] | undefined,
+  values: Modes["values"],
+  context: string,
 ): TokenNode {
+  const key = node.path.join(".")
+  const cell = values[context]?.[key]
   const reference = isReference(cell?.value)
     ? referenceTarget(cell.value)
     : undefined
@@ -179,6 +183,7 @@ function modeToken(
     // A `$ref` value is this token's `$value` only, not another mode's.
     valueFromRef: cell?.fallback === false ? undefined : node.valueFromRef,
     resolvedValue: cell?.resolved,
+    resolvedType: node.resolvedType ?? typeInModes(values, context, key),
   }
 }
 
@@ -730,7 +735,7 @@ export function Table({
                                 aliases,
                               }
                             const cell = modes.values[c]?.[key]
-                            const token = modeToken(node, cell)
+                            const token = modeToken(node, modes.values, c)
                             return {
                               token,
                               latest: latest(token, c),
@@ -1082,7 +1087,20 @@ function ValueCell({
             // With its own type just taken off and no other, it reads as
             // before; one a group gave goes with the group's.
             const was = token.typeIsInherited ? undefined : token.type
-            const parsed = parseInline(t, latest.type ?? was, base, text)
+            // The one a value typed over a reference keeps, or takes from
+            // another mode, comes before a group's, as the file has it. Over
+            // a value, a type on its way is the open file's once it lands,
+            // which the host takes before another mode's.
+            const own =
+              latest.typeIsInherited && token.isAlias ? undefined : newType
+            const typed =
+              own ??
+              (token.isAlias || token.resolvedType !== token.type
+                ? token.resolvedType
+                : undefined) ??
+              latest.type ??
+              was
+            const parsed = parseInline(t, typed, base, text)
             if (parsed === undefined) return false
             setValue(parsed)
             return true

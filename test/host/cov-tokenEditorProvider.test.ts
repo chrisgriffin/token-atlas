@@ -699,6 +699,109 @@ describe("edit intents", () => {
   })
 })
 
+describe("the type of a value typed over a reference (#277)", () => {
+  const blue = { colorSpace: "srgb", components: [0, 0, 1], hex: "#0000ff" }
+  const ink = { $type: "color", $value: blue }
+  const FILE = "/ws/one.tokens.json"
+
+  /** What the file has at `key`, and the problems it has, after `value` is
+   *  typed there. */
+  async function write(tokens: unknown, key: string, value: unknown) {
+    const { doc, send } = await openEditor(
+      FILE,
+      JSON.stringify(tokens, null, 2),
+    )
+    await send({ type: "setValue", path: key.split("."), value })
+    const model = parseTokens(doc.getText())
+    resolveAliases(model)
+    const at = key.split(".").reduce((o, name) => o[name], json(doc))
+    return { at, issues: validate(model).issues, doc }
+  }
+
+  it.each([
+    ["with no group's", { ink, bg: { $value: "{ink}" } }, "bg"],
+    [
+      "in a group that has another",
+      { ink, g: { $type: "dimension", bg: { $value: "{ink}" } } },
+      "g.bg",
+    ],
+    [
+      "through a second reference",
+      { ink, mid: { $value: "{ink}" }, bg: { $value: "{mid}" } },
+      "bg",
+    ],
+  ])("is written with it: %s", async (_, tokens, key) => {
+    const { at, issues } = await write(tokens, key, blue)
+    expect(at).toEqual({ $type: "color", $value: blue })
+    expect(issues).toEqual([])
+  })
+
+  it("is written over a reference to another file", async () => {
+    const { at } = await write({ bg: { $value: "{color.ink}" } }, "bg", "#fff")
+    expect(at).toEqual({ $type: "color", $value: "#fff" })
+  })
+
+  it("is written over a $ref", async () => {
+    const { at, issues } = await write({ ink, bg: { $ref: "#/ink" } }, "bg", {
+      ...blue,
+    })
+    expect(at).toMatchObject({ $type: "color", $value: blue })
+    expect(issues).toEqual([])
+  })
+
+  it("is written over a reference a group has through $extends", async () => {
+    const base = { bg: { $value: "{ink}" } }
+    const tokens = { ink, base, copy: { $extends: "{base}" } }
+    const { at, issues } = await write(tokens, "copy.bg", blue)
+    expect(at).toEqual({ $type: "color", $value: blue })
+    expect(issues).toEqual([])
+  })
+
+  it("is one edit with the value, each on its own line", async () => {
+    const applyEdit = vi.spyOn(stub.workspace, "applyEdit")
+    const { doc } = await write({ ink, bg: { $value: "{ink}" } }, "bg", "#fff")
+    expect(applyEdit).toHaveBeenCalledTimes(1)
+    expect(doc.getText()).toContain(`  "bg": {
+    "$value": "#fff",
+    "$type": "color"
+  }`)
+  })
+
+  it.each([
+    [
+      "the file's group gives it",
+      { ink, g: { $type: "color", bg: { $value: "{ink}" } } },
+      "g.bg",
+      blue,
+      { $value: blue },
+    ],
+    [
+      "the token has its own",
+      { ink, bg: { $type: "color", $value: "{ink}" } },
+      "bg",
+      blue,
+      { $type: "color", $value: blue },
+    ],
+    [
+      "the value is a reference",
+      { ink, bg: { $value: "{ink}" } },
+      "bg",
+      "{color.paper}",
+      { $value: "{color.paper}" },
+    ],
+    ["the token had a value", { bg: { $value: 1 } }, "bg", 2, { $value: 2 }],
+    [
+      "the reference leads nowhere",
+      { bg: { $value: "{gone}" } },
+      "bg",
+      2,
+      { $value: 2 },
+    ],
+  ])("is left as it was when %s", async (_, tokens, key, value, now) => {
+    expect((await write(tokens, key, value)).at).toEqual(now)
+  })
+})
+
 describe("text and references", () => {
   it("openAsText prefers text for the file, opens it as text, and closes the editor", async () => {
     const opened: unknown[][] = []
@@ -888,14 +991,18 @@ describe("modes", () => {
           "color.bg": {
             value: "#ffffff",
             resolved: "#ffffff",
+            type: "color",
             file: "light.tokens.json",
+            held: true,
           },
         },
         dark: {
           "color.bg": {
             value: "#000000",
             resolved: "#000000",
+            type: "color",
             file: "dark.tokens.json",
+            held: true,
           },
         },
         none: {
@@ -925,7 +1032,9 @@ describe("modes", () => {
       "color.bg": {
         value: "{acme.ink}",
         resolved: "#101010",
+        type: "color",
         file: "dark.tokens.json",
+        held: true,
       },
     })
     stub.workspace.workspaceFolders = []
@@ -1177,6 +1286,102 @@ describe("modes", () => {
       const bg = { $type: "dimension", $value: "{space}" }
       const dark = await writeDark(typed, { color: { bg } }, blue)
       expect(dark.bg).toEqual({ $type: "dimension", $value: blue })
+    })
+  })
+
+  describe("the type another mode gives a first value (#278)", () => {
+    const blue = { colorSpace: "srgb", components: [0, 0, 1], hex: "#0000ff" }
+    const bare = { g: { bg: { $value: blue } } }
+    const typed = (type: string) => ({
+      g: { bg: { $type: type, $value: blue } },
+    })
+    const grouped = (type: string) => ({
+      g: { $type: type, ink: { $value: blue } },
+    })
+    /** A file whose group has its type from the one it extends. */
+    const extending = {
+      base: { $type: "color", ink: { $value: blue } },
+      g: { $extends: "{base}" },
+    }
+    /** Each mode's files, the high-contrast ones built on another mode. */
+    const LAYERS = {
+      light: ["light"],
+      lightHC: ["light", "lightHC"],
+      dark: ["dark"],
+      darkHC: ["dark", "darkHC"],
+    }
+
+    /** What lightHC's file has for `g.bg` after a value goes in its column,
+     *  and whether it is a color there, with darkHC's file open. */
+    async function writeLightHC(files: Record<string, unknown>) {
+      const contexts = Object.fromEntries(
+        Object.entries(LAYERS).map(([mode, layers]) => [
+          mode,
+          layers.map(name => ({ $ref: `${name}.tokens.json` })),
+        ]),
+      )
+      stub.disk.set(RESOLVER, resolver({ contexts, default: "light" }))
+      for (const name of Object.keys(LAYERS))
+        stub.disk.set(
+          `/ws/${name}.tokens.json`,
+          JSON.stringify(files[name] ?? {}),
+        )
+      invalidateWorkspaceIndex()
+      const { send } = await openEditor(
+        "/ws/darkHC.tokens.json",
+        JSON.stringify(files.darkHC),
+      )
+      const path = ["g", "bg"]
+      await send({
+        type: "setModeValue",
+        context: "lightHC",
+        path,
+        value: blue,
+      })
+      const doc = stub.workspace.textDocuments.find(
+        d => d.uri.path === "/ws/lightHC.tokens.json",
+      )!
+      const tokens = resolveAliases(parseTokens(doc.getText()))
+      return { bg: json(doc).g.bg, type: tokens.get("g.bg")!.resolvedType }
+    }
+
+    it.each([
+      [
+        "the one it has in that mode, before another's",
+        { light: typed("color"), dark: typed("dimension"), darkHC: bare },
+      ],
+      [
+        "the one it has in that mode, before its file's group's",
+        { light: typed("color"), lightHC: grouped("number"), darkHC: bare },
+      ],
+      [
+        "another mode's, when that mode gives none",
+        { dark: typed("color"), darkHC: bare },
+      ],
+      [
+        "the open file's, before any mode's",
+        { light: typed("dimension"), darkHC: typed("color") },
+      ],
+    ])("is written with it: %s", async (_, files) => {
+      const { bg } = await writeLightHC(files)
+      expect(bg).toEqual({ $type: "color", $value: blue })
+    })
+
+    it.each([
+      [
+        "its file's group gives one",
+        { lightHC: grouped("color"), dark: typed("dimension"), darkHC: bare },
+        "color",
+      ],
+      [
+        "its file's group extends one that gives it",
+        { lightHC: extending, dark: typed("dimension"), darkHC: bare },
+        "color",
+      ],
+      ["no mode gives one", { light: bare, darkHC: bare }, undefined],
+    ])("is left out when %s", async (_, files, type) => {
+      const written = await writeLightHC(files)
+      expect(written).toEqual({ bg: { $value: blue }, type })
     })
   })
 
