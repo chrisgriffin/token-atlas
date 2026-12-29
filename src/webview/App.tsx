@@ -52,9 +52,26 @@ export function clampPanelWidth(w: number, viewportWidth: number): number {
 const isWithin = (path: string[], node: string[]) =>
   node.length <= path.length && node.every((seg, i) => path[i] === seg)
 
-/** A write kept until the file has it, for the token or group at `key`, or for
- *  its value in another mode's column. */
-type Kept = Sent<unknown> & { key: string; field: keyof Waiting; mode?: string }
+/** A write kept until the file has it, for the token or group at `key`; one
+ *  to a value of another mode has the `place` it goes to (`placesOf`). */
+type Kept = Sent<unknown> & {
+  key: string
+  field: keyof Waiting
+  place?: string
+}
+
+/** The places whose value the token at `key` can have in the `mode` column:
+ *  first the one an edit there writes, which it builds on before any other,
+ *  then those it `follows`. A place is a mode inside the token or a mode's
+ *  file; undefined is the token's own value, also as another mode's file. */
+const placesOf = (modes: Modes, mode: string, key: string) => {
+  const cell = modes.values[mode]?.[key]
+  if (!cell?.file) return cell?.fallback ? [mode, undefined] : [mode]
+  const own = modes.values[modes.own]?.[key]?.file
+  return [cell.file, ...(cell.follows ?? [])].map(file =>
+    file === own ? undefined : file,
+  )
+}
 
 export function App() {
   const [uri, setUri] = useState("")
@@ -243,7 +260,9 @@ export function App() {
         shown: modeView === "sideBySide" ? modes.contexts : [modes.active],
         setValue: (mode, path, value) => {
           post({ type: "setModeValue", context: mode, path, value })
-          keepWaiting(path, "value", ++edits.current, value, false, mode)
+          const [place] = placesOf(modes, mode, path.join("."))
+          const live = !isRef(value) // as the open file's own column has it
+          keepWaiting(path, "value", ++edits.current, value, live, place)
         },
       },
     [modes, modeView],
@@ -262,9 +281,9 @@ export function App() {
     write: number,
     to: unknown,
     live = false,
-    mode?: string,
+    place?: string,
   ) => {
-    const kept = { key: path.join("."), field, write, to, live, mode }
+    const kept = { key: path.join("."), field, write, to, live, place }
     setWaiting(was => [...was, kept])
     return write
   }
@@ -310,9 +329,11 @@ export function App() {
         : undefined
     return keepWaiting(path, "reason", write, reason)
   }
-  const waitingFor = (key: string | null, mode?: string) => {
+  const waitingFor = (key: string | null, place?: string) => {
     const of = (field: keyof Waiting) =>
-      waiting.filter(w => w.key === key && w.field === field && w.mode === mode)
+      waiting.filter(
+        w => w.key === key && w.field === field && w.place === place,
+      )
     return {
       value: of("value"),
       description: of("description"),
@@ -362,8 +383,8 @@ export function App() {
   }
   /** `token` once the type, value and description on their way land, a
    *  reference just picked included: what an edit made meanwhile builds on.
-   *  In another mode's column the value is that mode's, or the token's own
-   *  where the mode `follows` it. */
+   *  In another mode's column the value is that mode's, or the one it
+   *  `follows`: the token's own, or that of a mode beneath it. */
   const latest = (
     token: TokenNode,
     mode?: string,
@@ -372,9 +393,11 @@ export function App() {
     const key = token.path.join(".")
     const sent = waitingFor(key)
     const newType = sent.type.at(-1)
-    const newValue =
-      (mode === undefined ? undefined : waitingFor(key, mode).value.at(-1)) ??
-      (follows ? sent.value.at(-1) : undefined)
+    const places =
+      modes && mode !== undefined ? placesOf(modes, mode, key) : [undefined]
+    const newValue = (follows ? places : places.slice(0, 1))
+      .map(place => waitingFor(key, place).value.at(-1))
+      .find(Boolean)
     const own = newType
       ? newType.to
       : token.typeIsInherited

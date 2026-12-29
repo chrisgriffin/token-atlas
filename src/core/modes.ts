@@ -35,6 +35,10 @@ export interface ModeCell {
   resolved?: unknown
   /** The file an edit writes, relative to the resolver; undefined is read-only. */
   file?: string
+  /** Beside `file`, the files whose value for the token shows here, or would
+   *  once they had one, such as the mode this one is built on. The one that
+   *  wins is first. Unset when there is none, or the cell is read-only. */
+  follows?: string[]
   /** For modes inside tokens (`inlineModes.ts`): the token writes no value for
    *  this mode, so it takes its `$value`. */
   fallback?: boolean
@@ -112,20 +116,23 @@ export function keysInResolver(
   return [...new Set(keys)]
 }
 
-/**
- * Every token in `context` of `modifier`, resolved there. `input` holds the
- * other modifiers' contexts; a modifier it leaves out takes its default.
- * `packages` holds installed packages' tokens, which only references reach.
- */
-export function contextTokens(
+/** One source of a context, read: its tokens, and whether it is a whole file. */
+interface Layer {
+  file: string
+  whole: boolean
+  tokens: Map<string, TokenNode>
+}
+
+/** The sources of `context` of `modifier`, lowest precedence first. */
+function contextLayers(
   resolver: Resolver,
   modifier: ResolverModifier,
   context: string,
   read: (file: string) => string | undefined,
-  input: Record<string, string> = {},
+  input: Record<string, string>,
   packages?: Map<string, TokenNode>,
-): Map<string, TokenNode> {
-  const merged = new Map<string, TokenNode>()
+): Layer[] {
+  const layers: Layer[] = []
   const reachable = new Map(packages)
   for (const ref of resolutionSources(resolver, {
     ...input,
@@ -141,12 +148,20 @@ export function contextTokens(
     // A group's `$extends` reaches this source's groups, an earlier one's or a package's.
     const model = parseTokens(target.text)
     expandExtends(model.root, reachable)
-    // Later sources win, so each one overwrites what came before it.
-    for (const [key, token] of indexTokens(model)) {
-      merged.set(key, token)
-      reachable.set(key, token)
-    }
+    const tokens = indexTokens(model)
+    for (const [key, token] of tokens) reachable.set(key, token)
+    layers.push({ file, whole: hash === -1, tokens })
   }
+  return layers
+}
+
+/** The tokens of `layers` as one set, resolved in it. */
+function resolveLayers(
+  layers: Layer[],
+  packages?: Map<string, TokenNode>,
+): Map<string, TokenNode> {
+  // Later sources win, so each one overwrites what came before it.
+  const merged = new Map(layers.flatMap(l => [...l.tokens]))
   // Flattened, an inherited token is a token of this context like any other.
   const children = [...merged.values()].map(t => ({
     ...t,
@@ -155,6 +170,25 @@ export function contextTokens(
   }))
   return resolveAliases(
     { root: { kind: "group", name: "", path: [], children } },
+    packages,
+  )
+}
+
+/**
+ * Every token in `context` of `modifier`, resolved there. `input` holds the
+ * other modifiers' contexts; a modifier it leaves out takes its default.
+ * `packages` holds installed packages' tokens, which only references reach.
+ */
+export function contextTokens(
+  resolver: Resolver,
+  modifier: ResolverModifier,
+  context: string,
+  read: (file: string) => string | undefined,
+  input: Record<string, string> = {},
+  packages?: Map<string, TokenNode>,
+): Map<string, TokenNode> {
+  return resolveLayers(
+    contextLayers(resolver, modifier, context, read, input, packages),
     packages,
   )
 }
@@ -169,7 +203,7 @@ export function contextValues(
   input: Record<string, string> = {},
   packages?: Map<string, TokenNode>,
 ): Record<string, ModeCell> {
-  const resolved = contextTokens(
+  const layers = contextLayers(
     resolver,
     modifier,
     context,
@@ -177,13 +211,28 @@ export function contextValues(
     input,
     packages,
   )
+  const resolved = resolveLayers(layers, packages)
   const file = ownFiles(modifier.contexts.get(context) ?? []).at(-1)
+  const winning = [...layers].reverse()
+  /** The whole files from the top down to the one that has `key`, or all of
+   *  them when none does, less `file`. */
+  const follows = (key: string) =>
+    winning
+      .slice(0, winning.findIndex(l => l.tokens.has(key)) + 1 || undefined)
+      .filter(l => l.whole && l.file !== file)
+      .map(l => l.file)
   return Object.fromEntries(
     keys.map(key => {
       const token = resolved.get(key)
+      const others = follows(key)
       return [
         key,
-        { value: token?.value, resolved: token?.resolvedValue, file },
+        {
+          value: token?.value,
+          resolved: token?.resolvedValue,
+          file,
+          follows: file && others.length ? others : undefined,
+        },
       ]
     }),
   )
