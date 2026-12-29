@@ -8,13 +8,14 @@ import {
   DimensionField,
   DurationField,
   NumberInput,
+  isRef,
   Row,
   Select,
   TextInput,
   type Dimension,
   type Duration,
 } from "./fields"
-import { WEIGHT_VALUES, weightCss, weightKeyword } from "../lib/css"
+import { obj, WEIGHT_VALUES, weightCss, weightKeyword } from "../lib/css"
 import {
   COLOR_SPACES,
   CHANNEL_LABELS,
@@ -27,14 +28,20 @@ import {
   type DtcgColor,
 } from "./color"
 
-export function ColorEditor({ value, onChange }: EditorProps) {
-  const color: DtcgColor = isDtcgColor(value)
+export function ColorEditor({ value, onChange, resolved }: EditorProps) {
+  const written: DtcgColor = isDtcgColor(value)
     ? value
     : toColor(value)
       ? buildFromColor(toColor(value)!, "srgb")
       : { colorSpace: "srgb", components: [0, 0, 0] }
 
-  const hex = hexText(color)
+  const hex = hexText(written)
+  // A reference counts as the number it resolves to. Any other alpha that is
+  // no number shows as an empty box, and an edit drops it.
+  const stored = isRef(written.alpha) ? obj(resolved).alpha : written.alpha
+  const alpha = typeof stored === "number" ? stored : undefined
+  const color = { ...written, alpha }
+  const shownAlpha = alpha ?? (written.alpha === undefined ? 1 : NaN)
   const labels = CHANNEL_LABELS[color.colorSpace] ?? ["1", "2", "3"]
 
   const changeSpace = (space: string) => {
@@ -67,7 +74,7 @@ export function ColorEditor({ value, onChange }: EditorProps) {
       Math.max(0, Math.min(1, a)),
     )
     onChange(next)
-    return (next.alpha ?? 1) !== (color.alpha ?? 1)
+    return (next.alpha ?? 1) !== shownAlpha
   }
 
   return (
@@ -102,7 +109,7 @@ export function ColorEditor({ value, onChange }: EditorProps) {
         <label>
           <span className="field-label">Alpha</span>
           <NumberInput
-            value={color.alpha ?? 1}
+            value={shownAlpha}
             step={0.05}
             min={0}
             max={1}
