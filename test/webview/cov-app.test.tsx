@@ -654,6 +654,103 @@ const deleteFromPanel = () => {
   fireEvent.click(screen.getByRole("button", { name: "Delete" }))
 }
 
+describe("the alpha an edit keeps (#244)", () => {
+  const half = { ...black, alpha: 0.503 }
+  const ink = ($value: unknown) => ({ ink: { $type: "color", $value } })
+  const cell = (nth: number) =>
+    rows()[0].querySelectorAll<HTMLElement>(".cell[tabindex]")[nth]
+  const box = () =>
+    document.querySelector<HTMLInputElement>("aside.panel input.mono")!
+  const show = ($value: unknown) => {
+    render(<App />)
+    init(ink($value), { selected: ["ink"] })
+  }
+  const written = () =>
+    posts("setValue").at(-1)!.value as { components: unknown; alpha?: unknown }
+
+  it.each<[string, unknown, string, number | undefined]>([
+    ["six digits keep it exact", half, "#00ff00", 0.503],
+    ["six digits keep a legacy string's", "#00000080", "#00ff00", 0.502],
+    ["the digits shown keep it exact", half, "#00ff0080", 0.503],
+    ["other digits are written", half, "#00ff0040", 0.251],
+    ["a short hex's digit is written", half, "#0f04", 0.2667],
+    ["a short hex without one keeps it", half, "#0f0", 0.503],
+    ["a function's is written", half, "rgb(0 255 0 / 0.25)", 0.25],
+    ["ff makes it opaque", half, "#00ff00ff", undefined],
+    ["an opaque color stays opaque", black, "#00ff00", undefined],
+    [
+      "one that is no number is dropped",
+      { ...black, alpha: "50%" },
+      "#00ff00",
+      undefined,
+    ],
+  ])("typed in a table cell: %s", (_, was, typed, alpha) => {
+    show(was)
+    editCell(cell(1), typed)
+    expect(written().components).toEqual([0, 1, 0])
+    expect(written().alpha).toBe(alpha)
+  })
+
+  it("typed in another mode's cell: six digits keep it", () => {
+    render(<App />)
+    init(ink(black), {
+      modes: {
+        modifier: "theme",
+        contexts: ["light", "dark"],
+        own: "light",
+        active: "light",
+        values: { dark: { ink: { value: half, file: "dark.tokens.json" } } },
+      } satisfies Modes,
+      settings: { ...settings, modeView: "sideBySide" },
+    })
+    editCell(cell(2), "#00ff00")
+    expect(posts("setModeValue").at(-1)!.value).toMatchObject({ alpha: 0.503 })
+  })
+
+  it.each([
+    ["a color object", half, 0.503],
+    ["color text", "#00000080", 0.502],
+    ["opaque color text", "#000000", undefined],
+  ])("a row's swatch over %s", (_, was, alpha) => {
+    show(was)
+    fireEvent.change(rows()[0].querySelector("input[type=color]")!, {
+      target: { value: "#00ff00" },
+    })
+    expect(written().components).toEqual([0, 1, 0])
+    expect(written().alpha).toBe(alpha)
+    // As every other control writes them, for a clean diff.
+    expect(Object.keys(written())).toEqual(
+      ["colorSpace", "components", "alpha", "hex"].filter(
+        k => k !== "alpha" || alpha !== undefined,
+      ),
+    )
+  })
+
+  it.each([
+    ["in the panel", (typed: string) => type(box(), typed)],
+    ["in a table cell", (typed: string) => editCell(cell(1), typed)],
+  ])("ff typed over one that shows as ff makes it opaque, %s", (_, edit) => {
+    show({ ...black, alpha: 0.999 })
+    expect(box().value).toBe("#000000ff")
+    edit("#00ff00ff")
+    expect(written().alpha).toBeUndefined()
+  })
+
+  it.each(["50%", null, "{half}"])(
+    "a new hex in the panel repairs one that is %j",
+    alpha => {
+      show({ ...black, alpha })
+      type(box(), "#00ff00")
+      expect(written()).toEqual({
+        colorSpace: "srgb",
+        components: [0, 1, 0],
+        hex: "#00ff00",
+      })
+      expect(box().value).toBe("#00ff00")
+    },
+  )
+})
+
 describe("App group panel", () => {
   it("posts each of the group panel's edits for the group", () => {
     render(<App />)
@@ -1074,7 +1171,7 @@ describe("an edit still on its way to the file (#224)", () => {
         text(number(3), "0.5")
         init(all, { edited: 1 })
         fireEvent.change(swatch("ink"), { target: { value: "#ff0000" } })
-        expect(written()).toHaveProperty("alpha", undefined)
+        expect(written()).not.toHaveProperty("alpha")
       })
 
       it("a color typed in a cell keeps the color space changed in the panel", () => {

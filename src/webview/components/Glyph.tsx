@@ -5,7 +5,8 @@
  * nothing to draw render nothing.
  */
 import type { TokenType } from "../../core/types"
-import { buildFromHex, isDtcgColor, toHex } from "../../core/color"
+import { toHex } from "../../core/color"
+import { fromHexBox, keptOf } from "../editors/color"
 import { ColorSwatchInput } from "../editors/fields"
 import { TYPE_ICON_PATHS } from "../icons"
 import {
@@ -38,7 +39,7 @@ export function Glyph({
       const hex = toHex(value)
       if (!hex) return null
       if (!onPick) return <Swatch background={hex} width={12} />
-      const space = isDtcgColor(base) ? base.colorSpace : "srgb"
+      const { colorSpace, alpha } = keptOf(base, "srgb")
       return (
         <span className="glyph">
           <ColorSwatchInput
@@ -47,10 +48,7 @@ export function Glyph({
             tabbable={tabbable}
             // The native picker only ever hands back a valid #rrggbb.
             onPick={picked =>
-              onPick({
-                ...buildFromHex(picked, space)!,
-                alpha: isDtcgColor(base) ? base.alpha : undefined,
-              })
+              onPick(fromHexBox(picked, hex, colorSpace, alpha))
             }
           />
         </span>

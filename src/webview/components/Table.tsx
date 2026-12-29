@@ -1056,7 +1056,7 @@ function ValueCell({
             // With its own type just taken off and no other, it reads as
             // before; one a group gave goes with the group's.
             const was = token.typeIsInherited ? undefined : token.type
-            const parsed = parseInline(t, latest.type ?? was, base)
+            const parsed = parseInline(t, latest.type ?? was, base, text)
             if (parsed === undefined) return false
             setValue(parsed)
             return true
