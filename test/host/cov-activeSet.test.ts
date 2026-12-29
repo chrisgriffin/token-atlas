@@ -314,6 +314,156 @@ describe("a choice still being saved (#239)", () => {
   })
 })
 
+describe("a choice made before another change landed (#247)", () => {
+  const C = "/ws/brand-c.tokens.json"
+  const R = "/ws/app.resolver.json"
+
+  beforeEach(() => {
+    for (const path of [A, B, C]) stub.disk.set(path, ink("#000000"))
+  })
+
+  /** Opens the picker, makes `changes` while it is open, then answers it. */
+  const pickAfter = async (
+    changes: () => void,
+    answer: (items: Item[]) => unknown,
+  ) => {
+    vi.spyOn(stub.window, "showQuickPick").mockImplementation(async items => {
+      const list = (await items) as Item[]
+      changes()
+      await flush()
+      return answer(list) as never
+    })
+    await choose()
+  }
+
+  it("follows a file renamed while the picker was open", async () => {
+    await register({ "tokenAtlas.activeSet": [uri(A)] })
+    await pickAfter(
+      () => renamed(B, "/ws/new.json"),
+      items => [items[1]],
+    )
+    expect(activeSet()).toEqual([uri("/ws/new.json")])
+    expect(state.get("tokenAtlas.activeSet")).toEqual([uri("/ws/new.json")])
+  })
+
+  it("follows each rename once, though one takes another's old name", async () => {
+    await register({ "tokenAtlas.activeSet": [uri(C)] })
+    await pickAfter(
+      () => {
+        renamed(A, "/ws/old-a.json")
+        renamed(B, A)
+      },
+      items => [items[1]],
+    )
+    expect(activeSet()).toEqual([uri(A)])
+    renamed(C, "/ws/else.json")
+    await flush()
+    expect(activeSet()).toEqual([uri(A)])
+  })
+
+  it("names a choice by the renames its scan already holds", async () => {
+    // Choose Active Set finds the index rescanning, and two files swap names
+    // while it scans: the scan lists them as renamed, so neither moves again.
+    stub.disk.delete(C)
+    await register({ "tokenAtlas.activeSet": [uri(B)] })
+    const tmp = "/ws/tmp.json"
+    const findFiles = stub.workspace.findFiles.bind(stub.workspace)
+    vi.spyOn(stub.workspace, "findFiles").mockImplementationOnce(
+      async (...args) => {
+        await new Promise(r => setImmediate(r))
+        renamed(A, tmp)
+        renamed(B, A)
+        renamed(tmp, B)
+        return findFiles(...args)
+      },
+    )
+    invalidateWorkspaceIndex()
+    const asked = answerPicks(items => [items.find(i => i.uri === uri(A))])
+    await choose()
+    expect(asked[0].items.map(i => i.uri)).toEqual([uri(A), uri(B)])
+    expect(activeSet()).toEqual([uri(A)])
+    expect(state.get("tokenAtlas.activeSet")).toEqual([uri(A)])
+  })
+
+  it("follows a resolver renamed while the picker was open", async () => {
+    const theme = { contexts: ["light", "dark"] }
+    stub.disk.set(R, resolver("App", { theme }))
+    await register()
+    await pickAfter(
+      () => renamed(R, "/ws/new.resolver.json"),
+      byLabel("$(symbol-color) App — theme: dark"),
+    )
+    expect(activeResolution()).toEqual({
+      resolver: uri("/ws/new.resolver.json"),
+      input: { theme: "dark" },
+    })
+  })
+
+  it("follows a file renamed while the choice waits for its turn", async () => {
+    await register({ "tokenAtlas.activeSet": [uri(A)] })
+    let release = () => {}
+    saving = new Promise(r => (release = r))
+    const start = (arg: unknown) =>
+      stub.commands.executeCommand("tokenAtlas.chooseActiveSet", arg)
+    const both = [start([uri(C)]), start([uri(B)])]
+    await flush()
+    renamed(B, A)
+    renamed(A, "/ws/new.json")
+    await flush()
+    release()
+    await Promise.all(both)
+    await flush()
+    expect(activeSet()).toEqual([uri("/ws/new.json")])
+    expect(state.get("tokenAtlas.activeSet")).toEqual([uri("/ws/new.json")])
+  })
+
+  const modifiers = {
+    theme: { contexts: ["light", "dark"], default: "light" },
+    size: { contexts: ["sm", "lg"], default: "sm" },
+  }
+
+  it("keeps the other modifiers of a resolver renamed while it waits", async () => {
+    stub.disk.set(R, resolver("App", modifiers))
+    await register()
+    await choose({ resolver: uri(R), input: { size: "lg" } })
+    let release = () => {}
+    saving = new Promise(r => (release = r))
+    const start = (theme: string) =>
+      stub.commands.executeCommand("tokenAtlas.chooseActiveSet", {
+        resolver: uri(R),
+        input: { theme },
+        keepOthers: true,
+      })
+    const both = [start("light"), start("dark")]
+    await flush()
+    renamed(R, "/ws/new.resolver.json")
+    await flush()
+    release()
+    await Promise.all(both)
+    await flush()
+    expect(activeResolution()).toEqual({
+      resolver: uri("/ws/new.resolver.json"),
+      input: { theme: "dark", size: "lg" },
+    })
+  })
+
+  it("keeps the other modifiers only when asked, and only of the same resolver", async () => {
+    const other = "/ws/other.resolver.json"
+    stub.disk.set(R, resolver("App", modifiers))
+    stub.disk.set(other, resolver("Other", modifiers))
+    await register()
+    const dark = { input: { theme: "dark" } }
+    const input = () => activeResolution()?.input
+    await choose({ resolver: uri(R), input: { size: "lg" } })
+    await choose({ resolver: uri(R), ...dark, keepOthers: true })
+    expect(input()).toEqual({ theme: "dark", size: "lg" })
+    await choose({ resolver: uri(other), ...dark, keepOthers: true })
+    expect(input()).toEqual({ theme: "dark" })
+    await choose({ resolver: uri(other), input: { size: "lg" } })
+    expect(input()).toEqual({ size: "lg" })
+  })
+})
+
 describe("the picker", () => {
   it("says so when there are no token files", async () => {
     await register()

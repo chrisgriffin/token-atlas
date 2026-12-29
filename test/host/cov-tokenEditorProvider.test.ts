@@ -14,6 +14,7 @@ import { registerActiveSet } from "../../src/host/activeSet"
 import { setDeletePrompt } from "../../src/host/deprecate"
 import { TokenEditorProvider } from "../../src/host/tokenEditorProvider"
 import {
+  activeResolution,
   invalidateWorkspaceIndex,
   registerIndexInvalidation,
   setActiveSet,
@@ -936,22 +937,19 @@ describe("modes", () => {
     expect((await modesOf(send, posted))?.active).toBe("light")
   })
 
-  it("setMode picks the context, keeping the active resolution's other inputs", async () => {
+  it("setMode picks the context and leaves the resolver's other modifiers be", async () => {
     const picked: unknown[] = []
     stub.commands.registerCommand("tokenAtlas.chooseActiveSet", arg =>
       picked.push(arg),
     )
-    const resolverUri = stub.Uri.file(RESOLVER).toString()
     const { send } = await openLight()
     await send({ type: "setMode", context: "dark" })
-    setActiveSet([], true, {
-      resolver: resolverUri,
-      input: { theme: "light", size: "sm" },
-    })
-    await send({ type: "setMode", context: "dark" })
     expect(picked).toEqual([
-      { resolver: resolverUri, input: { theme: "dark" } },
-      { resolver: resolverUri, input: { theme: "dark", size: "sm" } },
+      {
+        resolver: stub.Uri.file(RESOLVER).toString(),
+        input: { theme: "dark" },
+        keepOthers: true,
+      },
     ])
   })
 
@@ -1177,6 +1175,55 @@ describe("modes", () => {
       })
       expect(stub.shown).toEqual(["Error: Unable to write into user settings."])
     })
+  })
+
+  it("a choice made before another change landed: two editors switch two modifiers (#247)", async () => {
+    const subscriptions: Array<{ dispose(): void }> = []
+    let release = () => {}
+    const saving = new Promise<void>(r => (release = r))
+    registerActiveSet({
+      subscriptions,
+      workspaceState: { get: () => undefined, update: () => saving },
+    } as never)
+    try {
+      const contexts = (...names: string[]) => ({
+        contexts: Object.fromEntries(
+          names.map(n => [n, [{ $ref: `${n}.tokens.json` }]]),
+        ),
+        default: names[0],
+      })
+      stub.disk.set(
+        RESOLVER,
+        JSON.stringify({
+          version: "2025.10",
+          modifiers: {
+            theme: contexts("light", "dark"),
+            size: contexts("sm", "lg"),
+          },
+          resolutionOrder: [
+            { $ref: "#/modifiers/theme" },
+            { $ref: "#/modifiers/size" },
+          ],
+        }),
+      )
+      for (const n of ["light", "dark", "sm", "lg"])
+        stub.disk.set(`/ws/${n}.tokens.json`, mode("#ffffff"))
+      invalidateWorkspaceIndex()
+      const theme = await openEditor("/ws/light.tokens.json", mode("#ffffff"))
+      const size = await openEditor("/ws/sm.tokens.json", mode("#ffffff"))
+      const both = [
+        theme.send({ type: "setMode", context: "dark" }),
+        size.send({ type: "setMode", context: "lg" }),
+      ]
+      // Both are asked for before the first is saved.
+      await new Promise(r => setTimeout(r, 20))
+      release()
+      await Promise.all(both)
+      expect(activeResolution()?.input).toEqual({ theme: "dark", size: "lg" })
+      expect(stub.shown).toEqual([])
+    } finally {
+      for (const s of subscriptions) s.dispose()
+    }
   })
 
   it("setMode shows the mode it had after a choice that could not be saved (#239)", async () => {

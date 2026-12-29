@@ -270,7 +270,7 @@ right.
 - `openReference { reference }` — open a Referenced by entry in another file: a token file in the Token Editor on that token, a code file as text at the use
 - `setScope { path }` — the table's group scope changed in the webview
 - `setColumnWidths { widths }` — a table column was resized; the host saves the widths for every token file
-- `setMode { context }` — make this context of the file's resolver modifier the active resolution, once it is saved; a failure says why, changes nothing and gets an `update`
+- `setMode { context }` — make this context of the file's resolver modifier the active resolution, once it is saved, with the resolver's other modifiers as they are by then; a failure says why, changes nothing and gets an `update`
 - `setModeValue { context, path, value }` — write the value `path` has in `context`: `$value` in the context's own file, or the token's own entry under `$extensions.mode` when the modes are inside the tokens
 - `setModeView { view }` — the toolbar's one-mode / side-by-side toggle (`single` or `sideBySide`); saved as `tokenAtlas.modeView`, and a failure to save says why and gets an `update`
 
