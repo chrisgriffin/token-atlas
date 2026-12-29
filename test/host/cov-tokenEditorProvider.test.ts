@@ -1007,6 +1007,111 @@ describe("modes", () => {
     expect(dark.getText()).toBe(before)
   })
 
+  describe("the type of a mode's first value for a token (#258)", () => {
+    const DARK = "/ws/dark.tokens.json"
+    const blue = { colorSpace: "srgb", components: [0, 0, 1], hex: "#0000ff" }
+    const typed = { color: { $type: "color", bg: { $value: blue } } }
+
+    /** What the dark file has, and the problems it has, after `value` goes in
+     *  its column for \`color.bg\`. */
+    async function writeDark(light: unknown, dark: unknown, value: unknown) {
+      stub.disk.set(RESOLVER, resolver(THEME))
+      stub.disk.set("/ws/light.tokens.json", JSON.stringify(light))
+      stub.disk.set(DARK, JSON.stringify(dark, null, 2))
+      invalidateWorkspaceIndex()
+      const { send } = await openEditor(
+        "/ws/light.tokens.json",
+        JSON.stringify(light),
+      )
+      const path = ["color", "bg"]
+      await send({ type: "setModeValue", context: "dark", path, value })
+      const doc = stub.workspace.textDocuments.find(d => d.uri.path === DARK)!
+      const model = parseTokens(doc.getText())
+      resolveAliases(model)
+      return { bg: json(doc).color.bg, issues: validate(model).issues, doc }
+    }
+
+    it.each([
+      ["its group's, in a file with no such group", typed, {}],
+      [
+        "its own, in a file whose group has none",
+        { color: { bg: { $type: "color", $value: blue } } },
+        { color: { ink: { $type: "color", $value: blue } } },
+      ],
+      [
+        "its own, in a file whose group has another",
+        typed,
+        { color: { $type: "dimension" } },
+      ],
+      [
+        "the one its reference has",
+        {
+          ink: { $type: "color", $value: blue },
+          color: { bg: { $value: "{ink}" } },
+        },
+        {},
+      ],
+      [
+        "its group's, in place of a reference",
+        typed,
+        { color: { bg: { $value: "{color.ink}" } } },
+      ],
+    ])("is written with it: %s", async (_, light, dark) => {
+      const { bg, issues } = await writeDark(light, dark, blue)
+      expect(bg).toEqual({ $type: "color", $value: blue })
+      expect(issues).toEqual([])
+    })
+
+    it("is left as it is in a file that does not parse", async () => {
+      const broken = '{ "color": { "bg": { "$value": 1 } } "space": {} }'
+      stub.disk.set(RESOLVER, resolver(THEME))
+      stub.disk.set("/ws/light.tokens.json", JSON.stringify(typed))
+      stub.disk.set(DARK, broken)
+      invalidateWorkspaceIndex()
+      const { send } = await openEditor(
+        "/ws/light.tokens.json",
+        JSON.stringify(typed),
+      )
+      const path = ["color", "bg"]
+      await send({ type: "setModeValue", context: "dark", path, value: 2 })
+      const dark = stub.workspace.textDocuments.find(d => d.uri.path === DARK)!
+      expect(dark.getText()).toBe(broken.replace("1", "2"))
+    })
+
+    it("goes before the value, each on its own line", async () => {
+      const { doc } = await writeDark(typed, {}, "#0000ff")
+      expect(doc.getText()).toBe(`{
+  "color": {
+    "bg": {
+      "$type": "color",
+      "$value": "#0000ff"
+    }
+  }
+}`)
+    })
+
+    it.each([
+      ["the file's group gives it", typed, { color: { $type: "color" } }, blue],
+      ["the value is a reference", typed, {}, "{color.ink}"],
+      ["the token has none", { color: { bg: { $value: 1 } } }, {}, 2],
+      [
+        "the file has a value of its own",
+        typed,
+        { color: { bg: { $value: 1 } } },
+        blue,
+      ],
+    ])("is left out when %s", async (_, light, dark, value) => {
+      const { bg } = await writeDark(light, dark, value)
+      expect(bg).toEqual({ $value: value })
+    })
+
+    it("stays the file's own, once it has one", async () => {
+      const bg = { $type: "dimension", $value: "{space}" }
+      const dark = await writeDark(typed, { color: { bg } }, blue)
+      expect(dark.bg).toEqual({ $type: "dimension", $value: blue })
+    })
+  })
+
   describe("inside tokens (#155)", () => {
     const INLINE = `{
   "white": { "$value": "#ffffff" },
@@ -1120,111 +1225,6 @@ describe("modes", () => {
       await send({ ...set, context, value: "#111111" })
       expect(posted.map(m => m.type)).toEqual(["init", "update"])
       expect(last(posted)).toMatchObject({ edited: 1 })
-    })
-  })
-
-  describe("the type of a mode's first value for a token (#258)", () => {
-    const DARK = "/ws/dark.tokens.json"
-    const blue = { colorSpace: "srgb", components: [0, 0, 1], hex: "#0000ff" }
-    const typed = { color: { $type: "color", bg: { $value: blue } } }
-
-    /** What the dark file has, and the problems it has, after `value` goes in
-     *  its column for \`color.bg\`. */
-    async function writeDark(light: unknown, dark: unknown, value: unknown) {
-      stub.disk.set(RESOLVER, resolver(THEME))
-      stub.disk.set("/ws/light.tokens.json", JSON.stringify(light))
-      stub.disk.set(DARK, JSON.stringify(dark, null, 2))
-      invalidateWorkspaceIndex()
-      const { send } = await openEditor(
-        "/ws/light.tokens.json",
-        JSON.stringify(light),
-      )
-      const path = ["color", "bg"]
-      await send({ type: "setModeValue", context: "dark", path, value })
-      const doc = stub.workspace.textDocuments.find(d => d.uri.path === DARK)!
-      const model = parseTokens(doc.getText())
-      resolveAliases(model)
-      return { bg: json(doc).color.bg, issues: validate(model).issues, doc }
-    }
-
-    it.each([
-      ["its group's, in a file with no such group", typed, {}],
-      [
-        "its own, in a file whose group has none",
-        { color: { bg: { $type: "color", $value: blue } } },
-        { color: { ink: { $type: "color", $value: blue } } },
-      ],
-      [
-        "its own, in a file whose group has another",
-        typed,
-        { color: { $type: "dimension" } },
-      ],
-      [
-        "the one its reference has",
-        {
-          ink: { $type: "color", $value: blue },
-          color: { bg: { $value: "{ink}" } },
-        },
-        {},
-      ],
-      [
-        "its group's, in place of a reference",
-        typed,
-        { color: { bg: { $value: "{color.ink}" } } },
-      ],
-    ])("is written with it: %s", async (_, light, dark) => {
-      const { bg, issues } = await writeDark(light, dark, blue)
-      expect(bg).toEqual({ $type: "color", $value: blue })
-      expect(issues).toEqual([])
-    })
-
-    it("is left as it is in a file that does not parse", async () => {
-      const broken = '{ "color": { "bg": { "$value": 1 } } "space": {} }'
-      stub.disk.set(RESOLVER, resolver(THEME))
-      stub.disk.set("/ws/light.tokens.json", JSON.stringify(typed))
-      stub.disk.set(DARK, broken)
-      invalidateWorkspaceIndex()
-      const { send } = await openEditor(
-        "/ws/light.tokens.json",
-        JSON.stringify(typed),
-      )
-      const path = ["color", "bg"]
-      await send({ type: "setModeValue", context: "dark", path, value: 2 })
-      const dark = stub.workspace.textDocuments.find(d => d.uri.path === DARK)!
-      expect(dark.getText()).toBe(broken.replace("1", "2"))
-    })
-
-    it("goes before the value, each on its own line", async () => {
-      const { doc } = await writeDark(typed, {}, "#0000ff")
-      expect(doc.getText()).toBe(`{
-  "color": {
-    "bg": {
-      "$type": "color",
-      "$value": "#0000ff"
-    }
-  }
-}`)
-    })
-
-    it.each([
-      ["the file's group gives it", typed, { color: { $type: "color" } }, blue],
-      ["the value is a reference", typed, {}, "{color.ink}"],
-      ["the token has none", { color: { bg: { $value: 1 } } }, {}, 2],
-      [
-        "the file has a value of its own",
-        typed,
-        { color: { bg: { $value: 1 } } },
-        blue,
-      ],
-    ])("is left out when %s", async (_, light, dark, value) => {
-      const { bg } = await writeDark(light, dark, value)
-      expect(bg).toEqual({ $value: value })
-    })
-
-    it("stays the file's own, once it has one", async () => {
-      const bg = { $type: "dimension", $value: "{space}" }
-      const dark = await writeDark(typed, { color: { bg } }, blue)
-      expect(dark.bg).toEqual({ $type: "dimension", $value: blue })
     })
   })
 
