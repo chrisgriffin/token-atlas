@@ -140,6 +140,11 @@ describe("color text with a missing part (#275)", () => {
     for (const text of ["rgb(1O0% 0% 0%)", "hsl(xdeg 50% 50%)"])
       expect(toHex(text)).toContain("NaN")
   })
+
+  it("is no different to a zero, which `color()` keeps in hsl", () => {
+    const green = toColor("color(srgb 0 0.5 0)")!
+    expect(buildFromColor(green, "hsl").components).toEqual([120, 100, 25])
+  })
 })
 
 describe("the hex fallback written into a token file", () => {

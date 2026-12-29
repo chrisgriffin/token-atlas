@@ -103,12 +103,17 @@ function clamp01(n: number): number {
   return Math.max(0, Math.min(1, n))
 }
 
-/** Color text as a colorjs Color, a channel written `none` read as 0: colorjs
- *  makes it NaN, and `hsl(none 50% 50%)` the hex `#NaNNaNNaN`. Any other NaN
- *  is a typo, and not guessed at. Throws when the text is no color. */
+/** Color text as a colorjs Color, a channel written `none` read as 0. The
+ *  channels are unwrapped: colorjs parses each as a `Number` object, which its
+ *  own conversions misread, so that `hsl(none 50% 50%)` has the hex
+ *  `#NaNNaNNaN`. A mistyped one is not guessed at, and stays as it was parsed.
+ *  Throws when the text is no color. */
 function fromText(text: string): Color {
   const { space, coords, alpha } = new Color(text)
-  const read = coords.map(c => ((c as { none?: boolean }).none ? 0 : c))
+  const read = coords.map(c => {
+    if ((c as { none?: boolean }).none) return 0
+    return Number.isNaN(Number(c)) ? c : Number(c)
+  })
   return new Color(space, read as [number, number, number], alpha)
 }
 
