@@ -16,8 +16,8 @@ The repo installs its shared Prettier, ESLint and TypeScript configs from git (`
 
 ## Success criteria
 
-- [ ] `package.json` takes `@chrisgriffinio/config` from the npm registry at 1.3.0 or later, and `@chrisgriffin/config` is gone from it and from `package-lock.json`. `npm ci` passes on npm 12 with no `allow-git` setting.
-- [ ] Prettier, ESLint and TypeScript read their base from `@chrisgriffinio/config`: the `prettier` line in `package.json`, `eslint.config.mjs` and `tsconfig.json`. `test/ci/shared-config.test.ts` fails if one stops doing so.
-- [ ] `CLAUDE.md`, `docs/architecture.md` and `docs/testing.md` name `@chrisgriffinio/config`.
-- [ ] `npm run format:check` passes, and the reformat changes no word: only line breaks, table padding and blockquote markers move.
-- [ ] **Runnable:** `grep -q '"@chrisgriffinio/config"' package.json && ! git grep -q '@chrisgriffin/config' -- ':!CHANGELOG.md'` exits 0.
+- [x] `package.json` takes `@chrisgriffinio/config` from the npm registry at 1.3.0 or later, and `@chrisgriffin/config` is gone from it and from `package-lock.json`. `npm ci` passes on npm 12 with no `allow-git` setting.
+- [x] Prettier, ESLint and TypeScript read their base from `@chrisgriffinio/config`: the `prettier` line in `package.json`, `eslint.config.mjs` and `tsconfig.json`. `test/ci/shared-config.test.ts` fails if one stops doing so.
+- [x] `CLAUDE.md`, `docs/architecture.md` and `docs/testing.md` name `@chrisgriffinio/config`.
+- [x] `npm run format:check` passes, and the reformat changes no word: only line breaks, table padding and blockquote markers move.
+- [x] **Runnable:** `grep -q '"@chrisgriffinio/config"' package.json && ! git grep -q '@chrisgriffin/config' -- ':!CHANGELOG.md'` exits 0.
