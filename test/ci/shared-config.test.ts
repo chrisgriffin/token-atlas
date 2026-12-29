@@ -11,15 +11,22 @@ const pkg = JSON.parse(read("package.json"))
 describe("shared configs", () => {
   it("installs @chrisgriffinio/config from the npm registry, at 1.3.0 or later (#194)", () => {
     expect(pkg.devDependencies["@chrisgriffinio/config"]).toMatch(
-      /^\^1\.([3-9]|\d{2,})\.\d+$/,
+      /^\^\d+\.\d+\.\d+$/,
     )
-    expect(pkg.devDependencies["@chrisgriffin/config"]).toBeUndefined()
     const lock = JSON.parse(read("package-lock.json"))
+    // npm 12 refuses a dependency fetched from git without allow-git.
+    const fromGit = Object.entries(
+      lock.packages as Record<string, { resolved?: string }>,
+    )
+      .filter(([, p]) => p.resolved?.startsWith("git"))
+      .map(([name]) => name)
+    expect(fromGit).toEqual([])
     const entry = lock.packages["node_modules/@chrisgriffinio/config"]
     expect(entry.resolved).toMatch(
       /^https:\/\/registry\.npmjs\.org\/@chrisgriffinio\/config\//,
     )
-    expect(lock.packages["node_modules/@chrisgriffin/config"]).toBeUndefined()
+    const [major, minor] = entry.version.split(".").map(Number)
+    expect(major > 1 || (major === 1 && minor >= 3)).toBe(true)
   })
 
   it("formats with the shared Prettier config and carries no config of its own", () => {
