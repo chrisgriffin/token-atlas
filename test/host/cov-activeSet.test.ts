@@ -14,6 +14,7 @@ import {
   activeResolution,
   activeSet,
   activeSetOrdered,
+  buildWorkspaceIndex,
   invalidateWorkspaceIndex,
   registerIndexInvalidation,
 } from "../../src/host/workspaceIndex"
@@ -107,6 +108,16 @@ const choose = async (arg?: unknown) => {
   await stub.commands.executeCommand("tokenAtlas.chooseActiveSet", arg)
   await flush()
 }
+
+/** Holds every save until it is called. */
+const hold = () => {
+  let release = () => {}
+  saving = new Promise<void>(r => (release = r))
+  return release
+}
+/** Starts a choice without waiting for it to be saved. */
+const start = (arg: unknown) =>
+  stub.commands.executeCommand("tokenAtlas.chooseActiveSet", arg)
 
 type Item = {
   label: string
@@ -252,14 +263,6 @@ describe("a choice that could not be saved (#239)", () => {
 })
 
 describe("a choice still being saved (#239)", () => {
-  /** Holds every save until it is called. */
-  const hold = () => {
-    let release = () => {}
-    saving = new Promise(r => (release = r))
-    return release
-  }
-  const start = (arg: unknown) =>
-    stub.commands.executeCommand("tokenAtlas.chooseActiveSet", arg)
   const C = "/ws/brand-c.tokens.json"
 
   beforeEach(() => {
@@ -704,6 +707,133 @@ describe("a renamed file of the active set, in the picker (#261)", () => {
     const asked = answerPicks(() => undefined)
     await choose()
     expect(names(asked[0].items)).toEqual([uri(B)])
+  })
+})
+
+describe("a file renamed while the active set is being saved (#280)", () => {
+  const NEW = "/ws/new.tokens.json"
+  const R = "/ws/app.resolver.json"
+  const theme = { contexts: ["light", "dark"], default: "light" }
+  /** Renames a file or folder as VS Code does, which tells of it before the
+   *  file watcher tells of the files gone and new. */
+  const move = async (from: string, to: string) => {
+    stub.moveOnDisk(from, to)
+    renamed(from, to)
+    await flush()
+  }
+  /** The file a reference to `color.ink` resolves to. */
+  const inkFile = async () =>
+    (await buildWorkspaceIndex()).get("color.ink")?.uri.toString()
+
+  beforeEach(() => {
+    stub.disk.set(A, ink("#000000"))
+    stub.disk.set(B, ink("#ffffff"))
+    registerIndexInvalidation({ subscriptions } as never)
+  })
+
+  it.each([
+    ["a file", B, B, NEW, NEW, "new"],
+    ["a folder", "/ws/sub/c.json", "/ws/sub", "/ws/to", "/ws/to/c.json", "c"],
+  ])(
+    "has its new name at once, in the status bar and for references: %s",
+    async (_, file, from, to, now, name) => {
+      stub.disk.set(file, ink("#ffffff"))
+      const item = await register({ "tokenAtlas.activeSet": [uri(file)] })
+      const release = hold()
+      const choice = start([uri(A)])
+      await flush()
+      await move(from, to)
+      expect(item.text).toBe(`$(symbol-color) ${name}`)
+      expect(activeSet()).toEqual([uri(now)])
+      expect(await inkFile()).toBe(uri(now))
+      release()
+      await choice
+      await flush()
+      expect(activeSet()).toEqual([uri(A)])
+      expect(state.get("tokenAtlas.activeSet")).toEqual([uri(A)])
+    },
+  )
+
+  it("has its new name at once when it is the active resolver", async () => {
+    stub.disk.set(R, resolver("App", { theme }))
+    await register()
+    await choose({ resolver: uri(R), input: { theme: "dark" } })
+    const release = hold()
+    const choice = start([uri(A)])
+    await flush()
+    await move(R, "/ws/new.resolver.json")
+    expect(activeResolution()).toEqual({
+      resolver: uri("/ws/new.resolver.json"),
+      input: { theme: "dark" },
+    })
+    release()
+    await choice
+    await flush()
+    expect(activeResolution()).toBeUndefined()
+  })
+
+  it("has its new name at once while an earlier rename is being saved", async () => {
+    const item = await register({ "tokenAtlas.activeSet": [uri(B)] })
+    const release = hold()
+    await move(B, "/ws/tmp.tokens.json")
+    await move("/ws/tmp.tokens.json", NEW)
+    expect(item.text).toBe("$(symbol-color) new")
+    expect(await inkFile()).toBe(uri(NEW))
+    release()
+    await flush()
+    expect(activeSet()).toEqual([uri(NEW)])
+    expect(state.get("tokenAtlas.activeSet")).toEqual([uri(NEW)])
+  })
+
+  it("is stored under its new name when the choice cannot be saved", async () => {
+    await register({ "tokenAtlas.activeSet": [uri(B)] })
+    const release = hold()
+    let left = 1 // the save fails; putting back what was stored does not
+    refuses = key => key === "tokenAtlas.activeSet" && left-- > 0
+    const refused = expect(start([uri(A)])).rejects.toThrow("Unable to save.")
+    await flush()
+    await move(B, NEW)
+    release()
+    await refused
+    await flush()
+    expect(activeSet()).toEqual([uri(NEW)])
+    expect(state.get("tokenAtlas.activeSet")).toEqual([uri(NEW)])
+  })
+
+  it("is not ticked in the picker as a source of the active resolution", async () => {
+    stub.disk.set(R, resolver("App", { theme }))
+    await register()
+    const light = { resolver: uri(R), input: { theme: "light" } }
+    await choose(light)
+    const release = hold()
+    const earlier = start(light)
+    const asked = answerPicks(
+      items => {
+        stub.moveOnDisk(B, NEW)
+        renamed(B, NEW)
+        return items.find(i => i.label === "$(files) Choose files…")
+      },
+      () => undefined,
+    )
+    const later = start(undefined)
+    await flush()
+    const ticked = asked[1].items.filter(i => i.picked)
+    expect(ticked.map(i => i.uri)).toEqual([uri(A)])
+    release()
+    await Promise.all([earlier, later])
+  })
+
+  it("stores nothing more when neither set has it", async () => {
+    await register({ "tokenAtlas.activeSet": [uri(A)] })
+    const release = hold()
+    const choice = start([uri(A)])
+    await flush()
+    const before = updates
+    await move(B, NEW)
+    release()
+    await choice
+    await flush()
+    expect(updates).toBe(before)
   })
 })
 
