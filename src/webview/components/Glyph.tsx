@@ -39,7 +39,7 @@ export function Glyph({
       const hex = toHex(value)
       if (!hex) return null
       if (!onPick) return <Swatch background={hex} width={12} />
-      const { colorSpace, alpha } = keptOf(base, "srgb")
+      const { colorSpace, alpha } = keptOf(base)
       return (
         <span className="glyph">
           <ColorSwatchInput
