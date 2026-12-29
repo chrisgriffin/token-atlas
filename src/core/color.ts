@@ -87,10 +87,11 @@ function colorjsId(space: string): string {
   return TO_COLORJS[space] ?? "srgb"
 }
 
-/** A coordinate as a number: `"none"`, and anything else that is none, is 0. */
+/** A coordinate as a number: `"none"`, and anything else that is no finite number, is 0. */
 function coord(n: unknown): number {
   // Coords colorjs parsed from a CSS string are `Number` objects, not primitives.
-  return Number(n) || 0
+  const v = Number(n)
+  return Number.isFinite(v) ? v : 0
 }
 
 function num(n: number): number {
@@ -299,7 +300,7 @@ export function buildFromHex(
 }
 
 /** Build a DTCG color from explicit components in a space, one that is no
- *  number read as 0: colorjs would make the hex of it `#NaNNaNNaN`. */
+ *  finite number read as 0: colorjs would make the hex of it `#NaNNaNNaN`. */
 export function buildFromComponents(
   colorSpace: string,
   components: number[],
