@@ -23,7 +23,13 @@ import {
   type Duration,
 } from "./fields"
 import { CubicBezierEditor, FontWeightEditor, writeFamily } from "./primitive"
-import { fromHexBox, hexText, keptOf, withReadAlpha } from "./color"
+import {
+  fromHexBox,
+  hexStandsIn,
+  hexText,
+  keptOf,
+  withReadAlpha,
+} from "./color"
 import { STROKE_KEYWORDS } from "../lib/css"
 import { starterColor } from "../lib/defaults"
 
@@ -101,7 +107,12 @@ function ColorSubField({
   return (
     <Row>
       <ColorSwatchInput hex={hex} size={26} onPick={write} />
-      <TextInput mono value={hex} onCommit={write} />
+      <TextInput
+        mono
+        value={hex}
+        standIn={hexStandsIn(value)}
+        onCommit={write}
+      />
     </Row>
   )
 }

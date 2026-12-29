@@ -24,6 +24,7 @@ import {
   colorOf,
   fromHexBox,
   toColor,
+  hexStandsIn,
   hexText,
   withReadAlpha,
   type DtcgColor,
@@ -35,7 +36,8 @@ export function ColorEditor({ value, onChange, resolved }: EditorProps) {
   // An alpha that is no number shows as an empty box, and an edit drops it.
   const color = withReadAlpha(written, resolved)
   // From `value`, not `written`, whose components are rounded.
-  const hex = hexText(withReadAlpha(value, resolved))
+  const read = withReadAlpha(value, resolved)
+  const hex = hexText(read)
   const shownAlpha = color.alpha ?? (written.alpha === undefined ? 1 : NaN)
   const labels = CHANNEL_LABELS[color.colorSpace] ?? ["1", "2", "3"]
   // Color text's edits build from the text, exact: `written` rounds it.
@@ -84,7 +86,12 @@ export function ColorEditor({ value, onChange, resolved }: EditorProps) {
         <ColorSwatchInput hex={hex} size={30} onPick={changeHex} />
         <label style={{ width: 120 }}>
           <span className="field-label">Hex</span>
-          <TextInput mono value={hex} onCommit={changeHex} />
+          <TextInput
+            mono
+            value={hex}
+            standIn={hexStandsIn(read)}
+            onCommit={changeHex}
+          />
         </label>
         <label>
           <span className="field-label">Color space</span>

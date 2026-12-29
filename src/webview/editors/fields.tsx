@@ -230,11 +230,14 @@ export function RefValue({
 
 export function TextInput({
   value,
+  standIn,
   onCommit,
   placeholder,
   mono,
 }: {
   value: string
+  /** True when `value` only stands in for one it has not: typed, it commits. */
+  standIn?: boolean
   /** False says `value` will not change to answer it. */
   onCommit: (v: string) => boolean | void
   placeholder?: string
@@ -242,7 +245,10 @@ export function TextInput({
 }) {
   const latest = useRef(value)
   latest.current = value
-  const live = useLiveDraft(value, d => d !== latest.current && onCommit(d))
+  const live = useLiveDraft(
+    value,
+    d => (standIn || d !== latest.current) && onCommit(d),
+  )
   return (
     <input
       className={mono ? "mono" : undefined}

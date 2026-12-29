@@ -26,6 +26,9 @@ export {
 /** What a hex box shows for a color value, black when no hex can. */
 export const hexText = (value: unknown): string => toHex(value) ?? "#000000"
 
+/** Whether that black only stands in, for a color no hex can show. */
+export const hexStandsIn = (value: unknown): boolean => toHex(value) === null
+
 /** `value` with an alpha the panel can show: a reference counts as the number it
  *  has in `resolved`, and any other alpha that is no number is dropped. */
 export function withReadAlpha<T>(value: T, resolved: unknown): T {
