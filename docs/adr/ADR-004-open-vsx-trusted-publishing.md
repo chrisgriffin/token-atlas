@@ -11,7 +11,7 @@ Implemented by [#87](https://github.com/chrisgriffin/token-atlas/issues/87) and 
 
 Release v1.1.0 reached the VS Code Marketplace and skipped Open VSX, and the run was green: the shared release workflow prints `Open VSX publish skipped: no OVSX_PAT secret, and no id-token: write` and exits 0. Open VSX kept serving 1.0.0.
 
-The shared workflow offers two routes to Open VSX: a stored `OVSX_PAT` secret, or trusted publishing, which trades the run's OIDC token for a short-lived publishing token and needs `id-token: write` from the caller. The shared body has no `permissions:` key, so the caller's grant is the whole ceiling, and this repo's stub granted `contents: write` only. The open-vsx.org registration and the `OVSX_PAT` question are tracked in chrisgriffin/ops#2002.
+The shared workflow offers two routes to Open VSX: a stored `OVSX_PAT` secret, or trusted publishing, which trades the run's OIDC token for a short-lived publishing token and needs `id-token: write` from the caller. The shared body has no `permissions:` key, so the caller's grant is the whole ceiling, and this repo's stub granted `contents: write` only. The open-vsx.org registration and the `OVSX_PAT` question are the owner's.
 
 ## Decision
 

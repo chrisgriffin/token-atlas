@@ -10,11 +10,11 @@ The notice from the v1.1.0 run names both missing routes at once:
 ##[notice]Open VSX publish skipped: no OVSX_PAT secret, and no id-token: write, on chrisgriffin/token-atlas.
 ```
 
-`OVSX_PAT` is a repository secret only the owner can set, and the step's env dump shows it empty. The other route needs no secret: `_reusable-create-github-release.yml` publishes to Open VSX by **trusted publishing** when the caller grants `id-token: write`, trading the run's OIDC token for a short-lived publishing token. Chris has said the trusted-publishing registration on open-vsx.org is done (ops#2002, 2026-11-08).
+`OVSX_PAT` is a repository secret only the owner can set, and the step's env dump shows it empty. The other route needs no secret: `_reusable-create-github-release.yml` publishes to Open VSX by **trusted publishing** when the caller grants `id-token: write`, trading the run's OIDC token for a short-lived publishing token. Chris has said the trusted-publishing registration on open-vsx.org is done (2026-11-08).
 
 This repo's `create-github-release.yml` grants `permissions: contents: write` only, so that branch of the shared workflow could never be taken, whatever is registered. Adding the grant is a one-line change in this repo and is the only part of this that is not the owner's.
 
-**Either outcome of that change is an improvement.** If the registration is in place, Open VSX starts receiving releases. If it is not, the shared workflow's `--trusted-publishing` fails rather than falling back, so the next release goes **red** instead of green-with-a-notice — which turns an invisible gap into a visible one and is the information needed to finish ops#2002.
+**Either outcome of that change is an improvement.** If the registration is in place, Open VSX starts receiving releases. If it is not, the shared workflow's `--trusted-publishing` fails rather than falling back, so the next release goes **red** instead of green-with-a-notice — which turns an invisible gap into a visible one and is the information needed to finish that registration.
 
 ## User scenarios
 
@@ -24,10 +24,10 @@ This repo's `create-github-release.yml` grants `permissions: contents: write` on
 
 ## Non-goals
 
-- Setting an `OVSX_PAT` secret. That is the owner's and is tracked on `chrisgriffin/ops#2002`; this spec takes the route that needs no secret.
+- Setting an `OVSX_PAT` secret. That is the owner's; this spec takes the route that needs no secret.
 - Any change to `_reusable-create-github-release.yml` in `chrisgriffin/workflows`. The shared body already supports both routes and is behaving as designed; only this caller's `permissions:` is short.
 - Republishing 1.1.0 to Open VSX by hand, or any change to what the release builds or attaches.
-- A check that a release reached every registry its stub names — the systemic gap, filed as `chrisgriffin/ops#2273`.
+- A check that a release reached every registry its stub names — the systemic gap, filed separately.
 
 ## Success criteria
 
