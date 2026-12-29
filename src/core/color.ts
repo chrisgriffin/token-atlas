@@ -103,6 +103,15 @@ function clamp01(n: number): number {
   return Math.max(0, Math.min(1, n))
 }
 
+/** Color text as a colorjs Color, a channel it lacks (`none`) read as 0:
+ *  colorjs makes it NaN, and `hsl(none 50% 50%)` the hex `#NaNNaNNaN`. A
+ *  missing alpha stays NaN. Throws when the text is no color. */
+function fromText(text: string): Color {
+  const { space, coords, alpha } = new Color(text)
+  const read = coords.map(c => (Number.isNaN(Number(c)) ? 0 : Number(c)))
+  return new Color(space, read as [number, number, number], alpha)
+}
+
 /**
  * Parse any token color value into a colorjs Color, or null. A DTCG object
  * needs exactly three components, each a finite number or `"none"` (read as
@@ -111,7 +120,7 @@ function clamp01(n: number): number {
  */
 export function toColor(value: unknown): Color | null {
   try {
-    if (typeof value === "string") return new Color(value)
+    if (typeof value === "string") return fromText(value)
     if (isDtcgColor(value)) {
       const { components, alpha } = value as {
         components: unknown[]
@@ -278,7 +287,7 @@ export function buildFromColor(
  */
 export function fromCssColor(text: string): DtcgColor | null {
   try {
-    const source = new Color(text)
+    const source = fromText(text)
     const space =
       COLOR_SPACES.find(s => TO_COLORJS[s] === source.space.id) ?? "srgb"
     return buildFromColor(source, space)
@@ -293,7 +302,7 @@ export function buildFromHex(
   colorSpace: string,
 ): DtcgColor | null {
   try {
-    return buildFromColor(new Color(hex), colorSpace)
+    return buildFromColor(fromText(hex), colorSpace)
   } catch {
     return null
   }

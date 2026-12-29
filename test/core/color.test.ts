@@ -7,6 +7,7 @@ import {
   isDtcgColor,
   cssColorStrings,
   wcagContrast,
+  buildFromColor,
   buildFromComponents,
   fromCssColor,
   rgba01ToHex,
@@ -99,6 +100,40 @@ describe("wcagContrast", () => {
   it("returns null when either side is not a color", () => {
     expect(wcagContrast("nope", "#ffffff")).toBeNull()
     expect(wcagContrast("#ffffff", { value: 4, unit: "px" })).toBeNull()
+  })
+})
+
+describe("color text with a missing part (#275)", () => {
+  // Each with the color object it reads as: 0 for the part it lacks.
+  const texts: Array<[string, string, number[]]> = [
+    ["hsl(none 50% 50%)", "hsl", [0, 50, 50]],
+    ["hsl(120 none 50%)", "hsl", [120, 0, 50]],
+    ["hsl(120 50% none)", "hsl", [120, 50, 0]],
+    ["hwb(none 10% 10%)", "hwb", [0, 10, 10]],
+    ["color(srgb none 0.5 0)", "srgb", [0, 0.5, 0]],
+    ["color(display-p3 none 1 0)", "display-p3", [0, 1, 0]],
+    ["lab(50% none 20)", "lab", [50, 0, 20]],
+    ["lch(50% 30 none)", "lch", [50, 30, 0]],
+    ["oklch(0.7 0.1 none)", "oklch", [0.7, 0.1, 0]],
+  ]
+
+  it.each(texts)("has the hex of its color: %s", (text, colorSpace, parts) => {
+    const hex = toHex({ colorSpace, components: parts })
+    expect(hex).toMatch(/^#[0-9a-f]{6}$/)
+    expect(toHex(text)).toBe(hex)
+    expect(cssColorStrings(text)!.hex).toBe(hex)
+    const written = { colorSpace, components: parts, hex }
+    expect(fromCssColor(text)).toEqual(written)
+    expect(buildFromHex(text, colorSpace)).toEqual(written)
+  })
+
+  it.each(texts)("stays that color in another space: %s", (text, ...color) => {
+    const value = { colorSpace: color[0], components: color[1] }
+    expect(toRgba01(text)).toEqual(toRgba01(value))
+    for (const space of ["srgb", "hsl", "oklch"])
+      expect(buildFromColor(toColor(text)!, space)).toEqual(
+        buildFromColor(toColor(value)!, space),
+      )
   })
 })
 

@@ -141,6 +141,19 @@ describe("ColorEditor", () => {
     })
   })
 
+  it("keeps color text with a missing part the same color in a new space (#275)", () => {
+    const onChange = mount(ColorEditor, "hsl(none 50% 50%)")
+    expect(hexField("#bf4040")).toBeTruthy()
+    fireEvent.change(screen.getByDisplayValue("hsl"), {
+      target: { value: "srgb" },
+    })
+    expect(onChange).toHaveBeenCalledWith({
+      colorSpace: "srgb",
+      components: [0.75, 0.25, 0.25],
+      hex: "#bf4040",
+    })
+  })
+
   it("ignores a hex that does not parse", () => {
     const onChange = mount(ColorEditor, red)
     type(hexField("#ff0000"), "not a color")
