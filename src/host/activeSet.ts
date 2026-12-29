@@ -126,6 +126,18 @@ export function registerActiveSet(context: vscode.ExtensionContext): void {
   /** How many of them the active set has followed. */
   let followed = 0
 
+  /** The token and resolver files, with how many renames their names hold:
+   *  scanned again while a rename lands during the scan, since the scan may
+   *  or may not carry it, and naming it twice moves an entry too far. */
+  const scan = async () => {
+    for (;;) {
+      const known = renames.length
+      const files = await findTokenFiles()
+      const found = await findResolverFiles()
+      if (renames.length === known) return { known, files, found }
+    }
+  }
+
   /** Makes a choice the active set once it is saved. One that cannot be puts
    *  back what was stored, as VS Code holds the new values even then. The
    *  choice is worked out in its turn, from the set it finds, and follows the
@@ -178,7 +190,7 @@ export function registerActiveSet(context: vscode.ExtensionContext): void {
   const refresh = async () => {
     const files = await findTokenFiles()
     const themes = themesIn(files)
-    const resolvers = await resolversIn()
+    const resolvers = resolversIn(await findResolverFiles())
     if (files.length < 2 && themes.length === 0 && resolvers.length === 0) {
       statusBar.hide()
       return
@@ -221,19 +233,14 @@ export function registerActiveSet(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand(
       "tokenAtlas.chooseActiveSet",
       async (uris?: string[] | (ResolutionArg & { keepOthers?: boolean })) => {
-        const known = renames.length
-        const files = await findTokenFiles()
+        const { known, files, found } = await scan()
+        const resolvers = resolversIn(found)
         if (uris && !Array.isArray(uris)) {
           // Written by hand in a task or keybinding, so checked: a bad one
           // stores nothing rather than a partial set (§6.1).
-          const found = (await findResolverFiles()).find(
-            r => r.uri.toString() === uris.resolver,
-          )
-          if (!found)
+          if (!found.some(r => r.uri.toString() === uris.resolver))
             throw new Error(`No resolver document at ${uris.resolver}.`)
-          const doc = (await resolversIn()).find(
-            r => r.uri.toString() === uris.resolver,
-          )
+          const doc = resolvers.find(r => r.uri.toString() === uris.resolver)
           if (!doc)
             throw new Error(
               `${uris.resolver} is not a readable resolver document.`,
@@ -275,7 +282,6 @@ export function registerActiveSet(context: vscode.ExtensionContext): void {
         // themes; offer those first, since they are the choice its author
         // already made. A resolver is the DTCG spec's way, so it leads.
         const themes = themesIn(files)
-        const resolvers = await resolversIn()
         if (themes.length || resolvers.length) {
           const BY_FILE = "$(files) Choose files…"
           type Item = vscode.QuickPickItem & {
@@ -390,9 +396,9 @@ export function registerActiveSet(context: vscode.ExtensionContext): void {
   void refresh()
 }
 
-/** Every readable resolver document, in workspace order. */
-async function resolversIn(): Promise<ResolverDoc[]> {
-  return (await findResolverFiles()).flatMap(({ uri, text }) => {
+/** Every readable resolver document of `found`, in workspace order. */
+function resolversIn(found: ReadonlyArray<TokenFile>): ResolverDoc[] {
+  return found.flatMap(({ uri, text }) => {
     const { resolver } = parseResolver(text)
     return resolver
       ? [{ uri, resolver, name: resolver.name ?? shortName(uri) }]

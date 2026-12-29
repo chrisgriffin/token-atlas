@@ -358,6 +358,30 @@ describe("a choice made before another change landed (#247)", () => {
     expect(activeSet()).toEqual([uri(A)])
   })
 
+  it("names a choice by the renames its scan already holds", async () => {
+    // Choose Active Set finds the index rescanning, and two files swap names
+    // while it scans: the scan lists them as renamed, so neither moves again.
+    stub.disk.delete(C)
+    await register({ "tokenAtlas.activeSet": [uri(B)] })
+    const tmp = "/ws/tmp.json"
+    const findFiles = stub.workspace.findFiles.bind(stub.workspace)
+    vi.spyOn(stub.workspace, "findFiles").mockImplementationOnce(
+      async (...args) => {
+        await new Promise(r => setImmediate(r))
+        renamed(A, tmp)
+        renamed(B, A)
+        renamed(tmp, B)
+        return findFiles(...args)
+      },
+    )
+    invalidateWorkspaceIndex()
+    const asked = answerPicks(items => [items.find(i => i.uri === uri(A))])
+    await choose()
+    expect(asked[0].items.map(i => i.uri)).toEqual([uri(A), uri(B)])
+    expect(activeSet()).toEqual([uri(A)])
+    expect(state.get("tokenAtlas.activeSet")).toEqual([uri(A)])
+  })
+
   it("follows a resolver renamed while the picker was open", async () => {
     const theme = { contexts: ["light", "dark"] }
     stub.disk.set(R, resolver("App", { theme }))
