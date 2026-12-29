@@ -480,11 +480,7 @@ describe("a choice made as a file is renamed (#253)", () => {
   /** Renames a file or folder as VS Code does, which tells of it before the
    *  file watcher tells of the files gone and new. */
   const move = (from: string, to: string) => {
-    for (const [path, text] of [...stub.disk])
-      if (path === from || path.startsWith(`${from}/`)) {
-        stub.disk.delete(path)
-        stub.disk.set(to + path.slice(from.length), text)
-      }
+    stub.moveOnDisk(from, to)
     renamed(from, to)
   }
   /** Makes `change` while the next command scans the workspace. */

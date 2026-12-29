@@ -153,3 +153,102 @@ describe("workspace index", () => {
     expect([...index.keys()].sort()).toEqual(["x", "z"])
   })
 })
+
+describe("a rename the file watcher reports before the scan it began ends (#262)", () => {
+  const paths = async () => (await findTokenFiles()).map(f => f.uri.path)
+  const emit = (kind: string, path: string) =>
+    stub.emit(`watcher.${kind}`, stub.Uri.file(path))
+
+  /** Renames a file or folder as VS Code does, a moment before the watcher tells. */
+  const rename = (from: string, to: string) => {
+    stub.moveOnDisk(from, to)
+    stub.emit("onDidRenameFiles", {
+      files: [{ oldUri: stub.Uri.file(from), newUri: stub.Uri.file(to) }],
+    })
+  }
+
+  // The status bar and an open editor ask again each time the index changes.
+  beforeEach(async () => {
+    await paths()
+    onDidInvalidateWorkspaceIndex(() => void findTokenFiles())
+    work()
+  })
+
+  it.each([
+    ["a .json file", "/ws/tokens0.json", "/ws/new.json", "/ws/new.json"],
+    ["a .tokens file", "/ws/tokens0.json", "/ws/a.tokens", "/ws/a.tokens"],
+    ["a folder", "/ws/sub", "/ws/moved", "/ws/moved/s.json"],
+  ])("scans once: %s", async (_, from, to, created) => {
+    stub.disk.set("/ws/sub/s.json", token("s", 1))
+    invalidateWorkspaceIndex()
+    await paths()
+    work()
+    rename(from, to)
+    emit("delete", from)
+    emit("create", created)
+    await sleep(150)
+    const found = await paths()
+    expect(found).toContain(created)
+    expect(found.some(p => p.startsWith(from))).toBe(false)
+    expect(work().findFiles).toBe(1)
+  })
+
+  it("scans once for each of two renames, the second during the first's scan", async () => {
+    rename("/ws/tokens0.json", "/ws/new.json")
+    emit("delete", "/ws/tokens0.json")
+    rename("/ws/new.json", "/ws/newer.json")
+    emit("create", "/ws/newer.json")
+    await sleep(150)
+    expect(await paths()).toContain("/ws/newer.json")
+    expect(work().findFiles).toBe(2)
+  })
+
+  it("scans once for each of two renames, the first reported during the second's scan", async () => {
+    rename("/ws/tokens0.json", "/ws/new.json")
+    await paths()
+    rename("/ws/tokens1.json", "/ws/newer.json")
+    emit("delete", "/ws/tokens0.json")
+    emit("create", "/ws/new.json")
+    await sleep(150)
+    expect(await paths()).toContain("/ws/newer.json")
+    expect(work().findFiles).toBe(2)
+  })
+
+  it("reads the edits of a renamed file that opens again after the scan", async () => {
+    rename("/ws/tokens0.json", "/ws/new.json")
+    emit("create", "/ws/new.json")
+    await paths()
+    stub.openDocument("/ws/new.json", token("unsaved", 1))
+    await sleep(150)
+    expect([...(await buildWorkspaceIndex()).keys()]).toContain("unsaved")
+    expect(work().findFiles).toBe(1)
+  })
+
+  it("reads a renamed file again that was written as the scan read it", async () => {
+    rename("/ws/tokens0.json", "/ws/new.json")
+    const { readFile } = stub.workspace.fs
+    vi.spyOn(stub.workspace.fs, "readFile").mockImplementation(async uri => {
+      const bytes = await readFile(uri)
+      if (uri.path === "/ws/new.json")
+        stub.disk.set("/ws/new.json", token("late", 1))
+      return bytes
+    })
+    emit("create", "/ws/new.json")
+    await sleep(150)
+    expect([...(await buildWorkspaceIndex()).keys()]).toContain("late")
+    expect(work().findFiles).toBe(1)
+    vi.restoreAllMocks()
+  })
+
+  it("still scans again for another file made or deleted meanwhile", async () => {
+    rename("/ws/tokens0.json", "/ws/new.json")
+    stub.disk.set("/ws/other.tokens", token("o", 1))
+    emit("create", "/ws/other.tokens")
+    stub.disk.delete("/ws/tokens1.json")
+    emit("delete", "/ws/tokens1.json")
+    const found = await paths()
+    expect(found).toContain("/ws/other.tokens")
+    expect(found).not.toContain("/ws/tokens1.json")
+    expect(work().findFiles).toBe(3)
+  })
+})
