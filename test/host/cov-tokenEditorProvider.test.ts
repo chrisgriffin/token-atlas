@@ -993,6 +993,7 @@ describe("modes", () => {
             resolved: "#ffffff",
             type: "color",
             file: "light.tokens.json",
+            held: true,
           },
         },
         dark: {
@@ -1001,6 +1002,7 @@ describe("modes", () => {
             resolved: "#000000",
             type: "color",
             file: "dark.tokens.json",
+            held: true,
           },
         },
         none: {
@@ -1032,6 +1034,7 @@ describe("modes", () => {
         resolved: "#101010",
         type: "color",
         file: "dark.tokens.json",
+        held: true,
       },
     })
     stub.workspace.workspaceFolders = []

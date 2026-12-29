@@ -102,7 +102,15 @@ export function inlineModeValues(
         [...tokens].map(([key, token]): [string, ModeCell] => {
           const { value, resolvedValue } = tokenIn(token, mode, lookup)
           const written = inlineModes(token).some(m => m.mode === mode)
-          return [key, { value, resolved: resolvedValue, fallback: !written }]
+          return [
+            key,
+            {
+              value,
+              resolved: resolvedValue,
+              fallback: !written,
+              ...(written && { held: true }),
+            },
+          ]
         }),
       ),
     ]),

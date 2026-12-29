@@ -45,6 +45,8 @@ export interface ModeCell {
   /** For modes inside tokens (`inlineModes.ts`): the token writes no value for
    *  this mode, so it takes its `$value`. */
   fallback?: boolean
+  /** `file` itself holds the token, not a file or pointer it builds on. */
+  held?: boolean
 }
 
 const clean = (file: string) => file.replace(/^(\.\/)+/, "")
@@ -244,7 +246,7 @@ export function typeInModes(
   key: string,
 ): TokenType | undefined {
   const cell = values[context]?.[key]
-  const holdsValue = cell?.value !== undefined && !cell.follows
+  const holdsValue = cell?.value !== undefined && !!cell.held
   if (cell?.type || (holdsValue && aliasTarget(cell.value) === undefined))
     return cell.type
   return Object.values(values)
@@ -308,6 +310,7 @@ export function contextValues(
           type: token?.resolvedType ?? types?.get(key),
           file,
           follows: file && others.length ? others : undefined,
+          ...(own?.tokens.has(key) && { held: true }),
         },
       ]
     }),

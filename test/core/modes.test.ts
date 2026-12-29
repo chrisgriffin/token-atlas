@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest"
 import { readFileSync } from "node:fs"
-import { contextValues, modeOf } from "../../src/core/modes"
+import { contextValues, modeOf, typeInModes } from "../../src/core/modes"
 import { parseResolver } from "../../src/core/resolver"
 
 const DIR = "examples/09-resolver/"
@@ -112,6 +112,41 @@ describe("contextValues", () => {
     })
   })
 
+  it("takes another mode's type for a value only a pointer gives a mode, not its own file (#278)", () => {
+    const { resolver } = parseResolver(
+      JSON.stringify({
+        version: "2025.10",
+        modifiers: {
+          theme: {
+            contexts: {
+              light: [{ $ref: "light.json" }],
+              lightHC: [{ $ref: "base.json#/theme" }, { $ref: "lightHC.json" }],
+            },
+          },
+        },
+        resolutionOrder: [{ $ref: "#/modifiers/theme" }],
+      }),
+    )
+    const files: Record<string, string> = {
+      "light.json": JSON.stringify({
+        g: { bg: { $type: "color", $value: "#ffffff" } },
+      }),
+      "base.json": JSON.stringify({ theme: { g: { bg: { $value: "#000" } } } }),
+      "lightHC.json": "{}",
+    }
+    const values = Object.fromEntries(
+      ["light", "lightHC"].map(c => [
+        c,
+        contextValues(resolver!, resolver!.modifiers[0], c, f => files[f], [
+          "g.bg",
+        ]),
+      ]),
+    )
+    expect(values.lightHC["g.bg"].held).toBeUndefined()
+    expect(values.light["g.bg"].held).toBe(true)
+    expect(typeInModes(values, "lightHC", "g.bg")).toBe("color")
+  })
+
   it("leaves a token the context does not define without a value", () => {
     const cell = contextValues(resolver!, theme, "dark", read, [
       "theme.missing",
@@ -158,12 +193,14 @@ describe("core model fixes — mode columns and $extends", () => {
       resolved: 2,
       type: "number",
       file: "dark.json",
+      held: true,
     })
     expect(cells["base.gap"]).toEqual({
       value: 2,
       resolved: 2,
       type: "number",
       file: "dark.json",
+      held: true,
     })
   })
 })

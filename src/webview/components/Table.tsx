@@ -1088,8 +1088,11 @@ function ValueCell({
             // before; one a group gave goes with the group's.
             const was = token.typeIsInherited ? undefined : token.type
             // The one a value typed over a reference keeps, or takes from
-            // another mode, comes before a group's, as the file has it.
-            const own = latest.typeIsInherited ? undefined : newType
+            // another mode, comes before a group's, as the file has it. Over
+            // a value, a type on its way is the open file's once it lands,
+            // which the host takes before another mode's.
+            const own =
+              latest.typeIsInherited && token.isAlias ? undefined : newType
             const typed =
               own ??
               (token.isAlias || token.resolvedType !== token.type
