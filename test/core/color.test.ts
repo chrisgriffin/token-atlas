@@ -132,7 +132,7 @@ describe("the hex of a color with a none component (#259)", () => {
     ["srgb", ["none", 0.5, 0.5]],
     ["hsl", [Infinity, 50, 50]],
     ["hsl", [120, -Infinity, 50]],
-    ["hsl", [120, 50, 1e999]],
+    ["hsl", [120, 50, JSON.parse("1e999")]],
     ["lch", [50, 20, Infinity]],
     ["srgb", [NaN, 0.5, 0.5]],
   ])("is the hex of the color it writes: %s %j", (space, components) => {
