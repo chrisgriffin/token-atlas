@@ -258,11 +258,13 @@ describe("Table mode columns", () => {
     renderTable({ modes, scopePath: ["space"] })
     const cells = rows()[0].querySelectorAll("td")
     const dark = cells[2].querySelector(".cell")!
-    expect(dark.getAttribute("title")).toBe("nope → unresolved")
+    expect(dark.getAttribute("title")).toBe(
+      "nope → unresolved\nRead-only: this mode has no file of yours to write",
+    )
     const dim = cells[3].querySelector(".cell")!
     expect(dim.textContent).toBe("—")
     expect(dim.getAttribute("title")).toBe(
-      "Read-only: no file of this mode's own to write",
+      "Read-only: this mode has no file of yours to write",
     )
   })
 })

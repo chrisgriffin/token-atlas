@@ -920,6 +920,65 @@ describe("modes", () => {
     stub.workspace.workspaceFolders = []
   })
 
+  it.each([
+    ["listed in tokenAtlas.packages", ["acme"]],
+    ["not listed", []],
+  ])(
+    "never writes a mode's value into an installed package's file, %s (#272)",
+    async (_, packages) => {
+      stub.workspace.workspaceFolders = [
+        { uri: stub.Uri.file("/ws"), name: "ws", index: 0 },
+      ]
+      stub.settings.global.packages = packages
+      const DARK = "/ws/node_modules/acme/dark.tokens.json"
+      stub.disk.set(DARK, mode("#101010"))
+      const { send, posted } = await openLight({
+        contexts: {
+          light: [{ $ref: "light.tokens.json" }],
+          dark: [
+            { $ref: "dark.tokens.json" },
+            { $ref: "./node_modules/acme/dark.tokens.json" },
+          ],
+          mine: [
+            { $ref: "./node_modules/acme/dark.tokens.json" },
+            { $ref: "dark.tokens.json" },
+          ],
+        },
+        default: "light",
+      })
+      const path = ["color", "bg"]
+      const set = { type: "setModeValue" as const, path, value: "#222222" }
+      await send({ ...set, context: "dark" })
+      const texts = () =>
+        stub.workspace.textDocuments
+          .filter(d => d.uri.path === DARK)
+          .map(d => d.getText())
+      expect(texts().filter(t => t !== mode("#101010"))).toEqual([])
+
+      const values = (await modesOf(send, posted))!.values
+      expect(values.dark["color.bg"].file).toBeUndefined()
+      expect(values.mine["color.bg"].file).toBe("dark.tokens.json")
+      stub.workspace.workspaceFolders = []
+    },
+  )
+
+  it("never writes a mode's value into an installed package's file, from one of its own (#272)", async () => {
+    stub.settings.global.exclude = [] // else no resolver there is read
+    const HOME = "/ws/node_modules/acme"
+    stub.disk.set(`${HOME}/theme.resolver.json`, resolver(THEME))
+    stub.disk.set(`${HOME}/dark.tokens.json`, mode("#101010"))
+    stub.disk.set(`${HOME}/light.tokens.json`, mode("#ffffff"))
+    invalidateWorkspaceIndex()
+    const { send, posted } = await openEditor(
+      `${HOME}/light.tokens.json`,
+      mode("#ffffff"),
+    )
+    const values = (await modesOf(send, posted))!.values
+    expect(values.dark["color.bg"].file).toBeUndefined()
+    // The open file's own, which tells it among the files a mode follows.
+    expect(values.light["color.bg"].file).toBe("light.tokens.json")
+  })
+
   it("marks the active resolution's context, its default, or its own when the input names none", async () => {
     const resolverUri = stub.Uri.file(RESOLVER).toString()
     const { send, posted } = await openLight()

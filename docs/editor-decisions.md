@@ -65,6 +65,7 @@ The header is still open to a better design. Until it gets one:
 - **A mode built from several files writes to its last one.** Editing `darkHighContrast` adds an override there and never changes the `dark` file under it.
 - **The component tier has no modes.** A resolver gives mode columns only to a file that is the last whole file of one of its contexts. A file only a set lists gets none from it.
 - **Tokens Studio `$themes` get no mode columns.** They are sets inside one file, not a file per mode.
+- **A mode whose last file is an installed package's is read-only beside your own file.** The next install would discard an edit there, and it never goes to a file beneath instead, where the package's value would still win.
 - **A file whose own tokens hold `$extensions.mode` values gets the switch and the columns too.** An edit writes that mode's entry in the same file. When a resolver also lists the file as a mode, the resolver's modes show instead.
 - **A resolver's modes also switch from the status bar**, or with **Token Atlas: Choose Active Token Files** (`src/host/activeSet.ts`). Modes inside the tokens switch only in the editor.
 
