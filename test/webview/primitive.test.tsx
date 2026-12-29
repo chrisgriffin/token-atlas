@@ -62,6 +62,20 @@ describe("ColorEditor", () => {
     })
   })
 
+  it("writes the hex of a color with a none component when another is typed (#259)", () => {
+    const onChange = mount(ColorEditor, {
+      colorSpace: "hsl",
+      components: ["none", 0, 50],
+      hex: "#808080",
+    })
+    type(screen.getByLabelText("L"), "100")
+    expect(onChange).toHaveBeenCalledWith({
+      colorSpace: "hsl",
+      components: [0, 0, 100],
+      hex: "#ffffff",
+    })
+  })
+
   it("writes alpha, clamped to 0..1", () => {
     const onChange = mount(ColorEditor, red)
     type(numbers()[3], "1.5")

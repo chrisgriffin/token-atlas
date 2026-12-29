@@ -114,12 +114,16 @@ let active: string[] = []
  */
 let ordered = false
 
-/** True when any part of `uri` contributes to the workspace index. */
-export function isActive(uri: vscode.Uri): boolean {
+/** True when any part of `uri` contributes to the workspace index, or would
+ *  with `entries` as the active set. */
+export function isActive(
+  uri: vscode.Uri | string,
+  entries: readonly string[] = active,
+): boolean {
   const key = uri.toString()
   return (
-    active.length === 0 ||
-    active.some(e => e === key || e.startsWith(`${key}#`))
+    entries.length === 0 ||
+    entries.some(e => e === key || e.startsWith(`${key}#`))
   )
 }
 
