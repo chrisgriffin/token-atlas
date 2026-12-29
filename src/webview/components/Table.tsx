@@ -105,7 +105,7 @@ interface TableProps {
   /** Validation issues keyed by dotted path. */
   issues: Map<string, ValidationIssue[]>
   /** A row's token with the edits still on their way to the file; in another
-   *  mode's column, with that mode's, or the token's own where it `follows`. */
+   *  mode's column, with that mode's, or those to a value it `follows`. */
   latest?: (token: TokenNode, mode?: string, follows?: boolean) => TokenNode
   onSelect: (path: string[]) => void
   onOpen: (path: string[]) => void
@@ -135,7 +135,7 @@ interface Cell {
   /** The token an edit here builds on, with the edits still on their way. */
   latest: TokenNode
   /** An edit of this cell's own is on its way, which typing back what it
-   *  shows undoes; one to Value a following cell builds on is not. */
+   *  shows undoes; one to a value this cell only follows is not. */
   stale: boolean
   setValue?: (value: unknown) => void
   /** The mode this token writes no value for, so the cell shows its `$value`. */
@@ -733,8 +733,7 @@ export function Table({
                             const token = modeToken(node, cell)
                             return {
                               token,
-                              // One that follows Value builds on Value's.
-                              latest: latest(token, c, !!cell?.fallback),
+                              latest: latest(token, c),
                               stale:
                                 latest(token, c, false).value !== token.value,
                               setValue:

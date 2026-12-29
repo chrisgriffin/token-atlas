@@ -50,6 +50,68 @@ describe("contextValues", () => {
     expect(hc["theme.accent"].file).toBe("theme/high-contrast.tokens.json")
   })
 
+  describe("the files a mode built on another takes its value from (#254)", () => {
+    const { resolver } = parseResolver(
+      JSON.stringify({
+        version: "2025.10",
+        sets: {
+          base: { sources: [{ $ref: "base.json" }, { $ref: "part.json#/in" }] },
+          last: { sources: [{ $ref: "last.json" }] },
+        },
+        modifiers: {
+          theme: {
+            contexts: {
+              dark: [{ $ref: "dark.json" }],
+              dim: [{ $ref: "./dark.json" }, { $ref: "./dim.json" }],
+              night: [
+                { $ref: "dark.json" },
+                { $ref: "dim.json" },
+                { $ref: "night.json" },
+              ],
+              none: [],
+            },
+          },
+        },
+        resolutionOrder: [
+          { $ref: "#/sets/base" },
+          { $ref: "#/modifiers/theme" },
+          { $ref: "#/sets/last" },
+        ],
+      }),
+    )
+    const tokens = (...names: string[]) =>
+      Object.fromEntries(names.map(n => [n, { $type: "number", $value: 1 }]))
+    const files: Record<string, string> = {
+      "base.json": JSON.stringify(tokens("base", "dark", "dim", "last")),
+      "part.json": JSON.stringify({ in: tokens("part") }),
+      "dark.json": JSON.stringify(tokens("dark", "dim")),
+      "dim.json": JSON.stringify(tokens("dim")),
+      "night.json": "{}",
+      "last.json": JSON.stringify(tokens("last")),
+    }
+    const follows = (context: string, key: string) =>
+      contextValues(resolver!, resolver!.modifiers[0], context, f => files[f], [
+        key,
+      ])[key].follows
+
+    it.each([
+      ["dim", "dark", ["last.json", "dark.json"]],
+      ["night", "dark", ["last.json", "dim.json", "dark.json"]],
+      ["night", "dim", ["last.json", "dim.json"]],
+      // Its own value stands over the mode beneath it.
+      ["dim", "dim", ["last.json"]],
+      ["dim", "last", ["last.json"]],
+      ["dim", "base", ["last.json", "dark.json", "base.json"]],
+      // Part of a file is under another path there, where no column writes.
+      ["dim", "part", ["last.json", "dark.json"]],
+      // One no file has yet would come from any of them.
+      ["dim", "new", ["last.json", "dark.json", "base.json"]],
+      ["none", "base", undefined],
+    ])("%s, %s", (context, key, files) => {
+      expect(follows(context, key)).toEqual(files)
+    })
+  })
+
   it("leaves a token the context does not define without a value", () => {
     const cell = contextValues(resolver!, theme, "dark", read, [
       "theme.missing",

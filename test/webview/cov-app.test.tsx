@@ -14,7 +14,12 @@ import { post, setPanelWidthState } from "../../src/webview/vscodeApi"
 import { App } from "../../src/webview/App"
 import { COMMIT_DELAY_MS } from "../../src/webview/editors/fields"
 import { parseTokens } from "../../src/core/parse"
-import { resolveAliases, validate } from "../../src/core"
+import {
+  contextValues,
+  parseResolver,
+  resolveAliases,
+  validate,
+} from "../../src/core"
 import type { Modes } from "../../src/shared/protocol"
 
 /**
@@ -1580,6 +1585,157 @@ describe("an edit still on its way to the file (#224)", () => {
         expect(posts("setValue").map(m => m.value)).toEqual([12])
       })
     })
+  })
+})
+
+describe("an edit in a mode built on another builds on one on its way (#254)", () => {
+  const { resolver } = parseResolver(
+    JSON.stringify({
+      version: "2025.10",
+      modifiers: {
+        theme: {
+          contexts: {
+            light: [{ $ref: "light.json" }],
+            dark: [{ $ref: "dark.json" }],
+            dim: [{ $ref: "dark.json" }, { $ref: "dim.json" }],
+            night: [
+              { $ref: "dark.json" },
+              { $ref: "dim.json" },
+              { $ref: "night.json" },
+            ],
+            dusk: [{ $ref: "dark.json" }],
+          },
+        },
+      },
+      resolutionOrder: [{ $ref: "#/modifiers/theme" }],
+    }),
+  )
+  const theme = resolver!.modifiers[0]
+  const contexts = [...theme.contexts.keys()]
+  const ink = { ink: { $type: "color", $value: black } }
+  const half = { alpha: 0.502 }
+  const quarter = { alpha: 0.251 }
+
+  /** Opens the file of `own`, as the host has it once `edited` edits are done. */
+  const show = (own = "light", dim: unknown = {}, edited = 0) => {
+    const files: Record<string, unknown> = {
+      "light.json": ink,
+      "dark.json": ink,
+      "dim.json": dim,
+      "night.json": {},
+    }
+    const read = (file: string) => JSON.stringify(files[file])
+    init(ink, {
+      selected: ["ink"],
+      edited,
+      modes: {
+        modifier: "theme",
+        contexts,
+        own,
+        active: own,
+        values: Object.fromEntries(
+          contexts.map(c => [
+            c,
+            contextValues(resolver!, theme, c, read, ["ink"]),
+          ]),
+        ),
+      } satisfies Modes,
+      settings: { ...settings, modeView: "sideBySide" },
+    })
+  }
+  const cellOf = (mode: string) =>
+    rows()[0].querySelectorAll<HTMLElement>(".value-cell")[
+      contexts.indexOf(mode)
+    ]
+  const typeIn = (mode: string, value: string) =>
+    editCell(cellOf(mode).querySelector<HTMLElement>(".cell")!, value)
+  /** Picks red with a mode's swatch, which keeps the alpha it builds on. */
+  const pickRed = (mode: string, sentAs = "setModeValue") => {
+    fireEvent.change(cellOf(mode).querySelector("input[type=color]")!, {
+      target: { value: "#ff0000" },
+    })
+    const { value } = posts(sentAs).at(-1)!
+    expect(value).toMatchObject({ components: [1, 0, 0] })
+    return value as { alpha?: number }
+  }
+  const alphaBox = () =>
+    screen.getAllByRole<HTMLInputElement>("spinbutton").at(-1)!
+
+  beforeEach(() => render(<App />))
+
+  it("in the mode beneath it", () => {
+    show()
+    typeIn("dark", "#00000080")
+    expect(pickRed("dim")).toMatchObject(half)
+    expect(pickRed("night")).toMatchObject(half)
+  })
+
+  it("in the nearest mode beneath it, though another's is newer", () => {
+    show()
+    typeIn("dim", "#00000080")
+    typeIn("dark", "#00000040")
+    expect(pickRed("night")).toMatchObject(half)
+  })
+
+  it("in its own column first", () => {
+    show()
+    typeIn("dim", "#00000080")
+    typeIn("dark", "#00000040")
+    expect(pickRed("dim")).toMatchObject(half)
+  })
+
+  it("not when it has a value of its own", () => {
+    show("light", ink)
+    typeIn("dark", "#00000080")
+    expect(pickRed("dim")).not.toHaveProperty("alpha")
+  })
+
+  it("not in a mode it is not built on", () => {
+    show()
+    typeIn("light", "#00000080")
+    typeIn("dim", "#00000080")
+    expect(pickRed("dark")).not.toHaveProperty("alpha")
+  })
+
+  it("not once VS Code refused it", () => {
+    show()
+    typeIn("dark", "#00000080")
+    show("light", {}, 1)
+    expect(pickRed("dim")).not.toHaveProperty("alpha")
+  })
+
+  it.each([
+    ["its column", () => typeIn("dark", "#00000080")],
+    ["the panel", () => type(alphaBox(), "0.502")],
+  ])("in the open file, from %s", (_, edit) => {
+    show("dark")
+    edit()
+    expect(pickRed("dim")).toMatchObject(half)
+  })
+
+  it("in another mode that writes the same file", () => {
+    show()
+    typeIn("dark", "#00000080")
+    expect(pickRed("dusk")).toMatchObject(half)
+    typeIn("dusk", "#00000040")
+    expect(pickRed("dark")).toMatchObject(quarter)
+  })
+
+  it("in another mode that writes the open file, which its panel shows", () => {
+    show("dark")
+    typeIn("dusk", "#00000080")
+    expect(alphaBox().value).toBe("0.502")
+    expect(pickRed("dark", "setValue")).toMatchObject(half)
+  })
+
+  it("typed back, writes nothing for an edit beneath it", () => {
+    show()
+    typeIn("dark", "#00000080")
+    act(() => cellOf("dim").querySelector<HTMLElement>(".cell")!.focus())
+    const input = document.activeElement as HTMLInputElement
+    fireEvent.input(input, { target: { value: "#000000" } })
+    fireEvent.keyDown(input, { key: "Enter" })
+    expect(posts("setModeValue").map(m => m.context)).toEqual(["dark"])
   })
 })
 
