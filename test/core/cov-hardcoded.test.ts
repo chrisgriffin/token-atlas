@@ -55,6 +55,13 @@ describe("indexTokenValues", () => {
     expect(index.colors).toEqual([{ key: "c", srgb: [0, 0, 0], alpha: 1 }])
   })
 
+  it("reads a channel too large to be a number as 0", () => {
+    const index = indexTokenValues([
+      token("c", { type: "color", value: "color(srgb 1e400 0 1)" }),
+    ])
+    expect(index.colors).toEqual([{ key: "c", srgb: [0, 0, 1], alpha: 1 }])
+  })
+
   it("leaves out what is no color, no px/rem dimension, or another type", () => {
     const index = indexTokenValues([
       token("badColor", { type: "color", value: "notacolor" }),

@@ -115,6 +115,12 @@ describe("color edge cases", () => {
     expect(rgba01ToHex({ r: NaN, g: 0, b: 0, a: 1 })).toBe("#NaN0000")
   })
 
+  it("treats a mistyped channel of a translucent color as 0 in contrast", () => {
+    expect(wcagContrast("rgb(1O% 0% 0% / 0.5)", "#ffffff")).toBe(
+      wcagContrast("rgb(0 0 0 / 0.5)", "#ffffff"),
+    )
+  })
+
   it("treats a `none` alpha as opaque and a `none` channel as 0 in contrast", () => {
     expect(wcagContrast("rgb(0 0 0 / none)", "#ffffff")).toBe(21)
     expect(wcagContrast("rgb(none 0 0 / 0.5)", "#ffffff")).toBe(
