@@ -336,9 +336,16 @@ export function registerActiveSet(context: vscode.ExtensionContext): void {
         const moved = chosen && { ...chosen, resolver: resolver! }
         // Saved or not, the files have their new names.
         setActiveSet(entries, inOrder, moved)
-        await Promise.all(
-          entriesOf(entries, inOrder, activeLabel, moved).map(write),
-        )
+        try {
+          await Promise.all(
+            entriesOf(entries, inOrder, activeLabel, moved).map(write),
+          )
+        } catch (err) {
+          // Nobody asked for this save, so nobody else would say it failed.
+          void vscode.window.showErrorMessage(
+            `Could not save the active token set after the rename: ${err instanceof Error ? err.message : String(err)}`,
+          )
+        }
         await refresh()
       }),
     ),

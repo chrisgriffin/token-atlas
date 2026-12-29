@@ -71,6 +71,8 @@ let subscriptions: Array<{ dispose(): unknown }>
 let updates: number
 /** Whether workspace state refuses to save a key. */
 let refuses: (key: string) => boolean
+/** What a refused save throws. */
+let refusal: unknown
 /** What a save waits for. */
 let saving: Promise<void>
 
@@ -79,6 +81,7 @@ async function register(stored: Record<string, unknown> = {}) {
   state = new Map(Object.entries(stored))
   updates = 0
   refuses = () => false
+  refusal = new Error("Unable to save.")
   saving = Promise.resolve()
   registerActiveSet({
     subscriptions,
@@ -91,7 +94,7 @@ async function register(stored: Record<string, unknown> = {}) {
         else state.set(key, value)
         await saving
         // As VS Code does: what it holds is new though the save failed.
-        if (refused) throw new Error("Unable to save.")
+        if (refused) throw refusal
       },
     },
   } as never)
@@ -570,19 +573,37 @@ describe("a file renamed or moved", () => {
     expect(updates).toBe(before)
   })
 
-  it("follows a renamed file though the new name could not be saved (#239)", async () => {
-    await register({ "tokenAtlas.activeSet": [uri(A)] })
-    refuses = () => true
-    const moved = vi.fn()
-    process.once("unhandledRejection", moved)
-    renamed(A, "/ws/moved.tokens.json")
-    await flush()
-    process.off("unhandledRejection", moved)
-    expect(activeSet()).toEqual([uri("/ws/moved.tokens.json")])
-    expect(state.get("tokenAtlas.activeSet")).toEqual([
-      uri("/ws/moved.tokens.json"),
-    ])
-  })
+  it.each([
+    ["an error", new Error("Unable to save."), "Unable to save."],
+    ["anything else", "Unable to save.", "Unable to save."],
+  ])(
+    "a rename that could not be saved is followed, and %s says why (#246)",
+    async (_, thrown, why) => {
+      const item = await register({ "tokenAtlas.activeSet": [uri(A)] })
+      refusal = thrown
+      refuses = () => true
+      const unhandled = vi.fn()
+      process.on("unhandledRejection", unhandled)
+      try {
+        stub.disk.delete(A)
+        stub.disk.set("/ws/moved.tokens.json", ink("#000000"))
+        renamed(A, "/ws/moved.tokens.json")
+        invalidateWorkspaceIndex()
+        await flush()
+      } finally {
+        process.off("unhandledRejection", unhandled)
+      }
+      expect(unhandled).not.toHaveBeenCalled()
+      expect(stub.shown).toEqual([
+        `Could not save the active token set after the rename: ${why}`,
+      ])
+      expect(activeSet()).toEqual([uri("/ws/moved.tokens.json")])
+      expect(state.get("tokenAtlas.activeSet")).toEqual([
+        uri("/ws/moved.tokens.json"),
+      ])
+      expect(item.text).toBe("$(symbol-color) moved")
+    },
+  )
 
   it("follows a renamed resolver", async () => {
     const R = "/ws/app.resolver.json"
