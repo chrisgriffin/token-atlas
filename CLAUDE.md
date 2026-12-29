@@ -25,7 +25,7 @@ npm run watch      # rebuild on change
 npm test           # vitest — test/{core,webview,ci,host,cli}, no vscode
 npm run test:integration  # the extension inside a downloaded VS Code (test/integration/)
 npm run typecheck  # tsc --noEmit
-npm run lint       # eslint, on the shared @chrisgriffin/config base
+npm run lint       # eslint, on the shared @chrisgriffinio/config base
 npm run package    # vsce package --no-dependencies → .vsix, npm pack → token-atlas-cli.tgz
 ```
 

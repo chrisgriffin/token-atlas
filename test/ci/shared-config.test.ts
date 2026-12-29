@@ -33,7 +33,9 @@ describe("shared configs", () => {
   it("lints from eslint.config.mjs, spreading the shared base first", () => {
     expect(existsSync(join(ROOT, "eslint.config.mjs"))).toBe(true)
     const text = read("eslint.config.mjs")
-    expect(text).toMatch(/^import base from "@chrisgriffinio\/config\/eslint"$/m)
+    expect(text).toMatch(
+      /^import base from "@chrisgriffinio\/config\/eslint"$/m,
+    )
     const entries = text.slice(text.indexOf("export default ["))
     const spread = entries.indexOf("...base")
     expect(spread).toBeGreaterThan(-1)
