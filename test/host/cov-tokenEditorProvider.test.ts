@@ -1224,6 +1224,75 @@ describe("modes", () => {
     })
   })
 
+  describe("the type another mode gives a first value (#278)", () => {
+    const blue = { colorSpace: "srgb", components: [0, 0, 1], hex: "#0000ff" }
+    const bare = { bg: { $value: blue } }
+    const typed = (type: string) => ({ bg: { $type: type, $value: blue } })
+    /** Each mode's files, the high-contrast ones built on another mode. */
+    const LAYERS = {
+      light: ["light"],
+      lightHC: ["light", "lightHC"],
+      dark: ["dark"],
+      darkHC: ["dark", "darkHC"],
+    }
+
+    /** What `context`'s file has for `bg` after a value goes in its column,
+     *  and the problems it has, with darkHC's file open. */
+    async function writeIn(context: string, files: Record<string, unknown>) {
+      const contexts = Object.fromEntries(
+        Object.entries(LAYERS).map(([mode, layers]) => [
+          mode,
+          layers.map(name => ({ $ref: `${name}.tokens.json` })),
+        ]),
+      )
+      stub.disk.set(RESOLVER, resolver({ contexts, default: "light" }))
+      for (const name of Object.keys(LAYERS))
+        stub.disk.set(
+          `/ws/${name}.tokens.json`,
+          JSON.stringify(files[name] ?? {}),
+        )
+      invalidateWorkspaceIndex()
+      const { send } = await openEditor(
+        "/ws/darkHC.tokens.json",
+        JSON.stringify(files.darkHC),
+      )
+      await send({ type: "setModeValue", context, path: ["bg"], value: blue })
+      const doc = stub.workspace.textDocuments.find(
+        d => d.uri.path === `/ws/${context}.tokens.json`,
+      )!
+      const model = parseTokens(doc.getText())
+      resolveAliases(model)
+      return { bg: json(doc).bg, issues: validate(model).issues }
+    }
+
+    it.each([
+      [
+        "the one it has in that mode, before another's",
+        { light: typed("color"), dark: typed("dimension"), darkHC: bare },
+        "color",
+      ],
+      [
+        "another mode's, when that mode gives none",
+        { dark: typed("color"), darkHC: bare },
+        "color",
+      ],
+      [
+        "the open file's, before any mode's",
+        { light: typed("dimension"), darkHC: typed("color") },
+        "color",
+      ],
+    ])("is %s", async (_, files, type) => {
+      const { bg, issues } = await writeIn("lightHC", files)
+      expect(bg).toEqual({ $type: type, $value: blue })
+      expect(issues).toEqual([])
+    })
+
+    it("is none when no mode gives one", async () => {
+      const { bg } = await writeIn("lightHC", { light: bare, darkHC: bare })
+      expect(bg).toEqual({ $value: blue })
+    })
+  })
+
   describe("inside tokens (#155)", () => {
     const INLINE = `{
   "white": { "$value": "#ffffff" },
