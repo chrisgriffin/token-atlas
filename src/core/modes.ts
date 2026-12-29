@@ -27,12 +27,15 @@ import {
   type ResolverModifier,
   type Source,
 } from "./resolver"
-import type { TokenNode } from "./types"
+import type { GroupNode, TokenNode, TokenType } from "./types"
 
 export interface ModeCell {
   /** The authored `$value`; undefined when the context defines no such token. */
   value: unknown
   resolved?: unknown
+  /** The type the token has in the context; with no such token there, the one
+   *  a group in `file` would give it. */
+  type?: TokenType
   /** The file an edit writes, relative to the resolver; undefined is read-only. */
   file?: string
   /** Beside `file`, the files whose value for the token shows here, or would
@@ -120,6 +123,7 @@ export function keysInResolver(
 interface Layer {
   file: string
   whole: boolean
+  root: GroupNode
   tokens: Map<string, TokenNode>
 }
 
@@ -150,7 +154,7 @@ function contextLayers(
     expandExtends(model.root, reachable)
     const tokens = indexTokens(model)
     for (const [key, token] of tokens) reachable.set(key, token)
-    layers.push({ file, whole: hash === -1, tokens })
+    layers.push({ file, whole: hash === -1, root: model.root, tokens })
   }
   return layers
 }
@@ -193,6 +197,37 @@ export function contextTokens(
   )
 }
 
+/** The type the groups of `root` give a token at `key` that they do not hold. */
+function groupType(
+  root: GroupNode | undefined,
+  key: string,
+): TokenType | undefined {
+  let group = root
+  let type = root?.type
+  for (const name of key.split(".").slice(0, -1)) {
+    group = group?.children.find(
+      (c): c is GroupNode => c.kind === "group" && c.name === name,
+    )
+    type = group?.type ?? type
+  }
+  return type
+}
+
+/**
+ * The type a value written in `context` for the token at `key` has, when the
+ * open file gives the token none: the one it has there (`ModeCell.type`), or
+ * else the first another context gives it.
+ */
+export function typeInModes(
+  values: Record<string, Record<string, ModeCell>>,
+  context: string,
+  key: string,
+): TokenType | undefined {
+  return [context, ...Object.keys(values)]
+    .map(c => values[c]?.[key]?.type)
+    .find(type => type !== undefined)
+}
+
 /** The cell for each of `keys` in `context` of `modifier` (`contextTokens`). */
 export function contextValues(
   resolver: Resolver,
@@ -213,6 +248,7 @@ export function contextValues(
   )
   const resolved = resolveLayers(layers, packages)
   const file = ownFiles(modifier.contexts.get(context) ?? []).at(-1)
+  const own = layers.find(l => l.whole && l.file === file)?.root
   const winning = [...layers].reverse()
   /** The whole files from the top down to the one that has `key`, or all of
    *  them when none does, less `file`. */
@@ -230,6 +266,7 @@ export function contextValues(
         {
           value: token?.value,
           resolved: token?.resolvedValue,
+          type: token?.resolvedType ?? groupType(own, key),
           file,
           follows: file && others.length ? others : undefined,
         },

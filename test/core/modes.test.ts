@@ -156,11 +156,13 @@ describe("core model fixes — mode columns and $extends", () => {
     expect(cells["button.gap"]).toEqual({
       value: 2,
       resolved: 2,
+      type: "number",
       file: "dark.json",
     })
     expect(cells["base.gap"]).toEqual({
       value: 2,
       resolved: 2,
+      type: "number",
       file: "dark.json",
     })
   })

@@ -18,7 +18,7 @@ import { resolveAliases } from "../../src/core/resolve"
 import { DEFAULT_SETTINGS } from "../../src/webview/lib/settings"
 import type { Modes } from "../../src/shared/protocol"
 import { group, token } from "./fixtures"
-import type { TokenType } from "../../src/core/types"
+import type { TokenNode, TokenType } from "../../src/core/types"
 import "../../src/webview/styles"
 
 /** A mode file's value columns, one per shown mode, and the
@@ -44,6 +44,7 @@ afterEach(() => {
 })
 
 const color = "color" as TokenType
+const dimension = "dimension" as TokenType
 const root = () =>
   group(
     [],
@@ -133,6 +134,72 @@ describe("mode columns", () => {
       ["theme", "accent"],
       expect.anything(),
     )
+  })
+
+  const blue = {
+    colorSpace: "srgb",
+    components: [0, 0, 1],
+    hex: "#0000ff",
+  }
+  /** Types `#0000ff` in the last cell of a table whose one token is `node`. */
+  const typeBlue = (node: TokenNode, modes?: Partial<TableModes>) => {
+    const setValue = vi.fn()
+    render(
+      <Table
+        root={group([], [node])}
+        aliasCandidates={[]}
+        query=""
+        scopePath={[]}
+        selectedKey={null}
+        issues={new Map()}
+        onSelect={vi.fn()}
+        onOpen={vi.fn()}
+        edits={{ ...edits, setValue }}
+        modes={
+          modes && {
+            own: "light",
+            shown: ["dark"],
+            values: {},
+            setValue,
+            ...modes,
+          }
+        }
+      />,
+    )
+    fireEvent.focus(cells().at(-1)!.querySelector(".cell")!)
+    const input = document.querySelector("input.inline")!
+    fireEvent.change(input, { target: { value: "#0000ff" } })
+    fireEvent.keyDown(input, { key: "Enter" })
+    return setValue
+  }
+
+  it.each([
+    ["none of its own", {}],
+    ["another from its group", { type: dimension, typeIsInherited: true }],
+  ])(
+    "reads text typed over a reference by the reference's type, with %s (#277)",
+    (_, given) => {
+      const bg = token(["bg"], "{ink}", { resolvedType: color, ...given })
+      expect(typeBlue(bg)).toHaveBeenCalledWith(["bg"], blue)
+      cleanup()
+      const dark = { bg: { value: undefined, file: "dark.tokens.json" } }
+      expect(typeBlue(bg, { values: { dark } })).toHaveBeenCalledWith(
+        "dark",
+        ["bg"],
+        blue,
+      )
+    },
+  )
+
+  it("reads text typed in a mode by the type a mode gives it, when the open file has none (#278)", () => {
+    const file = "dark.tokens.json"
+    const values = {
+      light: { bg: { value: 1 } },
+      dark: { bg: { value: undefined, file } },
+      dim: { bg: { value: blue, type: color } },
+    }
+    const setValue = typeBlue(token(["bg"], 1), { values })
+    expect(setValue).toHaveBeenCalledWith("dark", ["bg"], blue)
   })
 
   it("makes a mode with no file of its own read-only", () => {

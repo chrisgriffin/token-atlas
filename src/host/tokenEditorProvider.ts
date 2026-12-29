@@ -13,13 +13,13 @@ import * as vscode from "vscode"
 import {
   combineEdits,
   computeAddEdits,
-  contextTokens,
   contextValues,
   indexTokens,
   inlineModeValues,
   inlineModes,
   modeNames,
   scopedLookup,
+  typeInModes,
   modeOf,
   parseResolver,
   computeDeleteEdits,
@@ -392,7 +392,8 @@ export class TokenEditorProvider implements vscode.CustomTextEditorProvider {
           external,
           path,
           value,
-          token?.resolvedType ?? found.typeFrom(context, path.join(".")),
+          token?.resolvedType ??
+            typeInModes(found.modes.values, context, path.join(".")),
         ),
       )
     }
@@ -751,17 +752,11 @@ function notTokensHtml(webview: vscode.Webview): string {
 /**
  * The modes of `document` when a resolver modifier lists it as one of its
  * contexts' last file, with that resolver's URI. Undefined for any other file,
- * a component tier included. `typeFrom` is the type a token has in a context,
- * or in the first other one that gives it any.
+ * a component tier included.
  */
-async function modesFor(document: vscode.TextDocument): Promise<
-  | {
-      resolver: string
-      modes: Modes
-      typeFrom: (context: string, key: string) => TokenType | undefined
-    }
-  | undefined
-> {
+async function modesFor(
+  document: vscode.TextDocument,
+): Promise<{ resolver: string; modes: Modes } | undefined> {
   for (const { uri, text } of await findResolverFiles()) {
     const { resolver } = parseResolver(text)
     if (!resolver) continue
@@ -801,20 +796,6 @@ async function modesFor(document: vscode.TextDocument): Promise<
             contextValues(resolver, modifier, c, read, keys, input, packages),
           ]),
         ),
-      },
-      typeFrom: (first, key) => {
-        for (const c of [first, ...contexts]) {
-          const type = contextTokens(
-            resolver,
-            modifier,
-            c,
-            read,
-            input,
-            packages,
-          ).get(key)?.resolvedType
-          if (type) return type
-        }
-        return undefined
       },
     }
   }
@@ -888,7 +869,8 @@ const resolvedTokens = async (document: vscode.TextDocument) =>
 
 /** The edits that write a token's value in `text`, the open file or a mode's.
  *  The first one there, or one in place of a reference, would have only the
- *  type the file gives it, so it brings `type`: the token's in the open file. */
+ *  type the file gives it, so it brings `type`: the token's in the open file,
+ *  or in another mode when it has none there. */
 function valueEdits(
   text: string,
   external: Map<string, TokenNode>,

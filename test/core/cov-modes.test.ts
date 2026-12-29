@@ -31,7 +31,7 @@ const read = (file: string) => files[file]
 describe("contextValues: sources it cannot read", () => {
   it("skips a file `read` does not have and a pointer that names nothing", () => {
     expect(contextValues(resolver!, theme, "light", read, ["size"])).toEqual({
-      size: { value: 1, resolved: 1, file: "light.json" },
+      size: { value: 1, resolved: 1, type: "number", file: "light.json" },
     })
   })
 
