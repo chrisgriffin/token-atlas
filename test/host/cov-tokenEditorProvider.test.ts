@@ -1226,6 +1226,43 @@ describe("modes", () => {
     }
   })
 
+  it("a choice made as a file is renamed: setMode follows a resolver renamed during the scan it waits for (#253)", async () => {
+    const subscriptions: Array<{ dispose(): void }> = []
+    registerActiveSet({
+      subscriptions,
+      workspaceState: { get: () => undefined, update: async () => {} },
+    } as never)
+    const NEW = "/ws/new.resolver.json"
+    try {
+      const { send } = await openLight()
+      await send({ type: "ready" })
+      const findFiles = stub.workspace.findFiles.bind(stub.workspace)
+      vi.spyOn(stub.workspace, "findFiles").mockImplementationOnce(
+        async (...args) => {
+          const listed = await findFiles(...args)
+          stub.disk.set(NEW, stub.disk.get(RESOLVER)!)
+          stub.disk.delete(RESOLVER)
+          stub.emit("onDidRenameFiles", {
+            files: [
+              { oldUri: stub.Uri.file(RESOLVER), newUri: stub.Uri.file(NEW) },
+            ],
+          })
+          return listed
+        },
+      )
+      invalidateWorkspaceIndex()
+      await send({ type: "setMode", context: "dark" })
+      expect(stub.shown).toEqual([])
+      expect(activeResolution()).toEqual({
+        resolver: stub.Uri.file(NEW).toString(),
+        input: { theme: "dark" },
+      })
+    } finally {
+      vi.restoreAllMocks()
+      for (const s of subscriptions) s.dispose()
+    }
+  })
+
   it("setMode shows the mode it had after a choice that could not be saved (#239)", async () => {
     const subscriptions: Array<{ dispose(): void }> = []
     registerActiveSet({
