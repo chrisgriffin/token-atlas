@@ -161,11 +161,7 @@ describe("a rename the file watcher reports before the scan it began ends (#262)
 
   /** Renames a file or folder as VS Code does, a moment before the watcher tells. */
   const rename = (from: string, to: string) => {
-    for (const [path, text] of [...stub.disk])
-      if (path === from || path.startsWith(`${from}/`)) {
-        stub.disk.delete(path)
-        stub.disk.set(to + path.slice(from.length), text)
-      }
+    stub.moveOnDisk(from, to)
     stub.emit("onDidRenameFiles", {
       files: [{ oldUri: stub.Uri.file(from), newUri: stub.Uri.file(to) }],
     })
