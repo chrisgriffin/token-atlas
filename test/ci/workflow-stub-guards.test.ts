@@ -32,12 +32,6 @@ describe("stub permissions — a called workflow cannot elevate past its caller"
     )
   })
 
-  it("sync-main-to-develop grants the push and the conflict-path PR", () => {
-    const text = job("sync-main-to-develop")
-    expect(text).toMatch(/^ {6}contents: write$/m)
-    expect(text).toMatch(/^ {6}pull-requests: write$/m)
-  })
-
   it("create-github-release grants contents: write for the release + tag", () => {
     expect(job("create-github-release")).toMatch(/^ {6}contents: write$/m)
   })
@@ -89,13 +83,12 @@ describe("stub guards — the `if:` has to fire before the call, not inside it",
 
 describe("the stubs this repo carries", () => {
   // #145: the loop App's webhook starts the Evaluator gate, so no stub here does.
-  it("are exactly these five", () => {
+  it("are exactly these four", () => {
     expect([...FILES].sort()).toEqual([
       "build-check.yml",
       "claude-mention.yml",
       "create-github-release.yml",
       "release-pr.yml",
-      "sync-main-to-develop.yml",
     ])
   })
 })

@@ -24,23 +24,6 @@ function secretsBlock(text: string): string[] {
   return block
 }
 
-describe("sync-main-to-develop.yml — trigger stub", () => {
-  it("triggers on push to main", () => {
-    expect(wf("sync-main-to-develop")).toMatch(/^ {4}branches: \[main\]$/m)
-  })
-
-  it("calls the public reusable workflow at develop and names the one secret it passes", () => {
-    const text = wf("sync-main-to-develop")
-    expect(text).toContain(
-      "uses: chrisgriffin/workflows/.github/workflows/_reusable-sync-main-to-develop.yml@develop",
-    )
-    expect(text).toMatch(
-      /^ {4}secrets:\n {6}RELEASE_PR_TOKEN: \$\{\{ secrets\.RELEASE_PR_TOKEN \}\}$/m,
-    )
-    expect(text).not.toContain("secrets: inherit")
-  })
-})
-
 describe("release-pr.yml — trigger stub", () => {
   it("triggers on push to develop and calls the public reusable workflow at develop by named secrets", () => {
     const text = wf("release-pr")
