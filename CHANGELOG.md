@@ -2,6 +2,18 @@
 
 All notable changes to Token Atlas are documented here.
 
+## [1.2.4](https://github.com/chrisgriffin/token-atlas/compare/v1.2.3...v1.2.4) (2026-12-29)
+
+### Documentation
+
+* name no private repo on the lines the reformat touches ([b372ce8](https://github.com/chrisgriffin/token-atlas/commit/b372ce87f29c1b0fdc67afb441e22201776f5b4c))
+* **spec:** the shared configs from npm ([a7d3537](https://github.com/chrisgriffin/token-atlas/commit/a7d353766f0c2292a36cc95048695bc58fad7dad))
+* **spec:** tick the shared-configs tasks ([a0d7fe9](https://github.com/chrisgriffin/token-atlas/commit/a0d7fe9e3f58b676fdbd8dc651068718703f8259))
+
+### Build System
+
+* install the shared configs from npm as @chrisgriffinio/config ([e8b2072](https://github.com/chrisgriffin/token-atlas/commit/e8b20720d6e7dfb5b149cf04f321d99dbf0c6cb0))
+
 ## [1.2.3](https://github.com/chrisgriffin/token-atlas/compare/v1.2.2...v1.2.3) (2026-12-28)
 
 ### Bug Fixes

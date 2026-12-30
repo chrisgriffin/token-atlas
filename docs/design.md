@@ -55,94 +55,7 @@ The `token-atlas` command (`src/cli/`, [how to use it](./rename-command.md)) sit
 
 ### 2.1 `src/host/` — the file map
 
-The only vscode-aware code — every file, alphabetical:
-`activeSet.ts` (the status-bar chooser for which files a `{reference}`
-resolves against: DTCG resolver resolutions first, stepping through each
-modifier when there are more than 12, then Tokens Studio `$themes`),
-`codeColorSwatches.ts` (a read-only swatch decoration before each color
-token used in CSS/Sass/Less/JS/TS, matching via `src/core/exportNames.ts`),
-`codeUsages.ts` (where tokens are used in CSS/Sass/Less/JS/TS, scanned once
-per file: the code half of find-references, and the opt-in unused-token hint),
-`colorProvider.ts` (inline colour swatches in the raw JSON),
-`defaultEditor.ts` (the `tokenAtlas.defaultEditor` setting: reopens a token
-document in the visual editor, content-based rather than by filename),
-`deprecate.ts` (carrying a deprecation out, mostly behind the
-`tokenAtlas.deprecationWorkflow` setting, off by default: the Deprecate Token command,
-writing `$deprecated` with a replacement as its first `{reference}`; the quick
-fix that moves one struck-through use onto that replacement, in token files,
-resolver inline tokens and code; the remaining-uses list, read from the
-workspace's files rather than its open editors; and the removal guard, shared
-by the Remove Deprecated Token command and the visual editor's delete, that
-names how many uses remain before a deprecated token goes — on the visual
-editor's delete of an already-deprecated token it works with the setting off
-too; with the setting on, the visual editor's delete of a token still in use offers Deprecate
-instead / Delete anyway / Cancel — see
-[ADR-003](./adr/ADR-003-deprecation-replacement.md)),
-`diagnostics.ts` (validation and lint results as squiggles in the Problems panel,
-the unused-token hint, a struck-through hint on each use of a deprecated token
-in token files, resolver inline tokens and open code files,
-the workspace folder's `token-atlas.lint.json`, re-read on every write, and
-resolver documents: their structure and that every file and fragment they name exists),
-`editorMenu.ts` (the visual editor's right-click menu: Copy Reference, Find
-All References, Show in JSON, Rename… and Delete on the row clicked, Copy
-Reference alone on an inherited token or a heading that `$extends` or a group-level `$ref` alone gives, read from
-its `data-vscode-context` by `workspaceIndex.ts` `rowTarget`, which the
-deprecation commands on the same menu read too; Delete asks first, naming how
-many tokens a group takes with it (its own keys in the file plus the inherited
-rows that leave the view), those that groups extending it in the same file
-inherit named apart,
-and refuses a row with no key in the file, saying it is inherited
-through `$extends` or `$ref`, no longer in the file, or not found in a file that
-does not parse (there, a key the tolerant delete still finds is asked about and
-sent); Find All References sends what the reference provider finds at the
-key to the open editor as one `references` message, with no peek, so the file
-stays in the visual editor; rename and delete go through
-`tokenEditorProvider.ts`'s intent queue. When no editor on the file is left
-to take the intent by the time either is confirmed, it says so and sends
-nothing (`TokenEditorProvider.canReceive`, the state `receive` reads). Rename
-Without Alias and Remove Deprecated Token, which do not go
-through the queue, tell the open editor through `TokenEditorProvider.notify`,
-so the detail panel follows the rename or closes only on a delete that changed
-the file; F2 in the text editor tells it the same way, once its edit has
-landed in the document),
-`exportFeatures.ts` (hover, definition and completion on exported
-identifiers in CSS/Sass/Less/JS/TS, matching via `src/core/exportNames.ts`,
-and an inlay hint with the resolved value after each `var(--token)` in
-CSS/Sass/Less, labelled by `src/core/inlay.ts`),
-`example.ts` (Open Example Token File, which the first-run guide's steps run:
-opens a practice copy of `examples/02-tiered/tokens.json` kept in the
-extension's own storage, as text or as the table),
-`hardcodedValues.ts` (the opt-in `tokenAtlas.hardcodedValues` check: a
-stylesheet literal equal to a token, with a replace quick fix, matching via
-`src/core/hardcoded.ts`),
-`languageFeatures.ts` (completion, hover, go-to-def, references, outline,
-Go to Symbol in Workspace, matching via `src/core/symbols.ts`, and inlay
-hints with each alias's resolved value, labelled by `src/core/inlay.ts`),
-`legacyFix.ts` (the quick fix that rewrites a pre-2025.10 `"#ff0000"` /
-`"16px"` / `"200ms"` `$value` to its object form, per token or per file),
-`newTokenFile.ts` (the New Token File command: writes an empty
-`<name>.tokens.json` and opens it),
-`packages.ts` (the token files of the installed packages
-`tokenAtlas.packages` names, read into the index and nowhere else),
-`rename.ts` (F2 and the visual editor share its workspace-wide rename, whose
-edits `core/rename.ts` works out: the references, and the token's
-CSS/Sass/Less/JS/TS usages from `codeUsages.ts`, skipping generated files; with `tokenAtlas.deprecationWorkflow` on it keeps the old
-name as a deprecated alias via `core/serialize.ts`
-`computeAliasRenameEdits`, offers Remove alias in the notification after,
-and backs the Rename Without Alias command),
-`themes.ts` (a token's value in every theme, for the hover card and for lint's
-color rules),
-`tokenEditorProvider.ts` (the Custom Text Editor provider and message bridge),
-`tokenTree.ts` (the Design Tokens panel — every token file in the workspace as
-a root, expanding into its groups and tokens),
-`typeCodicons.ts` (the type-to-codicon map behind the Design Tokens panel's
-icons, kept free of `vscode` imports so vitest can check it),
-and `workspaceIndex.ts` (the workspace-wide token index behind cross-file
-completion, go-to-def, references and rename, and the scan that finds resolver
-documents, `reachOf`, how far a rename or a search that starts in a file goes:
-only that file when it is outside every workspace folder or in the extension's
-own storage, which the scan skips too; and `rowTarget`, the
-row a right-click menu command acts on).
+The only vscode-aware code — every file, alphabetical: `activeSet.ts` (the status-bar chooser for which files a `{reference}` resolves against: DTCG resolver resolutions first, stepping through each modifier when there are more than 12, then Tokens Studio `$themes`), `codeColorSwatches.ts` (a read-only swatch decoration before each color token used in CSS/Sass/Less/JS/TS, matching via `src/core/exportNames.ts`), `codeUsages.ts` (where tokens are used in CSS/Sass/Less/JS/TS, scanned once per file: the code half of find-references, and the opt-in unused-token hint), `colorProvider.ts` (inline colour swatches in the raw JSON), `defaultEditor.ts` (the `tokenAtlas.defaultEditor` setting: reopens a token document in the visual editor, content-based rather than by filename), `deprecate.ts` (carrying a deprecation out, mostly behind the `tokenAtlas.deprecationWorkflow` setting, off by default: the Deprecate Token command, writing `$deprecated` with a replacement as its first `{reference}`; the quick fix that moves one struck-through use onto that replacement, in token files, resolver inline tokens and code; the remaining-uses list, read from the workspace's files rather than its open editors; and the removal guard, shared by the Remove Deprecated Token command and the visual editor's delete, that names how many uses remain before a deprecated token goes — on the visual editor's delete of an already-deprecated token it works with the setting off too; with the setting on, the visual editor's delete of a token still in use offers Deprecate instead / Delete anyway / Cancel — see [ADR-003](./adr/ADR-003-deprecation-replacement.md)), `diagnostics.ts` (validation and lint results as squiggles in the Problems panel, the unused-token hint, a struck-through hint on each use of a deprecated token in token files, resolver inline tokens and open code files, the workspace folder's `token-atlas.lint.json`, re-read on every write, and resolver documents: their structure and that every file and fragment they name exists), `editorMenu.ts` (the visual editor's right-click menu: Copy Reference, Find All References, Show in JSON, Rename… and Delete on the row clicked, Copy Reference alone on an inherited token or a heading that `$extends` or a group-level `$ref` alone gives, read from its `data-vscode-context` by `workspaceIndex.ts` `rowTarget`, which the deprecation commands on the same menu read too; Delete asks first, naming how many tokens a group takes with it (its own keys in the file plus the inherited rows that leave the view), those that groups extending it in the same file inherit named apart, and refuses a row with no key in the file, saying it is inherited through `$extends` or `$ref`, no longer in the file, or not found in a file that does not parse (there, a key the tolerant delete still finds is asked about and sent); Find All References sends what the reference provider finds at the key to the open editor as one `references` message, with no peek, so the file stays in the visual editor; rename and delete go through `tokenEditorProvider.ts`'s intent queue. When no editor on the file is left to take the intent by the time either is confirmed, it says so and sends nothing (`TokenEditorProvider.canReceive`, the state `receive` reads). Rename Without Alias and Remove Deprecated Token, which do not go through the queue, tell the open editor through `TokenEditorProvider.notify`, so the detail panel follows the rename or closes only on a delete that changed the file; F2 in the text editor tells it the same way, once its edit has landed in the document), `exportFeatures.ts` (hover, definition and completion on exported identifiers in CSS/Sass/Less/JS/TS, matching via `src/core/exportNames.ts`, and an inlay hint with the resolved value after each `var(--token)` in CSS/Sass/Less, labelled by `src/core/inlay.ts`), `example.ts` (Open Example Token File, which the first-run guide's steps run: opens a practice copy of `examples/02-tiered/tokens.json` kept in the extension's own storage, as text or as the table), `hardcodedValues.ts` (the opt-in `tokenAtlas.hardcodedValues` check: a stylesheet literal equal to a token, with a replace quick fix, matching via `src/core/hardcoded.ts`), `languageFeatures.ts` (completion, hover, go-to-def, references, outline, Go to Symbol in Workspace, matching via `src/core/symbols.ts`, and inlay hints with each alias's resolved value, labelled by `src/core/inlay.ts`), `legacyFix.ts` (the quick fix that rewrites a pre-2025.10 `"#ff0000"` / `"16px"` / `"200ms"` `$value` to its object form, per token or per file), `newTokenFile.ts` (the New Token File command: writes an empty `<name>.tokens.json` and opens it), `packages.ts` (the token files of the installed packages `tokenAtlas.packages` names, read into the index and nowhere else), `rename.ts` (F2 and the visual editor share its workspace-wide rename, whose edits `core/rename.ts` works out: the references, and the token's CSS/Sass/Less/JS/TS usages from `codeUsages.ts`, skipping generated files; with `tokenAtlas.deprecationWorkflow` on it keeps the old name as a deprecated alias via `core/serialize.ts` `computeAliasRenameEdits`, offers Remove alias in the notification after, and backs the Rename Without Alias command), `themes.ts` (a token's value in every theme, for the hover card and for lint's color rules), `tokenEditorProvider.ts` (the Custom Text Editor provider and message bridge), `tokenTree.ts` (the Design Tokens panel — every token file in the workspace as a root, expanding into its groups and tokens), `typeCodicons.ts` (the type-to-codicon map behind the Design Tokens panel's icons, kept free of `vscode` imports so vitest can check it), and `workspaceIndex.ts` (the workspace-wide token index behind cross-file completion, go-to-def, references and rename, and the scan that finds resolver documents, `reachOf`, how far a rename or a search that starts in a file goes: only that file when it is outside every workspace folder or in the extension's own storage, which the scan skips too; and `rowTarget`, the row a right-click menu command acts on).
 
 ---
 
@@ -190,26 +103,26 @@ This isn't either/or, which is why "not sure" was the right instinct: start with
 
 **Primitive**
 
-| `$type`       | Value shape (2025.10)                                                                                                                                                                                                                                                       |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `color`       | **Object**: `{ colorSpace, components, alpha?, hex? }` — supports `srgb`, `srgb-linear`, `hsl`, `hwb`, `lab`, `lch`, `oklab`, `oklch`, `display-p3`, `a98-rgb`, `prophoto-rgb`, `rec2020`, `xyz-d65`, `xyz-d50`. This is the biggest change from the old hex-string format. |
-| `dimension`   | **Object**: `{ value: number, unit: "px" \| "rem" }`                                                                                                                                                                                                                        |
-| `fontFamily`  | string or array of strings                                                                                                                                                                                                                                                  |
-| `fontWeight`  | number (1–1000) or keyword (`thin`…`black`)                                                                                                                                                                                                                                 |
-| `duration`    | `{ value: number, unit: "ms" \| "s" }`                                                                                                                                                                                                                                      |
-| `cubicBezier` | `[x1, y1, x2, y2]`                                                                                                                                                                                                                                                          |
-| `number`      | plain number                                                                                                                                                                                                                                                                |
+| `$type` | Value shape (2025.10) |
+| --- | --- |
+| `color` | **Object**: `{ colorSpace, components, alpha?, hex? }` — supports `srgb`, `srgb-linear`, `hsl`, `hwb`, `lab`, `lch`, `oklab`, `oklch`, `display-p3`, `a98-rgb`, `prophoto-rgb`, `rec2020`, `xyz-d65`, `xyz-d50`. This is the biggest change from the old hex-string format. |
+| `dimension` | **Object**: `{ value: number, unit: "px" \| "rem" }` |
+| `fontFamily` | string or array of strings |
+| `fontWeight` | number (1–1000) or keyword (`thin`…`black`) |
+| `duration` | `{ value: number, unit: "ms" \| "s" }` |
+| `cubicBezier` | `[x1, y1, x2, y2]` |
+| `number` | plain number |
 
 **Composite** (sub-value names/types are fixed by spec; extra or mistyped sub-values = invalid)
 
-| `$type`       | Sub-values                                                                       |
-| ------------- | -------------------------------------------------------------------------------- |
-| `strokeStyle` | keyword string, **or** `{ dashArray, lineCap }`                                  |
-| `border`      | `{ color, width, style }`                                                        |
-| `transition`  | `{ duration, delay, timingFunction }`                                            |
-| `shadow`      | object, or array of objects: `{ color, offsetX, offsetY, blur, spread, inset? }` |
-| `gradient`    | array of `{ color, position }` stops                                             |
-| `typography`  | `{ fontFamily, fontSize, fontWeight, letterSpacing, lineHeight }`                |
+| `$type` | Sub-values |
+| --- | --- |
+| `strokeStyle` | keyword string, **or** `{ dashArray, lineCap }` |
+| `border` | `{ color, width, style }` |
+| `transition` | `{ duration, delay, timingFunction }` |
+| `shadow` | object, or array of objects: `{ color, offsetX, offsetY, blur, spread, inset? }` |
+| `gradient` | array of `{ color, position }` stops |
+| `typography` | `{ fontFamily, fontSize, fontWeight, letterSpacing, lineHeight }` |
 
 Each composite type needs a **dedicated editor** in the UI (a shadow editor, a typography editor, etc.) — this is where most of the visual-UI value lives, since these are painful to hand-edit as JSON.
 
@@ -251,11 +164,7 @@ Adding or deleting a property beside a sibling is the exception: `modify()` refo
 
 ## 6. Webview ↔ host message contract
 
-Async `postMessage` both ways, as a typed protocol shared by both layers.
-**`src/shared/protocol.ts` is the contract** — both sides import its
-`WebviewToHost` and `HostToWebview` unions, so the channel cannot drift from the
-types. What follows describes that file; when the two disagree, the file is
-right.
+Async `postMessage` both ways, as a typed protocol shared by both layers. **`src/shared/protocol.ts` is the contract** — both sides import its `WebviewToHost` and `HostToWebview` unions, so the channel cannot drift from the types. What follows describes that file; when the two disagree, the file is right.
 
 **Webview → host (intents)** — the webview never writes a file; it asks.
 
@@ -283,11 +192,7 @@ right.
 - `deleted { path }` — a delete landed (a `deleteNode` intent, each token of a `deleteNodes` one, or the Remove Deprecated Token command, from either editor); a detail panel open on `path` (or inside it) closes
 - `references { path, references }` — Find All References from a row's menu: the detail panel opens on `path` with a Referenced by section, each entry a `TokenReference` (`uri`, `file`, `line`, `character`, and in a token file the referencing token's `path` and its resolved `value` and `type`)
 
-There is no `capabilities` handshake and no separate `validation` message —
-`validation` rides `init` and `update`. There is no `$extensions` intent either:
-`$extensions` survives a write because §5's surgical edits never rewrite the
-bytes around the change, so preserving it is the serializer's property rather
-than a message anyone sends.
+There is no `capabilities` handshake and no separate `validation` message — `validation` rides `init` and `update`. There is no `$extensions` intent either: `$extensions` survives a write because §5's surgical edits never rewrite the bytes around the change, so preserving it is the serializer's property rather than a message anyone sends.
 
 **Persistence:** use the webview `getState`/`setState` to survive hide/restore cheaply; reserve `retainContextWhenHidden` for when restore cost actually hurts (it holds memory).
 
@@ -342,19 +247,10 @@ These were open before coding; each is now settled in the code.
 
 ## 10. Known gaps / next candidates
 
-- Within the active set, the workspace index is first-file-wins on a token
-  path defined in more than one file (sorted by URI, so stable). Each collision
-  is reported on the losing file's token at `tokenAtlas.pathCollisions`
-  severity (`information` by default), except paths the active document
-  defines itself and paths shared only by one resolver modifier's files.
-  - One modifier's files are alternatives that never load together, or layers
-    of one context, so a path they share is deliberate. A set file beside them
-    loads with every context, so it is still reported, as are two set files.
-  - The default is `information` because `examples/09-resolver` used to open
-    with five yellow warnings on a clean install, and a new user's first Problems
-    panel should be quiet.
-  - Tokens Studio `$themes` need no exemption: their sets are groups inside one
-    file, and this check compares files.
+- Within the active set, the workspace index is first-file-wins on a token path defined in more than one file (sorted by URI, so stable). Each collision is reported on the losing file's token at `tokenAtlas.pathCollisions` severity (`information` by default), except paths the active document defines itself and paths shared only by one resolver modifier's files.
+  - One modifier's files are alternatives that never load together, or layers of one context, so a path they share is deliberate. A set file beside them loads with every context, so it is still reported, as are two set files.
+  - The default is `information` because `examples/09-resolver` used to open with five yellow warnings on a clean install, and a new user's first Problems panel should be quiet.
+  - Tokens Studio `$themes` need no exemption: their sets are groups inside one file, and this check compares files.
 
 ## 11. Language features and checks
 

@@ -101,15 +101,15 @@ Work in your own files never changes a package: its files stay out of the _Desig
 
 Seven commands in the Command Palette. The last four need `tokenAtlas.deprecationWorkflow` on, and also sit in a token file's right-click menu, acting on the token under the cursor, and in the visual editor's, acting on the row clicked:
 
-| Command                                                | What it does                                                                         |
-| ------------------------------------------------------ | ------------------------------------------------------------------------------------ |
-| `Token Atlas: New Token File`                          | Asks for a name and creates an empty `<name>.tokens.json`.                           |
-| `Token Atlas: Open Current File in Token Editor`       | Opens the active token file as a table.                                              |
-| `Token Atlas: Choose Active Token Files`               | The same picker the status bar opens.                                                |
-| `Token Atlas: Deprecate Token…`                        | Asks for a reason and a replacement, and writes them into the token's `$deprecated`. |
-| `Token Atlas: Find Remaining Uses of Deprecated Token` | Lists every use left across the workspace, opened files or not.                      |
-| `Token Atlas: Remove Deprecated Token`                 | Deletes it, first saying how many uses remain if any do.                             |
-| `Token Atlas: Rename Without Alias`                    | Renames as F2 does with the workflow off, leaving no deprecated alias behind.        |
+| Command | What it does |
+| --- | --- |
+| `Token Atlas: New Token File` | Asks for a name and creates an empty `<name>.tokens.json`. |
+| `Token Atlas: Open Current File in Token Editor` | Opens the active token file as a table. |
+| `Token Atlas: Choose Active Token Files` | The same picker the status bar opens. |
+| `Token Atlas: Deprecate Token…` | Asks for a reason and a replacement, and writes them into the token's `$deprecated`. |
+| `Token Atlas: Find Remaining Uses of Deprecated Token` | Lists every use left across the workspace, opened files or not. |
+| `Token Atlas: Remove Deprecated Token` | Deletes it, first saying how many uses remain if any do. |
+| `Token Atlas: Rename Without Alias` | Renames as F2 does with the workflow off, leaving no deprecated alias behind. |
 
 In the _Design Tokens_ view, clicking a group opens the table scoped to that group, and clicking a token reveals it: in the table's detail panel if the table is open, otherwise at its line in the JSON.
 
@@ -117,24 +117,24 @@ In the _Design Tokens_ view, clicking a group opens the table scoped to that gro
 
 Everything lives under `tokenAtlas.*`. The defaults work for most repos.
 
-| Setting                           | Default                                                                                                                                                                                                 | Does                                                                                         |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `tokenAtlas.include`              | `["**/*.json", "**/*.tokens"]`                                                                                                                                                                          | Files scanned for tokens. Narrow in a huge repo.                                             |
-| `tokenAtlas.exclude`              | `["**/node_modules/**", "**/.git/**", "**/dist/**", "**/build/**", "**/out/**", "**/coverage/**", "**/.next/**", "**/.vscode-test/**", "**/package.json", "**/package-lock.json", "**/tsconfig*.json"]` | Files left out of discovery. Replaces the list. JSON over 2 MB never scanned.                |
-| `tokenAtlas.packages`             | `[]`                                                                                                                                                                                                    | Installed npm packages whose tokens you use. Read-only.                                      |
-| `tokenAtlas.defaultEditor`        | `"text"`                                                                                                                                                                                                | `text` or `visual`                                                                           |
-| `tokenAtlas.rootFontSize`         | `16`                                                                                                                                                                                                    | For `px` ↔ `rem` in hovers                                                                   |
-| `tokenAtlas.contrastTarget`       | `"AA"`                                                                                                                                                                                                  | WCAG level in color hovers: `AA`, `AA-large`, `AAA`, `AAA-large`, `non-text`                 |
-| `tokenAtlas.defaultColorSpace`    | `"srgb"`                                                                                                                                                                                                | Color space for new color tokens                                                             |
-| `tokenAtlas.defaultDimensionUnit` | `"px"`                                                                                                                                                                                                  | `px` or `rem` for new dimension tokens                                                       |
-| `tokenAtlas.modeView`             | `"sideBySide"`                                                                                                                                                                                          | Files with modes in the visual editor: `single` or `sideBySide`                              |
-| `tokenAtlas.validation`           | `"on"`                                                                                                                                                                                                  | DTCG problems and deprecation strikethrough: `on` or `off`                                   |
-| `tokenAtlas.pathCollisions`       | `"information"`                                                                                                                                                                                         | A path defined in two files: `information`, `warning`, `off`                                 |
-| `tokenAtlas.hardcodedValues`      | `"off"`                                                                                                                                                                                                 | A literal in a stylesheet that equals a token: `off`, `hint`, `warning`. Quick fix swaps it. |
-| `tokenAtlas.unusedTokens`         | `"off"`                                                                                                                                                                                                 | Tokens nothing uses: `off`, `hint`, `information`. Scans every code file.                    |
-| `tokenAtlas.codeColorSwatches`    | `true`                                                                                                                                                                                                  | Swatches on color tokens in code                                                             |
-| `tokenAtlas.inlayHints`           | `true`                                                                                                                                                                                                  | `= value` hints on references and `var(--token)`                                             |
-| `tokenAtlas.deprecationWorkflow`  | `false`                                                                                                                                                                                                 | The deprecate commands and quick fix; rename keeps the old name as an alias                  |
+| Setting | Default | Does |
+| --- | --- | --- |
+| `tokenAtlas.include` | `["**/*.json", "**/*.tokens"]` | Files scanned for tokens. Narrow in a huge repo. |
+| `tokenAtlas.exclude` | `["**/node_modules/**", "**/.git/**", "**/dist/**", "**/build/**", "**/out/**", "**/coverage/**", "**/.next/**", "**/.vscode-test/**", "**/package.json", "**/package-lock.json", "**/tsconfig*.json"]` | Files left out of discovery. Replaces the list. JSON over 2 MB never scanned. |
+| `tokenAtlas.packages` | `[]` | Installed npm packages whose tokens you use. Read-only. |
+| `tokenAtlas.defaultEditor` | `"text"` | `text` or `visual` |
+| `tokenAtlas.rootFontSize` | `16` | For `px` ↔ `rem` in hovers |
+| `tokenAtlas.contrastTarget` | `"AA"` | WCAG level in color hovers: `AA`, `AA-large`, `AAA`, `AAA-large`, `non-text` |
+| `tokenAtlas.defaultColorSpace` | `"srgb"` | Color space for new color tokens |
+| `tokenAtlas.defaultDimensionUnit` | `"px"` | `px` or `rem` for new dimension tokens |
+| `tokenAtlas.modeView` | `"sideBySide"` | Files with modes in the visual editor: `single` or `sideBySide` |
+| `tokenAtlas.validation` | `"on"` | DTCG problems and deprecation strikethrough: `on` or `off` |
+| `tokenAtlas.pathCollisions` | `"information"` | A path defined in two files: `information`, `warning`, `off` |
+| `tokenAtlas.hardcodedValues` | `"off"` | A literal in a stylesheet that equals a token: `off`, `hint`, `warning`. Quick fix swaps it. |
+| `tokenAtlas.unusedTokens` | `"off"` | Tokens nothing uses: `off`, `hint`, `information`. Scans every code file. |
+| `tokenAtlas.codeColorSwatches` | `true` | Swatches on color tokens in code |
+| `tokenAtlas.inlayHints` | `true` | `= value` hints on references and `var(--token)` |
+| `tokenAtlas.deprecationWorkflow` | `false` | The deprecate commands and quick fix; rename keeps the old name as an alias |
 
 The defaults come from `package.json`, and a test fails if this table drifts from it.
 
@@ -159,13 +159,13 @@ Token Atlas can check your own naming and tiering conventions. Put a `token-atla
 }
 ```
 
-| Rule                                | Flags                                                |
-| ----------------------------------- | ---------------------------------------------------- |
-| `token-atlas/tier-alias-inverted`   | An alias pointing up a tier                          |
-| `token-atlas/vocabulary-invalid`    | A name outside the allowed set for its path          |
-| `token-atlas/ramp-not-monotonic`    | A color ramp step whose lightness runs the wrong way |
-| `token-atlas/name-case`             | A name not in the configured case                    |
-| `token-atlas/contrast-insufficient` | A foreground/background pair below its WCAG target   |
+| Rule | Flags |
+| --- | --- |
+| `token-atlas/tier-alias-inverted` | An alias pointing up a tier |
+| `token-atlas/vocabulary-invalid` | A name outside the allowed set for its path |
+| `token-atlas/ramp-not-monotonic` | A color ramp step whose lightness runs the wrong way |
+| `token-atlas/name-case` | A name not in the configured case |
+| `token-atlas/contrast-insufficient` | A foreground/background pair below its WCAG target |
 
 Each rule is `"off"`, `"warn"` (the default), or `"error"`. Findings show up in Problems on save.
 
