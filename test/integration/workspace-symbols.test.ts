@@ -77,7 +77,7 @@ describe("Token workspace symbols", () => {
     // Every provider answers the command: once a test has opened exported.js,
     // the TypeScript server fuzzy-matches its `tokens` too. Only token files count.
     const fromTokenFiles = found.filter(s =>
-      s.location.uri.path.endsWith(".json"),
+      /\.(json|tokens)$/.test(s.location.uri.path),
     )
     assert.deepEqual(fromTokenFiles, [])
   })
