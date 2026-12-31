@@ -68,13 +68,18 @@ describe("Token workspace symbols", () => {
     assert.ok(symbol, "cbwhite did not match color.base.white")
   })
 
-  it("returns nothing for a query no token path matches", async () => {
+  it("returns nothing for a query no token path matches, whatever ran first (#294)", async () => {
     const found =
       (await vscode.commands.executeCommand<vscode.SymbolInformation[]>(
         "vscode.executeWorkspaceSymbolProvider",
         "zzqx-no-such-token",
       )) ?? []
-    assert.deepEqual(found, [])
+    // Every provider answers the command: once a test has opened exported.js,
+    // the TypeScript server fuzzy-matches its `tokens` too. Only token files count.
+    const fromTokenFiles = found.filter(s =>
+      s.location.uri.path.endsWith(".json"),
+    )
+    assert.deepEqual(fromTokenFiles, [])
   })
 
   it("puts the active token document's definition first for a shared path", async () => {
