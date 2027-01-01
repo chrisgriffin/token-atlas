@@ -224,17 +224,27 @@ describe("a rename the file watcher reports before the scan it began ends (#262)
     expect(work().findFiles).toBe(1)
   })
 
-  it("reads a renamed file again that was written as the scan read it", async () => {
+  // The scan's read is held past any fixed wait, so the test waits for the
+  // index to tell its listeners of the second read.
+  it("reads a renamed file again that was written as the scan read it, however slow the scan (#287)", async () => {
     rename("/ws/tokens0.json", "/ws/new.json")
     const { readFile } = stub.workspace.fs
+    let reads = 0
     vi.spyOn(stub.workspace.fs, "readFile").mockImplementation(async uri => {
       const bytes = await readFile(uri)
-      if (uri.path === "/ws/new.json")
+      if (uri.path === "/ws/new.json" && reads++ === 0) {
+        await sleep(200)
         stub.disk.set("/ws/new.json", token("late", 1))
+      }
       return bytes
     })
+    let listener: { dispose(): void } | undefined
+    const readAgain = new Promise<void>(resolve => {
+      listener = onDidInvalidateWorkspaceIndex(() => reads > 1 && resolve())
+    })
     emit("create", "/ws/new.json")
-    await sleep(150)
+    await readAgain
+    listener?.dispose()
     expect([...(await buildWorkspaceIndex()).keys()]).toContain("late")
     expect(work().findFiles).toBe(1)
     vi.restoreAllMocks()
