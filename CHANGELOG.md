@@ -2,6 +2,12 @@
 
 All notable changes to Token Atlas are documented here.
 
+## [1.2.5](https://github.com/chrisgriffin/token-atlas/compare/v1.2.4...v1.2.5) (2027-01-01)
+
+### Bug Fixes
+
+* **deps:** raise the glob and minimatch pins past their new advisories ([56b7450](https://github.com/chrisgriffin/token-atlas/commit/56b7450238d66ad2e869b16f78bb50a2a727fdfa))
+
 ## [1.2.4](https://github.com/chrisgriffin/token-atlas/compare/v1.2.3...v1.2.4) (2026-12-29)
 
 ### Documentation
